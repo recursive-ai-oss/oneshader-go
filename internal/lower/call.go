@@ -1,0 +1,450 @@
+package lower
+
+import (
+	"strings"
+
+	"recursiveai.org/go/oneshader/internal/sema"
+	"recursiveai.org/go/oneshader/ir"
+	"recursiveai.org/go/oneshader/layout"
+	"recursiveai.org/go/oneshader/syntax"
+)
+
+func (fc *fn) call(x *syntax.CallExpr) ir.Value {
+	c := fc.body.Calls[x]
+	if c == nil {
+		if ne, ok := x.Callee.(*syntax.NameExpr); ok {
+			if _, isVar := fc.body.Refs[ne].(*sema.Var); isVar {
+				return fc.operatorCall(x, ne, "operator()", x.Args)
+			}
+		}
+		fc.fail(x, "unresolved call")
+		return nil
+	}
+	switch {
+	case c.Func != nil:
+		return fc.userCall(x, c)
+	case c.Constructor:
+		return fc.construct(c.Ret, x.Args)
+	}
+	return fc.intrinsic(x, c)
+}
+
+func (fc *fn) userCall(x *syntax.CallExpr, c *sema.Callee) ir.Value {
+	f := fc.l.funcFor(c.Func)
+	var args []ir.Value
+	if c.Func.Owner != nil && !c.Func.Static {
+		switch {
+		case c.Receiver != nil:
+			if p, ok := fc.place(c.Receiver); ok {
+				args = append(args, p.ptr)
+			} else {
+				v := fc.expr(c.Receiver)
+				tmp := fc.alloca(v.Type(), "recv")
+				fc.b.Store(tmp, v)
+				args = append(args, tmp)
+			}
+		case fc.this != nil:
+			args = append(args, fc.this)
+		}
+	}
+	type back struct {
+		p   place
+		tmp ir.Value
+		t   layout.Type
+		to  layout.Type
+	}
+	var backs []back
+	for i, p := range c.Func.Params {
+		if i >= len(x.Args) {
+			if p.Decl != nil && p.Decl.Init != nil {
+				args = append(args, fc.rvAs(p.Decl.Init, p.Type))
+				continue
+			}
+			args = append(args, fc.undef(p.Type))
+			continue
+		}
+		a := x.Args[i]
+		if p.Mods&syntax.ModOut != 0 {
+			pl, ok := fc.place(a)
+			if ok && pl.sw == nil && pl.img == nil && fc.it(fc.tt(a)) == fc.it(p.Type) {
+				args = append(args, pl.ptr)
+				continue
+			}
+			// copy-in copy-out through a temporary
+			tmp := fc.alloca(fc.it(p.Type), "out")
+			if p.Mods&syntax.ModIn != 0 {
+				fc.b.Store(tmp, fc.rvAs(a, p.Type))
+			}
+			args = append(args, tmp)
+			if ok {
+				backs = append(backs, back{pl, tmp, p.Type, fc.tt(a)})
+			}
+			continue
+		}
+		args = append(args, fc.rvAs(a, p.Type))
+	}
+	r := fc.b.Call(f, args...)
+	for _, bk := range backs {
+		fc.storePlace(bk.p, fc.conv(fc.b.Load(bk.tmp), bk.t, bk.to))
+	}
+	if f.Ret.Kind == ir.KVoid {
+		return nil
+	}
+	return r
+}
+
+func (fc *fn) castOrConstruct(x syntax.Expr, inner syntax.Expr) ir.Value {
+	t := fc.tt(x)
+	if _, isStruct := t.(*layout.Struct); isStruct {
+		return fc.rv(inner)
+	}
+	return fc.rvAs(inner, t)
+}
+
+// construct builds t from constructor arguments: scalars are flattened and converted to the element type.
+func (fc *fn) construct(t layout.Type, args []syntax.Expr) ir.Value {
+	switch x := t.(type) {
+	case *layout.ScalarType:
+		if len(args) == 0 {
+			return fc.l.zero(fc.it(t))
+		}
+		return fc.rvAs(args[0], t)
+	case *layout.VectorType, *layout.MatrixType:
+		k, e, n, _ := scalarShape(t)
+		_ = k
+		if len(args) == 1 {
+			if _, _, _, ok := scalarShape(fc.tt(args[0])); ok {
+				if ak, _, _, _ := scalarShape(fc.tt(args[0])); ak == 1 {
+					return fc.rvAs(args[0], t)
+				}
+			}
+		}
+		var sc []ir.Value
+		for _, a := range args {
+			sc = append(sc, fc.scalars(fc.rv(a))...)
+		}
+		if len(sc) < n {
+			fc.fail(args0(args, x), "constructor has too few components")
+			return fc.undef(t)
+		}
+		return fc.build(t, sc, fc.it(e))
+	case *layout.Struct:
+		ms := fc.it(t)
+		var parts []ir.Value
+		for i, a := range args {
+			if i < len(x.Fields) {
+				parts = append(parts, fc.rvAs(a, x.Fields[i].Type))
+			}
+		}
+		return fc.b.Construct(ms, parts...)
+	case *layout.ArrayType:
+		var parts []ir.Value
+		for _, a := range args {
+			parts = append(parts, fc.rvAs(a, x.Elem))
+		}
+		return fc.b.Construct(fc.it(t), parts...)
+	}
+	fc.l.fail(coreSpan{}, "unsupported constructor type %s", t.String())
+	return nil
+}
+
+func args0(args []syntax.Expr, _ any) syntax.Node {
+	if len(args) > 0 {
+		return args[0]
+	}
+	return nodeNone{}
+}
+
+type nodeNone struct{}
+
+func (nodeNone) Span() coreSpan { return coreSpan{} }
+
+// initValue evaluates an initializer (an expression or a brace list) as a value of type t.
+func (fc *fn) initValue(e syntax.Expr, t layout.Type) ir.Value {
+	il, ok := e.(*syntax.InitListExpr)
+	if !ok {
+		return fc.rvAs(e, t)
+	}
+	switch x := t.(type) {
+	case *layout.Struct:
+		parts := make([]ir.Value, len(x.Fields))
+		for i, f := range x.Fields {
+			if i < len(il.Elems) {
+				parts[i] = fc.initValue(il.Elems[i], f.Type)
+			} else {
+				parts[i] = fc.l.zero(fc.it(f.Type))
+			}
+		}
+		return fc.b.Construct(fc.it(t), parts...)
+	case *layout.ArrayType:
+		parts := make([]ir.Value, x.Length)
+		for i := range parts {
+			if i < len(il.Elems) {
+				parts[i] = fc.initValue(il.Elems[i], x.Elem)
+			} else {
+				parts[i] = fc.l.zero(fc.it(x.Elem))
+			}
+		}
+		return fc.b.Construct(fc.it(t), parts...)
+	}
+	_, el, n, _ := scalarShape(t)
+	if el == nil {
+		fc.fail(e, "unsupported initializer")
+		return fc.undef(t)
+	}
+	var sc []ir.Value
+	for _, a := range il.Elems {
+		sc = append(sc, fc.scalars(fc.rv(a))...)
+	}
+	for len(sc) < n {
+		sc = append(sc, fc.l.zero(fc.it(el)))
+	}
+	return fc.build(t, sc, fc.it(el))
+}
+
+var simpleIntr = map[string]ir.Intrinsic{
+	"abs": ir.IntrAbs, "sign": ir.IntrSign, "floor": ir.IntrFloor, "ceil": ir.IntrCeil, "round": ir.IntrRound,
+	"trunc": ir.IntrTrunc, "frac": ir.IntrFract, "sqrt": ir.IntrSqrt, "rsqrt": ir.IntrRsqrt, "exp": ir.IntrExp,
+	"exp2": ir.IntrExp2, "log": ir.IntrLog, "log2": ir.IntrLog2, "pow": ir.IntrPow, "sin": ir.IntrSin, "cos": ir.IntrCos,
+	"tan": ir.IntrTan, "asin": ir.IntrAsin, "acos": ir.IntrAcos, "atan": ir.IntrAtan, "atan2": ir.IntrAtan2,
+	"sinh": ir.IntrSinh, "cosh": ir.IntrCosh, "tanh": ir.IntrTanh, "min": ir.IntrMin, "max": ir.IntrMax,
+	"clamp": ir.IntrClamp, "lerp": ir.IntrLerp, "step": ir.IntrStep, "smoothstep": ir.IntrSmoothstep,
+	"length": ir.IntrLength, "distance": ir.IntrDistance, "cross": ir.IntrCross, "normalize": ir.IntrNormalize,
+	"reflect": ir.IntrReflect, "refract": ir.IntrRefract, "faceforward": ir.IntrFaceForward,
+	"determinant": ir.IntrDeterminant, "radians": ir.IntrRadians, "degrees": ir.IntrDegrees,
+	"isnan": ir.IntrIsNan, "isinf": ir.IntrIsInf, "countbits": ir.IntrCountBits, "reversebits": ir.IntrReverseBits,
+	"firstbitlow": ir.IntrFirstBitLow, "firstbithigh": ir.IntrFirstBitHigh,
+}
+
+var derivs = map[string]ir.Deriv{"ddx": ir.DerivDdx, "ddy": ir.DerivDdy, "ddx_coarse": ir.DerivDdxCoarse,
+	"ddy_coarse": ir.DerivDdyCoarse, "ddx_fine": ir.DerivDdxFine, "ddy_fine": ir.DerivDdyFine, "fwidth": ir.DerivFwidth}
+
+func (fc *fn) intrinsic(x *syntax.CallExpr, c *sema.Callee) ir.Value {
+	name := c.Intrinsic
+	if strings.Contains(name, ".") {
+		return fc.method(x, c)
+	}
+	ret := c.Ret
+	if ik, ok := simpleIntr[name]; ok {
+		return fc.simpleMath(x, ik, ret)
+	}
+	if d, ok := derivs[name]; ok {
+		return fc.b.Deriv(d, fc.rvAs(x.Args[0], fc.tt(x.Args[0])))
+	}
+	switch name {
+	case "saturate":
+		t := fc.tt(x.Args[0])
+		v := fc.rvAs(x.Args[0], t)
+		return fc.b.Intrinsic(ir.IntrClamp, v, fc.splat(v.Type(), 0), fc.splat(v.Type(), 1))
+	case "rcp":
+		v := fc.rvAs(x.Args[0], ret)
+		return fc.b.Bin(ir.OpDiv, fc.splat(v.Type(), 1), v)
+	case "mad":
+		a, b, cc := fc.rvAs(x.Args[0], ret), fc.rvAs(x.Args[1], ret), fc.rvAs(x.Args[2], ret)
+		return fc.b.Bin(ir.OpAdd, fc.b.Bin(ir.OpMul, a, b), cc)
+	case "fmod":
+		return fc.b.Bin(ir.OpRem, fc.rvAs(x.Args[0], ret), fc.rvAs(x.Args[1], ret))
+	case "dot":
+		ct := fc.commonType(fc.tt(x.Args[0]), fc.tt(x.Args[1]))
+		a, b := fc.rvAs(x.Args[0], ct), fc.rvAs(x.Args[1], ct)
+		if a.Type().IsFloat() {
+			return fc.convResult(fc.b.Bin(ir.OpDot, a, b), ret)
+		}
+		return fc.convResult(fc.intDot(a, b), ret)
+	case "mul":
+		return fc.mul(x, ret)
+	case "transpose":
+		return fc.b.Un(ir.OpTranspose, fc.rv(x.Args[0]))
+	case "all", "any":
+		v := fc.rvAs(x.Args[0], layout.Vector(layout.Scalar(layout.Bool), vecN(fc.tt(x.Args[0]))))
+		if v.Type().Kind != ir.KVector {
+			return v
+		}
+		if name == "all" {
+			return fc.b.Un(ir.OpAll, v)
+		}
+		return fc.b.Un(ir.OpAny, v)
+	case "and", "or":
+		a, b := fc.rvAs(x.Args[0], ret), fc.rvAs(x.Args[1], ret)
+		if name == "and" {
+			return fc.b.Bin(ir.OpAnd, a, b)
+		}
+		return fc.b.Bin(ir.OpOr, a, b)
+	case "select":
+		cond := fc.rvAs(x.Args[0], layout.Vector(layout.Scalar(layout.Bool), vecN(fc.tt(x.Args[0]))))
+		return fc.b.Select(cond, fc.rvAs(x.Args[1], ret), fc.rvAs(x.Args[2], ret))
+	case "asfloat", "asint", "asuint":
+		v := fc.rv(x.Args[0])
+		rt := fc.it(ret)
+		if v.Type() == rt {
+			return v
+		}
+		if v.Type().ScalarOf().Kind == ir.KFloat == (rt.ScalarOf().Kind == ir.KFloat) && v.Type().ScalarOf().Width == rt.ScalarOf().Width && v.Type().ScalarOf().Signed == rt.ScalarOf().Signed {
+			return v
+		}
+		return fc.b.Bitcast(rt, v)
+	case "clip":
+		v := fc.rv(x.Args[0])
+		neg := fc.b.Bin(ir.OpLt, v, fc.splat(v.Type(), 0))
+		if v.Type().Kind == ir.KVector {
+			neg = fc.b.Un(ir.OpAny, neg)
+		}
+		kill, merge := fc.newBlock("clip"), fc.newBlock("endclip")
+		fc.b.Selection(merge, ir.HintNone)
+		fc.b.CondBr(neg, kill, merge)
+		fc.b.SetBlock(kill)
+		fc.b.Kill()
+		fc.b.SetBlock(merge)
+		return nil
+	case "GroupMemoryBarrier":
+		fc.b.Barrier(ir.BarrierGroupMemory)
+		return nil
+	case "GroupMemoryBarrierWithGroupSync":
+		fc.b.Barrier(ir.BarrierGroupSync | ir.BarrierGroupMemory)
+		return nil
+	case "DeviceMemoryBarrier", "AllMemoryBarrier":
+		fc.b.Barrier(ir.BarrierDevice | ir.BarrierGroupMemory)
+		return nil
+	case "DeviceMemoryBarrierWithGroupSync", "AllMemoryBarrierWithGroupSync":
+		fc.b.Barrier(ir.BarrierGroupSync | ir.BarrierDevice | ir.BarrierGroupMemory)
+		return nil
+	}
+	if strings.HasPrefix(name, "Interlocked") {
+		return fc.interlocked(x, name)
+	}
+	if v, ok := fc.extraIntrinsic(x, name, ret); ok {
+		return v
+	}
+	fc.fail(x, "intrinsic '%s' is not lowered yet", name)
+	return nil
+}
+
+// convResult converts a computed result to the declared return type.
+func (fc *fn) convResult(v ir.Value, ret layout.Type) ir.Value {
+	rt := fc.it(ret)
+	if v.Type() == rt {
+		return v
+	}
+	if v.Type().Kind == ir.KVoid {
+		return v
+	}
+	return fc.b.Convert(rt, v)
+}
+
+func (fc *fn) splat(t *ir.Type, f float64) ir.Value {
+	s := fc.l.scalarConst(t.ScalarOf(), int64(f), f)
+	if t.Kind == ir.KVector {
+		els := make([]*ir.Const, t.N)
+		for i := range els {
+			els[i] = s
+		}
+		return fc.m().Composite(t, els...)
+	}
+	return s
+}
+
+func (fc *fn) simpleMath(x *syntax.CallExpr, ik ir.Intrinsic, ret layout.Type) ir.Value {
+	// every argument is brought to the common type of the arguments (scalars splat to vectors)
+	ct := fc.tt(x.Args[0])
+	for _, a := range x.Args[1:] {
+		ct = fc.commonType(ct, fc.tt(a))
+	}
+	switch ik {
+	case ir.IntrCountBits, ir.IntrReverseBits, ir.IntrFirstBitLow, ir.IntrFirstBitHigh, ir.IntrIsNan, ir.IntrIsInf,
+		ir.IntrLength, ir.IntrDeterminant:
+		ct = fc.tt(x.Args[0])
+	}
+	if ik == ir.IntrSmoothstep || ik == ir.IntrStep {
+		// smoothstep(min, max, x) and step(y, x) take their shape from the last argument
+		ct = fc.commonType(fc.tt(x.Args[len(x.Args)-1]), fc.tt(x.Args[0]))
+	}
+	args := make([]ir.Value, len(x.Args))
+	for i, a := range x.Args {
+		at := ct
+		if ik == ir.IntrLerp && i == 2 || ik == ir.IntrRefract && i == 2 {
+			at = fc.commonType(ct, fc.tt(a))
+			if i == 2 && ik == ir.IntrRefract {
+				at = fc.tt(a)
+			}
+		}
+		args[i] = fc.rvAs(a, at)
+	}
+	return fc.convResult(fc.b.Intrinsic(ik, args...), ret)
+}
+
+func (fc *fn) intDot(a, b ir.Value) ir.Value {
+	p := fc.b.Bin(ir.OpMul, a, b)
+	if a.Type().Kind != ir.KVector {
+		return p
+	}
+	sc := fc.scalars(p)
+	sum := sc[0]
+	for _, s := range sc[1:] {
+		sum = fc.b.Bin(ir.OpAdd, sum, s)
+	}
+	return sum
+}
+
+func (fc *fn) mul(x *syntax.CallExpr, ret layout.Type) ir.Value {
+	lt, rt := fc.tt(x.Args[0]), fc.tt(x.Args[1])
+	lk, _, _, _ := scalarShape(lt)
+	rk, _, _, _ := scalarShape(rt)
+	// promote both to the result element type, keeping their own shapes
+	_, re, _, _ := scalarShape(ret)
+	shapeAs := func(t layout.Type) layout.Type {
+		switch y := t.(type) {
+		case *layout.VectorType:
+			return layout.Vector(re, y.Count)
+		case *layout.MatrixType:
+			return layout.Matrix(re, y.Rows, y.Cols)
+		}
+		return re
+	}
+	a, b := fc.rvAs(x.Args[0], shapeAs(lt)), fc.rvAs(x.Args[1], shapeAs(rt))
+	switch {
+	case lk == 1 || rk == 1:
+		return fc.b.Bin(ir.OpMul, a, b)
+	case lk == 2 && rk == 2:
+		if a.Type().IsFloat() {
+			return fc.b.Bin(ir.OpDot, a, b)
+		}
+		return fc.intDot(a, b)
+	}
+	return fc.b.Bin(ir.OpMatMul, a, b)
+}
+
+func (fc *fn) interlocked(x *syntax.CallExpr, name string) ir.Value {
+	op := strings.TrimPrefix(name, "Interlocked")
+	dest, ok := fc.place(x.Args[0])
+	if !ok {
+		fc.fail(x, "'%s' needs a variable or buffer element", name)
+		return nil
+	}
+	et := fc.tt(x.Args[0])
+	val := func(i int) ir.Value { return fc.rvAs(x.Args[i], et) }
+	var old ir.Value
+	switch op {
+	case "CompareExchange", "CompareStore":
+		old = fc.b.Inst(ir.OpAtomicCompEx, 0, nil, nil, dest.ptr, val(1), val(2))
+		if op == "CompareExchange" && len(x.Args) > 3 {
+			if p, ok := fc.place(x.Args[3]); ok {
+				fc.storePlace(p, old)
+			}
+		}
+		return nil
+	}
+	kinds := map[string]ir.AtomicKind{"Add": ir.AtomicAdd, "And": ir.AtomicAnd, "Or": ir.AtomicOr, "Xor": ir.AtomicXor,
+		"Min": ir.AtomicMin, "Max": ir.AtomicMax, "Exchange": ir.AtomicExchange}
+	k, ok := kinds[op]
+	if !ok {
+		fc.fail(x, "'%s' is not lowered yet", name)
+		return nil
+	}
+	old = fc.b.Atomic(k, dest.ptr, val(1))
+	if len(x.Args) > 2 {
+		if p, ok := fc.place(x.Args[2]); ok {
+			fc.storePlace(p, old)
+		}
+	}
+	return nil
+}

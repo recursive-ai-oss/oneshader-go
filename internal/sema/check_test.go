@@ -1,0 +1,205 @@
+package sema_test
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"recursiveai.org/go/oneshader/internal/core"
+	"recursiveai.org/go/oneshader/internal/sema"
+	"recursiveai.org/go/oneshader/preprocess"
+	"recursiveai.org/go/oneshader/syntax"
+)
+
+// check runs the front end on src and returns what Check learned and every error code it reported.
+func check(src string, opts sema.Options) (*sema.Info, []string) {
+	bag := core.NewBag(0)
+	pre := preprocess.Preprocess("t.hlsl", []byte(src), nil, bag)
+	unit := syntax.Parse(pre.Tokens, bag, 0)
+	var info *sema.Info
+	if !bag.HasErrors() {
+		info = sema.Check(unit, bag, opts)
+	}
+	var codes []string
+	for _, d := range bag.Items {
+		if d.Severity == core.Error {
+			codes = append(codes, d.Code)
+		}
+	}
+	return info, codes
+}
+
+const cs = "[shader(\"compute\")] [numthreads(1,1,1)] void CSMain(uint3 id : SV_DispatchThreadID) {}\n"
+
+func TestDiagnostics(t *testing.T) {
+	tests := []struct {
+		name, src, want string // want is the one expected error code, or "" for a clean check
+		opts            sema.Options
+	}{
+		{"clean compute", cs, "", sema.Options{}},
+		{"undeclared name", "void f() { x = 1; }\n", core.SemUndeclared, sema.Options{}},
+		{"redefinition", "void f() {}\nvoid f() {}\n", core.SemRedefinition, sema.Options{}},
+		{"type mismatch", "struct S { float a; };\nvoid f() { S s = 1.0; }\n", core.SemTypeMismatch, sema.Options{}},
+		{"too many arguments", "float g(float a) { return a; }\nvoid f() { g(1.0, 2.0); }\n", core.SemArgumentCount, sema.Options{}},
+		{"no overload", "struct S { float a; };\nfloat g(float a) { return a; }\nvoid f() { S s; g(s); }\n", core.SemNoOverload, sema.Options{}},
+		{"missing return", "float g(float a) { if (a > 0) return a; }\n", core.SemMissingReturn, sema.Options{}},
+		{"recursion", "void f() { f(); }\n", core.SemBadFunction, sema.Options{}},
+		{"16-bit type off", "uint16_t x;\n", core.SemSixteenBitTypesOff, sema.Options{}},
+		{"16-bit type on", "uint16_t x;\n", "", sema.Options{Enable16BitTypes: true}},
+
+		// Binding collisions key on the register class: t0 and u0 and s0 are different slots.
+		{"same class collides", "Texture2D a : register(t0);\nTexture2D b : register(t0);\n", core.SemBindingCollision, sema.Options{}},
+		{"classes do not collide", "Texture2D a : register(t0);\nSamplerState b : register(s0);\nRWStructuredBuffer<float> c : register(u0);\ncbuffer C : register(b0) { float x; };\n", "", sema.Options{}},
+		{"arrays take one binding", "Texture2D a[4] : register(t0);\nStructuredBuffer<float> b : register(t2);\n", "", sema.Options{}},
+		{"vk binding collides", "[[vk::binding(1, 0)]] Texture2D a;\n[[vk::binding(1, 0)]] Texture2D b;\n", core.SemBindingCollision, sema.Options{}},
+
+		// Valid forms the checker must accept.
+		{"template array deduction", "template<typename T, int N> T Sum(T a[N]) { T s = (T)0; for (int i = 0; i < N; i++) s += a[i]; return s; }\nvoid f() { int v[4] = {1,2,3,4}; int s = Sum(v); }\n", "", sema.Options{}},
+		{"template struct deduction", "template<typename T> struct Box { T value; };\ntemplate<typename T> T Unbox(Box<T> b) { return b.value; }\nvoid f() { Box<float> b; b.value = 1; float x = Unbox(b); }\n", "", sema.Options{}},
+		{"failed deduction is no overload", "template<typename T> struct Box { T value; };\ntemplate<typename T> T Unbox(Box<T> b) { return b.value; }\nvoid f() { Unbox(1.0); }\n", core.SemNoOverload, sema.Options{}},
+		{"operator index and call", "struct V { float a; float b; float operator[](int i) { return i == 0 ? a : b; } float operator()(float x) { return x * a; } };\nvoid f() { V v; float x = v[1] + v(2.0); }\n", "", sema.Options{}},
+		{"constant buffer reads as its struct", "struct F { float4 t; };\nConstantBuffer<F> cb : register(b0);\nvoid f() { F copy = cb; }\n", "", sema.Options{}},
+		{"GetDimensions with a mip level", "Texture2D<float4> T;\nvoid f() { uint w, h, l; T.GetDimensions(1, w, h, l); }\n", "", sema.Options{}},
+		{"GetDimensions needs variables", "Texture2D<float4> T;\nvoid f() { uint w; T.GetDimensions(w, 1); }\n", core.SemNotAssignable, sema.Options{}},
+		{"sampler state block", "SamplerState S : register(s0) { Filter = MIN_MAG_MIP_LINEAR; AddressU = Wrap; };\n", "", sema.Options{}},
+		{"sizeof array type", "static const uint n = sizeof(float[5]);\n", "", sema.Options{}},
+		{"and or select", "void f() { bool3 p = bool3(true, false, true); bool3 q = and(p, p); bool3 r = or(p, q); float3 s = select(p, float3(1,2,3), float3(4,5,6)); }\n", "", sema.Options{}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, codes := check(tc.src, tc.opts)
+			switch {
+			case tc.want == "" && len(codes) != 0:
+				t.Errorf("unexpected errors %v", codes)
+			case tc.want != "" && (len(codes) != 1 || codes[0] != tc.want):
+				t.Errorf("errors %v, want [%s]", codes, tc.want)
+			}
+		})
+	}
+}
+
+// A struct that contains itself, directly or through a template that keeps instantiating itself, is refused
+// in bounded time (the nested template used to instantiate itself exponentially).
+func TestSelfContainingStruct(t *testing.T) {
+	for _, src := range []string{
+		"struct S { S s; };\n",
+		"struct S { S s[2]; };\n",
+		"template<typename T> struct B { T v; B<B<T> > n; };\nB<int> x;\n",
+	} {
+		if _, codes := check(src, sema.Options{}); len(codes) == 0 {
+			t.Errorf("%q: no error", src)
+		}
+	}
+}
+
+func TestInfoEntries(t *testing.T) {
+	info, codes := check(cs+"[shader(\"vertex\")] float4 VSMain(float4 p : POSITION) : SV_Position { return p; }\n", sema.Options{})
+	if len(codes) != 0 || info == nil {
+		t.Fatalf("errors %v", codes)
+	}
+	if len(info.Entries) != 2 || info.Entry("CSMain") == nil || info.Entry("VSMain") == nil || info.Entry("nope") != nil {
+		t.Errorf("entries: %d", len(info.Entries))
+	}
+	if e := info.Entry("CSMain"); e.NumThreads != [3]int{1, 1, 1} {
+		t.Errorf("numthreads %v", e.NumThreads)
+	}
+}
+
+// corpus returns the checked-in corpus shaders.
+func corpus(tb testing.TB) map[string][]byte {
+	tb.Helper()
+	m, _ := filepath.Glob("../../testdata/corpus/*.hlsl")
+	out := map[string][]byte{}
+	for _, p := range m {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			tb.Fatal(err)
+		}
+		out[p] = b
+	}
+	if len(out) == 0 {
+		tb.Fatal("no corpus shaders found")
+	}
+	return out
+}
+
+func TestCorpusChecksClean(t *testing.T) {
+	for p, src := range corpus(t) {
+		if _, codes := check(string(src), sema.Options{}); len(codes) != 0 {
+			t.Errorf("%s: errors %v", filepath.Base(p), codes)
+		}
+	}
+}
+
+func FuzzCheck(f *testing.F) {
+	for _, s := range []string{
+		cs,
+		"template<typename T, int N> T Sum(T a[N]) { T s = (T)0; return s; }\nvoid f() { int v[4]; Sum(v); }\n",
+		"struct S { float4 a; float operator[](int i) { return a[i]; } };\nStructuredBuffer<S> B : register(t0);\n",
+		"Texture2D T; SamplerState S; float4 f(float2 uv) { return T.Sample(S, uv); }\n",
+		"template<typename T> struct B { T v; B<B<T> > n; };\nB<int> x;\n",
+		"void f() { f(); }\nint g(int x) { return g(x); }\n",
+		"static const int a[3] = {1,2,3}; cbuffer C { float4x4 m : packoffset(c0); row_major float2x3 r; };\n",
+	} {
+		f.Add([]byte(s))
+	}
+	for _, src := range corpus(f) {
+		f.Add(src)
+	}
+	f.Fuzz(func(t *testing.T, src []byte) {
+		bag := core.NewBag(50)
+		pre := preprocess.Preprocess("fuzz.hlsl", src, nil, bag)
+		unit := syntax.Parse(pre.Tokens, bag, 0)
+		if bag.HasErrors() {
+			return
+		}
+		info := sema.Check(unit, bag, sema.Options{Enable16BitTypes: len(src)%2 == 0})
+		if info == nil {
+			t.Fatal("Check returned nil")
+		}
+		for _, d := range bag.Items {
+			if d.Severity == core.Error && strings.TrimSpace(d.Message) == "" {
+				t.Fatalf("error %s has no message", d.Code)
+			}
+		}
+	})
+}
+
+// BenchmarkCheck times semantic analysis of the largest corpus shader; parsing is outside the timer.
+func BenchmarkCheck(b *testing.B) {
+	var src []byte
+	for _, s := range corpus(b) {
+		if len(s) > len(src) {
+			src = s
+		}
+	}
+	bag := core.NewBag(0)
+	pre := preprocess.Preprocess("b.hlsl", src, nil, bag)
+	unit := syntax.Parse(pre.Tokens, bag, 0)
+	if bag.HasErrors() || sema.Check(unit, core.NewBag(0), sema.Options{}) == nil {
+		b.Fatalf("corpus shader does not check clean: %v", bag.Items)
+	}
+	b.SetBytes(int64(len(src)))
+	b.ReportAllocs()
+	for b.Loop() {
+		sema.Check(unit, core.NewBag(0), sema.Options{})
+	}
+}
+
+// BenchmarkParseAndCheck times the whole front end on the same shader.
+func BenchmarkParseAndCheck(b *testing.B) {
+	var src []byte
+	for _, s := range corpus(b) {
+		if len(s) > len(src) {
+			src = s
+		}
+	}
+	b.SetBytes(int64(len(src)))
+	b.ReportAllocs()
+	for b.Loop() {
+		bag := core.NewBag(0)
+		pre := preprocess.Preprocess("b.hlsl", src, nil, bag)
+		sema.Check(syntax.Parse(pre.Tokens, bag, 0), bag, sema.Options{})
+	}
+}
