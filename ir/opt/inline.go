@@ -216,6 +216,7 @@ func inlineCall(m *ir.Module, f *ir.Func, p *ir.Block, ii int, g *ir.Func, repl 
 			ni := new(ir.Inst)
 			*ni = *in
 			ni.Block = nb
+			ni.Inlined = ir.JoinInlineSite(in.Inlined, &ir.InlineSite{Func: g.Name, FuncPos: g.Pos, CallPos: call.Pos, Outer: call.Inlined})
 			ni.Args = append([]ir.Value(nil), in.Args...)
 			ni.Imm = append([]int64(nil), in.Imm...)
 			ni.Targets = append([]*ir.Block(nil), in.Targets...)

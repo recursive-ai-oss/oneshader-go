@@ -44,7 +44,9 @@ const (
 	diDeclare       = 28
 	diValue         = 29
 	diExpression    = 31
+	diInlinedAt     = 25
 	diSource        = 35
+	diLine          = 103
 	diFuncDef       = 101
 	diSourceCont    = 102
 
@@ -55,18 +57,20 @@ const (
 
 // debugState is the emitter's source-information bookkeeping.
 type debugState struct {
-	str     []uint32 // OpString, OpSource, OpSourceContinued: before OpName
-	global  []uint32 // DebugInfo declarations: after the types, before the functions
-	ext     uint32   // the extended instruction set id, 0 until first needed
-	files   map[string]uint32
-	order   []string
-	srcID   map[string]uint32
-	cu      uint32
-	voidT   uint32
-	none    uint32
-	expr    uint32
-	types   map[*ir.Type]uint32
-	version bool
+	str    []uint32 // OpString, OpSource, OpSourceContinued: before OpName
+	global []uint32 // DebugInfo declarations: after the types, before the functions
+	ext    uint32   // the extended instruction set id, 0 until first needed
+	files  map[string]uint32
+	order  []string
+	srcID  map[string]uint32
+	cu     uint32
+	voidT  uint32
+	none   uint32
+	expr   uint32
+	types  map[*ir.Type]uint32
+	inl    map[*ir.InlineSite]uint32
+	inlFn  map[*ir.InlineSite]uint32
+	callee map[string]uint32
 }
 
 func (e *emitter) dbg() *debugState {
@@ -168,11 +172,81 @@ func (e *emitter) line(in *ir.Inst) {
 		return
 	}
 	fs := e.fs
+	if e.opt.Debug == DebugFull {
+		e.debugScopeFor(in)
+	}
 	if in.Pos == fs.lastPos {
 		return
 	}
 	fs.lastPos = in.Pos
-	e.emit(opLine, e.fileID(in.Pos.File), uint32(in.Pos.Line), uint32(max(in.Pos.Col, 1)))
+	col := uint32(max(in.Pos.Col, 1))
+	e.emit(opLine, e.fileID(in.Pos.File), uint32(in.Pos.Line), col)
+	if e.opt.Debug == DebugFull {
+		src, ln, c := e.diSourceOf(in.Pos.File), e.u32(uint32(in.Pos.Line)), e.u32(col)
+		e.diBody(diLine, src, ln, ln, c, c)
+	}
+}
+
+// debugScopeFor emits DebugScope when the instruction belongs to another function or inlined call than the
+// previous one.
+func (e *emitter) debugScopeFor(in *ir.Inst) {
+	fs := e.fs
+	scope, inl := fs.dfn, uint32(0)
+	if in.Inlined != nil {
+		scope, inl = e.inlineScope(in.Inlined)
+	}
+	if scope == fs.scope && inl == fs.inlined {
+		return
+	}
+	fs.scope, fs.inlined = scope, inl
+	if inl != 0 {
+		e.diBody(diScope, scope, inl)
+	} else {
+		e.diBody(diScope, scope)
+	}
+}
+
+// inlineScope returns the DebugFunction of an inlined callee and the DebugInlinedAt of its call.
+func (e *emitter) inlineScope(s *ir.InlineSite) (scope, at uint32) {
+	d := e.dbg()
+	if id, ok := d.inl[s]; ok {
+		return d.inlFn[s], id
+	}
+	if d.inl == nil {
+		d.inl, d.inlFn = map[*ir.InlineSite]uint32{}, map[*ir.InlineSite]uint32{}
+	}
+	fn := e.diCallee(s)
+	host := e.fs.dfn
+	ops := []uint32{e.u32(uint32(max(s.CallPos.Line, 1)))}
+	if s.Outer != nil {
+		oscope, oat := e.inlineScope(s.Outer)
+		ops = append(ops, oscope, oat)
+	} else {
+		ops = append(ops, host)
+	}
+	at = e.di(diInlinedAt, ops...)
+	d.inl[s], d.inlFn[s] = at, fn
+	return fn, at
+}
+
+// diCallee declares the DebugFunction of a function that was inlined away, once per name and position.
+func (e *emitter) diCallee(s *ir.InlineSite) uint32 {
+	d := e.dbg()
+	key := s.Func + "@" + strconv.Itoa(s.FuncPos.Line) + ":" + strconv.Itoa(s.FuncPos.Col) + s.FuncPos.File
+	if d.callee == nil {
+		d.callee = map[string]uint32{}
+	}
+	if id, ok := d.callee[key]; ok {
+		return id
+	}
+	cu := e.diUnit()
+	src := e.diSourceOf(s.FuncPos.File)
+	fty := e.di(diTypeFunction, e.u32(0), e.diNone())
+	line, col := uint32(max(s.FuncPos.Line, 1)), uint32(max(s.FuncPos.Col, 1))
+	name := e.diStr(s.Func)
+	id := e.di(diFunction, name, fty, src, e.u32(line), e.u32(col), cu, name, e.u32(0), e.u32(line))
+	d.callee[key] = id
+	return id
 }
 
 // ---- DebugInfo.100 ----
@@ -317,6 +391,7 @@ func derefParam(t *ir.Type) *ir.Type {
 // variables have been emitted, so declarations may follow.
 func (e *emitter) diFunctionBody(f *ir.Func, fid uint32, entry *ir.Block) {
 	dfn := e.diFunction(f)
+	e.fs.dfn, e.fs.scope, e.fs.inlined = dfn, dfn, 0
 	e.diBody(diScope, dfn)
 	e.diBody(diFuncDef, dfn, fid)
 	src := e.diSourceOf(f.Pos.File)

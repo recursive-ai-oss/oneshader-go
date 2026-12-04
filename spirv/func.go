@@ -18,6 +18,8 @@ type fstate struct {
 	pos    ir.Pos
 	// lastPos is the position of the last OpLine in the current block.
 	lastPos ir.Pos
+	// dfn is the DebugFunction of the function being emitted; scope and inlined are the DebugScope in force.
+	dfn, scope, inlined uint32
 }
 
 const aggregateBudget = 1 << 16

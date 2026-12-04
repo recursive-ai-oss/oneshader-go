@@ -110,6 +110,9 @@ func (*Global) isValue()      {}
 // Inst is one instruction; a terminator is the last instruction of its block. The fields an opcode
 // uses are listed with the opcode.
 type Inst struct {
+	// Inlined says which call sites this instruction was inlined through, innermost first; nil for code
+	// written in the function that holds it. It is source information only and is not serialized.
+	Inlined *InlineSite
 	Op      Op
 	Kind    uint8 // sub-opcode: Intrinsic, Deriv, AtomicKind or WaveKind
 	Ty      *Type // result type, Void when the instruction defines no value
@@ -394,4 +397,27 @@ func (m *Module) Undef(t *Type) *Const { return &Const{Ty: t, Kind: ConstUndef} 
 // Composite returns a constant vector, matrix (rows), array or struct from its elements.
 func (m *Module) Composite(t *Type, elems ...*Const) *Const {
 	return &Const{Ty: t, Kind: ConstComposite, Elems: elems}
+}
+
+// InlineSite is one call that the optimizer replaced by the callee's body.
+type InlineSite struct {
+	// Func and FuncPos name the callee and say where it is declared.
+	Func    string
+	FuncPos Pos
+	// CallPos is the position of the call in the caller.
+	CallPos Pos
+	// Outer is the call site that the caller was itself inlined through, nil when the caller is the
+	// function that holds the instruction.
+	Outer *InlineSite
+}
+
+// JoinInlineSite returns the chain inner extended outward by site: the instruction came from inner's
+// innermost callee, and the code it sits in was inlined at site.
+func JoinInlineSite(inner, site *InlineSite) *InlineSite {
+	if inner == nil {
+		return site
+	}
+	c := *inner
+	c.Outer = JoinInlineSite(inner.Outer, site)
+	return &c
 }
