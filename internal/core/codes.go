@@ -84,6 +84,10 @@ const (
 	SemDoubleNarrowed       = "OSH0361"
 	SemInternal             = "OSH0399"
 
+	// WGSL back end.
+	WGSLUnsupported = "OSH5202"
+	WGSLPrecise     = "OSH5205"
+
 	// Optimizer and internal.
 	OptimizerFallback = "OSH6001"
 	InternalError     = "OSH7000"

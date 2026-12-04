@@ -587,6 +587,7 @@ type CommaExpr struct {
 type SizeofExpr struct {
 	node
 	Type TypeExpr
+	Dims []Expr // array dimensions after the type: sizeof(float[5])
 	X    Expr
 }
 
