@@ -408,7 +408,7 @@ func (u *unit) emit() (ent *Entry, err *Error) {
 	}()
 	en := u.entry
 	m := u.e.m
-	u.curFn = en.Func.Name
+	u.curFn, u.curFnPos = en.Func.Name, en.Func.Pos
 	var order []*ir.Func
 	ei := u.analyze(en.Func, &order)
 	if u.err != nil {
@@ -502,7 +502,7 @@ func (u *unit) emit() (ent *Entry, err *Error) {
 // emitFunc writes one function; io is non-nil for the entry function.
 func (u *unit) emitFunc(f *ir.Func, io *entryIO) {
 	fi := u.info[f]
-	u.curFn = f.Name
+	u.curFn, u.curFnPos = f.Name, f.Pos
 	fx := u.newFn(f, fi)
 	fx.io = io
 	if io != nil {

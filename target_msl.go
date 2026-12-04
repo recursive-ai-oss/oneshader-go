@@ -105,8 +105,15 @@ func targetRank(order []Target, t Target) int {
 
 // addMSLSlots records where Metal binds each resource, push block and specialization constant.
 func addMSLSlots(r *Reflection, lr *lower.Result, out *msl.Result) {
+	byName := map[string]*lower.Resource{}
+	for _, res := range lr.Resources {
+		byName[res.Name] = res
+	}
 	for i := range r.Resources {
-		res := lr.Resources[i]
+		res := byName[r.Resources[i].Name]
+		if res == nil {
+			continue
+		}
 		if s := out.SlotOf(res.Global); s != nil {
 			r.Resources[i].Slots = setSlot(r.Resources[i].Slots, r.Targets, Slot{Target: TargetMSL, Binding: uint32(s.Index)})
 		}

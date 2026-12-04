@@ -41,6 +41,7 @@ type unit struct {
 	specs    map[*ir.SpecConst]bool
 	curPos   ir.Pos
 	curFn    string
+	curFnPos ir.Pos // where the function being emitted starts: the place of a refusal the IR has no position for
 	bufElems map[*ir.Global][]string
 }
 
@@ -56,6 +57,9 @@ func newUnit(e *emitter, en *ir.EntryPoint) *unit {
 // fail records a failure. Refusals (a construct Metal cannot express) and resource limits are collected so a
 // shader gets every one reported; other failures stop the unit at once.
 func (u *unit) fail(code string, pos ir.Pos, format string, a ...any) {
+	if pos.Line == 0 {
+		pos = u.curFnPos
+	}
 	e := &Error{Code: code, Func: u.curFn, Pos: pos, Msg: fmt.Sprintf(format, a...)}
 	for _, o := range u.errs {
 		if o.Code == code && o.Msg == e.Msg {

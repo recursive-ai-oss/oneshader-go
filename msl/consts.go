@@ -1,6 +1,7 @@
 package msl
 
 import (
+	"fmt"
 	"math"
 	"strconv"
 	"strings"
@@ -90,8 +91,16 @@ func (u *unit) constant(c *ir.Const) string {
 		return u.scalarLit(c.Ty, c.Bits)
 	case ir.ConstNull, ir.ConstUndef:
 		if c.Ty.Kind == ir.KCoop {
-			u.unsupported(u.curPos, "a constant cooperative matrix; build it with a splat")
-			return "0"
+			// A cooperative matrix has no literal; a helper builds the zero matrix.
+			tn := u.vt(c.Ty)
+			name := "coopZero_" + tn
+			if !u.helperSet[name] {
+				u.helperSet[name] = true
+				n := c.Ty.Rows / 8 * (c.Ty.Cols / 8)
+				fmt.Fprintf(&u.helpers, "%s %s()\n{\n    %s r;\n    for (uint i = 0; i < %d; i++) r.t[i] = make_filled_simdgroup_matrix<%s, 8, 8>(%s);\n    return r;\n}\n\n",
+					tn, name, tn, n, u.scalarName(c.Ty.Elem), u.scalarLit(c.Ty.Elem, 0))
+			}
+			return name + "()"
 		}
 		return u.zero(c.Ty)
 	}
