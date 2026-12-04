@@ -158,6 +158,11 @@ func (c *checker) buildFunc(sc *scope, fd *syntax.FuncDecl, owner *Struct, name 
 			}
 			seen[v.Name] = true
 		}
+		if p.Default != nil && !isErr(t) {
+			// A default argument is checked where the function is declared; the caller lowers it from there.
+			v.Init = p.Default
+			c.newCtx(sc, c.initBody).initializer(p.Default, t, nil)
+		}
 		f.Params = append(f.Params, v)
 	}
 	return f

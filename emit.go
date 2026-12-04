@@ -41,7 +41,7 @@ func generate(res *Result, c *config, bag *core.Bag) {
 	if !ok {
 		return
 	}
-	lopts := lower.Options{Enable16BitTypes: c.enable16, MatrixPacking: c.packing, SpecOverrides: over,
+	lopts := lower.Options{Enable16BitTypes: c.enable16, MatrixPacking: res.info.Packing, SpecOverrides: over,
 		ResourceHeap: heapArg(c.resHeap), SamplerHeap: heapArg(c.sampHeap)}
 	lr, err := lower.Lower(res.info, lopts, bag)
 	if err != nil {

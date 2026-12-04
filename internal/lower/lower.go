@@ -41,6 +41,8 @@ type Resource struct {
 
 // Result is a lowered module with the side tables reflection reads.
 type Result struct {
+	// Packing is the default matrix packing the layouts were computed with.
+	Packing layout.MatrixPacking
 	Module    *ir.Module
 	Resources []*Resource // in declaration order
 	Push      *Resource
@@ -107,7 +109,7 @@ func Lower(info *sema.Info, opts Options, bag *core.Bag) (res *Result, err error
 	l := &lowerer{info: info, opts: opts, bag: bag, m: ir.NewModule(), tcache: map[layout.Type]*ir.Type{}, scache: map[*layout.Struct]*ir.Type{},
 		globals: map[*sema.Var]*ir.Global{}, cbGlobal: map[*sema.Var]cbRef{}, funcs: map[*sema.Func]*ir.Func{}, specs: map[*sema.Var]*ir.SpecConst{}, specVals: map[*sema.Var]*ir.Const{}}
 	l.ts = l.m.Types
-	l.res = &Result{Module: l.m}
+	l.res = &Result{Module: l.m, Packing: opts.MatrixPacking}
 	l.declareGlobals()
 	for _, e := range info.Entries {
 		if len(opts.EntryPoints) > 0 && !contains(opts.EntryPoints, e.Name) {

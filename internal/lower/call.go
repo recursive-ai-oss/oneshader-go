@@ -68,11 +68,11 @@ func (fc *fn) userCall(x *syntax.CallExpr, c *sema.Callee) ir.Value {
 	var backs []back
 	for i, p := range c.Func.Params {
 		if i >= len(x.Args) {
-			if p.Decl != nil && p.Decl.Init != nil {
+			if p.Init != nil {
 				// A default argument is checked with the declarations, not in the caller's body.
 				callerBody := fc.body
 				fc.body = fc.l.info.Init
-				args = append(args, fc.rvAs(p.Decl.Init, p.Type))
+				args = append(args, fc.rvAs(p.Init, p.Type))
 				fc.body = callerBody
 				continue
 			}
@@ -414,6 +414,10 @@ func (fc *fn) simpleMath(x *syntax.CallExpr, ik ir.Intrinsic, ret layout.Type) i
 	if ik == ir.IntrSmoothstep || ik == ir.IntrStep {
 		// smoothstep(min, max, x) and step(y, x) take their shape from the last argument
 		ct = fc.commonType(fc.tt(x.Args[len(x.Args)-1]), fc.tt(x.Args[0]))
+	}
+	// Integer operands of a floating-point function (pow(2, 3)) are converted first.
+	if rt, ct0 := fc.it(ret), fc.it(ct); rt.IsFloat() && !ct0.IsFloat() && rt.Components() == ct0.Components() {
+		ct = ret
 	}
 	args := make([]ir.Value, len(x.Args))
 	for i, a := range x.Args {

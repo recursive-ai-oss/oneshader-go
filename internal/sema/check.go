@@ -61,6 +61,7 @@ func Check(unit *syntax.Unit, bag *core.Bag, opts Options) *Info {
 		w()
 	}
 	c.finish(unit)
+	c.info.Packing = c.packing
 	return c.info
 }
 

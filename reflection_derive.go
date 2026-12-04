@@ -11,7 +11,7 @@ import (
 // deriveReflection describes the lowered shader's interface for the SPIR-V target.
 func deriveReflection(src string, c *config, lr *lower.Result) *Reflection {
 	r := &Reflection{SourceName: src, Targets: append([]Target(nil), c.targets...)}
-	lo := layout.Options{Enable16BitTypes: c.enable16, DefaultMatrixPacking: c.packing}
+	lo := layout.Options{Enable16BitTypes: c.enable16, DefaultMatrixPacking: lr.Packing}
 	uses := make([]map[ir.Value]bool, len(lr.Entries))
 	for i, e := range lr.Entries {
 		uses[i] = usedValues(e.IR.Func)
