@@ -260,7 +260,7 @@ var builtInMap = map[ir.BuiltIn]BuiltIn{
 }
 
 func stageVar(g *ir.Global, si lower.SemInfo) StageVariable {
-	v := StageVariable{Name: si.Name, Semantic: si.Semantic, SemanticIndex: uint32(si.Index), Location: -1, Format: si.Format}
+	v := StageVariable{Name: si.Name, Semantic: canonicalSemantic(si.Semantic), SemanticIndex: uint32(si.Index), Location: -1, Format: si.Format}
 	if g.BuiltIn != ir.BuiltInNone {
 		v.BuiltIn = builtInMap[g.BuiltIn]
 	} else {
@@ -369,4 +369,40 @@ func heapKindsOf(h *lower.Heap) []ResourceKind {
 		ks = appendResKind(ks, k)
 	}
 	return ks
+}
+
+
+// systemValues spells the SV_ semantics the way HLSL documents them, keyed by the ASCII-folded name.
+var systemValues = map[string]string{}
+
+func init() {
+	for _, n := range []string{"SV_Position", "SV_Target", "SV_Depth", "SV_DepthGreaterEqual", "SV_DepthLessEqual", "SV_Coverage", "SV_VertexID",
+		"SV_InstanceID", "SV_IsFrontFace", "SV_PrimitiveID", "SV_SampleIndex", "SV_RenderTargetArrayIndex", "SV_ViewportArrayIndex",
+		"SV_ClipDistance", "SV_CullDistance", "SV_DispatchThreadID", "SV_GroupID", "SV_GroupIndex", "SV_GroupThreadID", "SV_StencilRef",
+		"SV_InnerCoverage", "SV_ShadingRate", "SV_ViewID", "SV_Barycentrics"} {
+		systemValues[asciiLower(n)] = n
+	}
+}
+
+func asciiLower(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if c >= 'A' && c <= 'Z' {
+			b[i] = c + 32
+		}
+	}
+	return string(b)
+}
+
+// canonicalSemantic returns the documented spelling of a system-value semantic (SV_Position for sv_position or
+// SV_POSITION); other semantics keep the source spelling. A trailing index is kept.
+func canonicalSemantic(s string) string {
+	end := len(s)
+	for end > 0 && s[end-1] >= '0' && s[end-1] <= '9' {
+		end--
+	}
+	if n, ok := systemValues[asciiLower(s[:end])]; ok {
+		return n + s[end:]
+	}
+	return s
 }
