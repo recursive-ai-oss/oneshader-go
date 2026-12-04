@@ -137,7 +137,7 @@ func compile(src []byte, c *config) (*Result, error) {
 			bag.Add(Diagnostic{Severity: SeverityError, Code: CodeTargetNotAvailable,
 				Message: "target " + strconv.Itoa(int(t)) + " is not one of TargetSPIRV, TargetMSL or TargetWGSL",
 				Span:    Span{File: c.name, Line: 1, Column: 1}})
-		} else if t != TargetSPIRV {
+		} else if t != TargetSPIRV && t != TargetIR {
 			bag.Add(Diagnostic{Severity: SeverityError, Code: CodeNotImplemented,
 				Message: t.String() + " output is not available yet; leave WithTargets out to check the source only",
 				Span:    Span{File: c.name, Line: 1, Column: 1}})

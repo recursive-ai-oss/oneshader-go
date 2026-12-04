@@ -26,7 +26,8 @@ func wantsTarget(c *config, t Target) bool {
 
 // generate lowers the checked source to IR and emits the selected targets.
 func generate(res *Result, c *config, bag *core.Bag) {
-	if !wantsTarget(c, TargetSPIRV) {
+	wantSPIRV, wantIR := wantsTarget(c, TargetSPIRV), wantsTarget(c, TargetIR)
+	if !wantSPIRV && !wantIR {
 		return
 	}
 	lr, err := lower.Lower(res.info, lower.Options{Enable16BitTypes: c.enable16, MatrixPacking: c.packing}, bag)
@@ -39,20 +40,37 @@ func generate(res *Result, c *config, bag *core.Bag) {
 		return
 	}
 	res.Reflection = deriveReflection(c.name, c, lr)
-	ver := spirv.V15
-	for _, e := range lr.Module.Entries {
-		data, err := spirv.Emit(lr.Module, spirv.Options{Version: ver, EntryPoint: e.Name})
-		if err != nil {
+	mod := optimizeModule(lr.Module, c, bag)
+	var irBlob []byte
+	if wantIR {
+		var err error
+		if irBlob, err = ir.Encode(mod); err != nil {
 			bag.Add(Diagnostic{Severity: SeverityError, Code: core.SemInternal, Message: "internal error: " + err.Error(),
 				Span: Span{File: c.name, Line: 1, Column: 1}})
 			return
 		}
+	}
+	ver := spirv.V15
+	for _, e := range mod.Entries {
 		st := StageCompute
 		switch e.Stage {
 		case ir.StageVertex:
 			st = StageVertex
 		case ir.StageFragment:
 			st = StagePixel
+		}
+		if wantIR {
+			// The IR blob holds the whole module; Entry names the entry point to run.
+			res.Blobs = append(res.Blobs, Blob{Entry: e.Name, Stage: st, Target: TargetIR, Data: irBlob})
+		}
+		if !wantSPIRV {
+			continue
+		}
+		data, err := spirv.Emit(mod, spirv.Options{Version: ver, EntryPoint: e.Name})
+		if err != nil {
+			bag.Add(Diagnostic{Severity: SeverityError, Code: core.SemInternal, Message: "internal error: " + err.Error(),
+				Span: Span{File: c.name, Line: 1, Column: 1}})
+			return
 		}
 		res.Blobs = append(res.Blobs, Blob{Entry: e.Name, Stage: st, Target: TargetSPIRV, Data: data})
 	}

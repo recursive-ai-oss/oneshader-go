@@ -66,6 +66,7 @@ type config struct {
 	targets     []Target
 	enable16    bool
 	packing     layout.MatrixPacking
+	optLevel    OptLevel
 }
 
 // Option configures Compile.
@@ -142,3 +143,22 @@ func WithEnable16BitTypes(on bool) Option { return func(c *config) { c.enable16 
 // WithMatrixPacking sets the packing of matrices that have no row_major or column_major qualifier. The
 // default is layout.ColumnMajor, as in HLSL.
 func WithMatrixPacking(p layout.MatrixPacking) Option { return func(c *config) { c.packing = p } }
+
+// OptLevel is how much of the IR optimizer Compile runs; see WithOptimize.
+type OptLevel uint8
+
+// Optimizer levels.
+const (
+	// OptFull runs every pass, including inlining and common-subexpression elimination. It is the default.
+	OptFull OptLevel = iota
+	// OptBasic runs the per-function cleanups (promotion of locals, folding, dead code, control-flow
+	// simplification) without inlining.
+	OptBasic
+	// OptOff emits the lowered IR as it is.
+	OptOff
+)
+
+// WithOptimize sets how much of the IR optimizer runs before code generation (default OptFull). Blobs
+// from every level behave the same; reflection is derived before optimization, so it does not depend on
+// the level either. If a pass fails, Compile emits the unoptimized module and adds warning OSH6001.
+func WithOptimize(level OptLevel) Option { return func(c *config) { c.optLevel = level } }
