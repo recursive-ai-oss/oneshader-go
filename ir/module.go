@@ -95,9 +95,9 @@ type Global struct {
 	NonWritable, NonReadable                         bool
 	// Counter marks the hidden counter buffer of an append or consume structured buffer; a target without
 	// counters refuses it.
-	Counter bool
-	Init                                             *Const // Private and Output only
-	ImageFormat                                      string // overrides the image type's format, "" = none
+	Counter     bool
+	Init        *Const // Private and Output only
+	ImageFormat string // overrides the image type's format, "" = none
 
 	// Pos is where the variable is declared, for diagnostics that name a declaration; the zero Pos means unknown.
 	Pos Pos

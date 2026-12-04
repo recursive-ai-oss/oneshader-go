@@ -42,7 +42,7 @@ type Resource struct {
 // Result is a lowered module with the side tables reflection reads.
 type Result struct {
 	// Packing is the default matrix packing the layouts were computed with.
-	Packing layout.MatrixPacking
+	Packing   layout.MatrixPacking
 	Module    *ir.Module
 	Resources []*Resource // in declaration order
 	Push      *Resource

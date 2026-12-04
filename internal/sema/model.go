@@ -217,7 +217,7 @@ type Entry struct {
 type Info struct {
 	// Packing is the matrix packing in effect at the end of the unit: the option, or the last #pragma pack_matrix.
 	Packing layout.MatrixPacking
-	Unit *syntax.Unit
+	Unit    *syntax.Unit
 	// Funcs lists every function that has a checked body: free functions, methods and template
 	// instances, in the order their bodies were checked.
 	Funcs []*Func
