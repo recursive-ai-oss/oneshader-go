@@ -13,7 +13,7 @@ import (
 // lays it out: one unbounded array global per resource type read from it, all at one binding.
 type Heap struct {
 	// Pos is where the heap is first used.
-	Pos ir.Pos
+	Pos      ir.Pos
 	Samplers bool
 	Name     string
 	Globals  []*ir.Global

@@ -280,6 +280,11 @@ func (f *fn) chain(base ptrv, idx []ir.Value, pos ir.Pos) ptrv {
 				p.x += ".v"
 			}
 			p.t = f.u.e.m.Types.RowType(p.t)
+		case ir.KCoop:
+			// A thread's elements of a cooperative matrix: two per 8x8 tile (Metal's thread_elements).
+			i := f.stable(iv)
+			p.x += ".t[(" + i + ") / 2u].thread_elements()[(" + i + ") % 2u]"
+			p.t = p.t.Elem
 		default:
 			f.u.fail(CodeInternal, pos, "cannot index %s", p.t)
 			return p

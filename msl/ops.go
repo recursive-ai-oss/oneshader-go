@@ -363,6 +363,9 @@ func (f *fn) accessPath(t *ir.Type, idx []int64) string {
 		case ir.KArray:
 			sb.WriteString("[" + strconv.FormatInt(i, 10) + "]")
 			t = t.Elem
+		case ir.KCoop:
+			sb.WriteString(".t[" + strconv.FormatInt(i/2, 10) + "].thread_elements()[" + strconv.FormatInt(i%2, 10) + "]")
+			t = t.Elem
 		default:
 			f.u.unsupported(f.u.curPos, "cannot index into %s", t)
 			return sb.String()

@@ -42,11 +42,11 @@ type entryCtx struct {
 	ins   []*ir.Global
 	outs  []*ir.Global
 	// clip and cull distance components per semantic index, by direction (0 in, 1 out) and kind (0 clip, 1 cull)
-	dist  [2][2]map[int]int
+	dist [2][2]map[int]int
 	// distPos is where the first clip or cull distance of each direction and kind is declared; curPos is the member being scanned.
 	distPos [2][2]ir.Pos
 	curPos  ir.Pos
-	distG [2][2]*ir.Global
+	distG   [2][2]*ir.Global
 }
 
 // distKind reports whether a semantic is a clip (0) or cull (1) distance.
