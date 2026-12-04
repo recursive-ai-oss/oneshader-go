@@ -26,7 +26,7 @@ func TestCacheKeyCoversConfig(t *testing.T) {
 	known := map[string]bool{"name": true, "defines": true, "resolver": true, "includeFS": true, "includeDirs": true,
 		"limits": true, "hlslVersion": true, "profile": true, "spirv": true, "spirvMinor": true, "targets": true,
 		"enable16": true, "packing": true, "noOptimize": true, "dropNames": true,
-		"debug": true, "entries": true, "specs": true, "resHeap": true, "sampHeap": true}
+		"debug": true, "debugRoot": true, "entries": true, "specs": true, "resHeap": true, "sampHeap": true}
 	typ := reflect.TypeOf(config{})
 	for i := 0; i < typ.NumField(); i++ {
 		if !known[typ.Field(i).Name] {
