@@ -309,12 +309,22 @@ const (
 	QuadSwapY
 	QuadSwapDiagonal
 	QuadReadLaneAt // value, lane (constant 0..3)
+
+	// Partitioned subgroup operations (appended after the first release): the second operand of the multi-prefix forms is the
+	// partition mask, a vec(u32,4) such as WaveMatch returns.
+	WaveMatch                // value -> vec(u32,4): the lanes holding an equal value
+	WaveMultiPrefixSum       // value, mask
+	WaveMultiPrefixProduct   // value, mask
+	WaveMultiPrefixBitAnd    // value, mask
+	WaveMultiPrefixBitOr     // value, mask
+	WaveMultiPrefixBitXor    // value, mask
+	WaveMultiPrefixCountBits // bool, mask -> u32
 	numWaves
 )
 
 var waveNames = [...]string{"isfirstlane", "anytrue", "alltrue", "allequal", "ballot", "readlaneat", "readfirst", "sum", "product",
 	"min", "max", "bitand", "bitor", "bitxor", "prefixsum", "prefixproduct", "countbits", "prefixcountbits", "quadx", "quady",
-	"quaddiag", "quadat"}
+	"quaddiag", "quadat", "match", "multiprefixsum", "multiprefixproduct", "multiprefixbitand", "multiprefixbitor", "multiprefixbitxor", "multiprefixcountbits"}
 
 // String returns the name of the wavekind as the text form spells it.
 func (w WaveKind) String() string {

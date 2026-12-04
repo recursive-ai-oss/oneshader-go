@@ -242,3 +242,36 @@ func TestDXILStageRegistersMatch(t *testing.T) {
 		}
 	}
 }
+
+// Partitioned subgroup operations exist in shader model 6.5 only: they compile when DXIL is the one target and are refused
+// (OSH0350) when any other target, or none, is asked for.
+func TestPartitionedWavesOnlyForDXIL(t *testing.T) {
+	src := `RWStructuredBuffer<uint> Out : register(u0);
+[shader("compute")] [numthreads(8, 1, 1)]
+void CSMain(uint3 t : SV_GroupThreadID) {
+    uint4 m = WaveMatch(t.x & 1);
+    Out[t.x] = WaveMultiPrefixSum(t.x + 1, m) + WaveMultiPrefixCountBits((t.x & 2) != 0, m);
+}`
+	res, err := Compile([]byte(src), WithName("w.hlsl"), WithTargets(TargetDXIL))
+	if err != nil {
+		t.Fatalf("DXIL alone: %v", err)
+	}
+	b, ok := res.Find("CSMain", TargetDXIL)
+	if !ok {
+		t.Fatal("no DXIL output")
+	}
+	if msg := dxilCheck(t, b.Data); msg != "" {
+		t.Errorf("dxv: %s", msg)
+	}
+	for _, ts := range [][]Target{nil, {TargetSPIRV}, {TargetSPIRV, TargetDXIL}, {TargetMSL}} {
+		opts := []Option{WithName("w.hlsl")}
+		if ts != nil {
+			opts = append(opts, WithTargets(ts...))
+		}
+		_, err := Compile([]byte(src), opts...)
+		var ce *DiagnosticsError
+		if !errors.As(err, &ce) || !strings.Contains(err.Error(), CodeUnsupported) {
+			t.Errorf("targets %v: want OSH0350, got %v", ts, err)
+		}
+	}
+}

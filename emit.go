@@ -23,6 +23,16 @@ type Blob struct {
 	Data   []byte
 }
 
+// onlyTarget reports whether t is the one target the compile selects (repeats of it allowed).
+func onlyTarget(c *config, t Target) bool {
+	for _, x := range c.targets {
+		if x != t {
+			return false
+		}
+	}
+	return true
+}
+
 func wantsTarget(c *config, t Target) bool {
 	for _, x := range c.targets {
 		if x == t {

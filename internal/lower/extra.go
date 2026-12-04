@@ -14,6 +14,9 @@ var waveKinds = map[string]ir.WaveKind{
 	"WaveActiveMin": ir.WaveMin, "WaveActiveMax": ir.WaveMax, "WaveActiveBitAnd": ir.WaveBitAnd, "WaveActiveBitOr": ir.WaveBitOr,
 	"WaveActiveBitXor": ir.WaveBitXor, "WavePrefixSum": ir.WavePrefixSum, "WavePrefixProduct": ir.WavePrefixProduct,
 	"WaveActiveCountBits": ir.WaveCountBits, "WavePrefixCountBits": ir.WavePrefixCountBits,
+	"WaveMatch": ir.WaveMatch, "WaveMultiPrefixSum": ir.WaveMultiPrefixSum, "WaveMultiPrefixProduct": ir.WaveMultiPrefixProduct,
+	"WaveMultiPrefixBitAnd": ir.WaveMultiPrefixBitAnd, "WaveMultiPrefixBitOr": ir.WaveMultiPrefixBitOr, "WaveMultiPrefixBitXor": ir.WaveMultiPrefixBitXor,
+	"WaveMultiPrefixCountBits": ir.WaveMultiPrefixCountBits,
 }
 
 // builtinGlobal returns the module's input global for a built-in, creating it on first use.

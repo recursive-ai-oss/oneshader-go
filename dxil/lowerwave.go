@@ -175,6 +175,39 @@ func (x *fx) wave(in *ir.Inst) []lval {
 		return []lval{x.dxop(opWaveAllBitCount, "waveAllOp", nil, tt.i32, fnNoUnwind, a[0][0])}
 	case ir.WavePrefixCountBits:
 		return []lval{x.dxop(opWavePrefixBitCnt, "wavePrefixOp", nil, tt.i32, fnNoUnwind, a[0][0])}
+	case ir.WaveMatch:
+		// Shader model 6.5: one value per component is not meaningful, so a vector is matched component by component and the
+		// partitions intersected.
+		x.needSM = max(x.needSM, 5)
+		st := tt.named("dx.types.fouri32", tt.i32, tt.i32, tt.i32, tt.i32)
+		var acc []lval
+		for _, v := range a[0] {
+			r := x.dxop(opWaveMatch, "waveMatch", v.lt(), st, fnNoUnwind, v)
+			m := []lval{x.extract(r, 0), x.extract(r, 1), x.extract(r, 2), x.extract(r, 3)}
+			if acc == nil {
+				acc = m
+			} else {
+				for i := range acc {
+					acc[i] = x.bin(bAnd, acc[i], m[i])
+				}
+			}
+		}
+		return acc
+	case ir.WaveMultiPrefixSum, ir.WaveMultiPrefixProduct, ir.WaveMultiPrefixBitAnd, ir.WaveMultiPrefixBitOr, ir.WaveMultiPrefixBitXor:
+		x.needSM = max(x.needSM, 5)
+		bitsSign := func(kind int) lval {
+			if kind >= 1 && kind <= 3 {
+				return x.b.m.i8(0) // bit operations have no signedness
+			}
+			return sign()
+		}
+		kind := map[ir.WaveKind]int{ir.WaveMultiPrefixSum: 0, ir.WaveMultiPrefixBitAnd: 1, ir.WaveMultiPrefixBitOr: 2, ir.WaveMultiPrefixBitXor: 3, ir.WaveMultiPrefixProduct: 4}[k]
+		return per(func(v lval) lval {
+			return x.dxop(opWaveMultiPrefixOp, "waveMultiPrefixOp", v.lt(), v.lt(), fnNoUnwind, v, a[1][0], a[1][1], a[1][2], a[1][3], x.b.m.i8(kind), bitsSign(kind))
+		})
+	case ir.WaveMultiPrefixCountBits:
+		x.needSM = max(x.needSM, 5)
+		return []lval{x.dxop(opWaveMultiPrefixBitCount, "waveMultiPrefixBitCount", nil, tt.i32, fnNoUnwind, a[0][0], a[1][0], a[1][1], a[1][2], a[1][3])}
 	case ir.QuadSwapX, ir.QuadSwapY, ir.QuadSwapDiagonal:
 		return per(func(v lval) lval {
 			return x.dxop(opQuadOp, "quadOp", v.lt(), v.lt(), fnNoUnwind, v, x.b.m.i8(int(k-ir.QuadSwapX)))

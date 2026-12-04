@@ -92,6 +92,9 @@ const (
 	opQuadReadLaneAt          = 122
 	opQuadOp                  = 123
 	opWaveAllBitCount         = 135
+	opWaveMatch               = 165
+	opWaveMultiPrefixOp       = 166
+	opWaveMultiPrefixBitCount = 167
 	opWavePrefixBitCnt        = 136
 	opViewID                  = 138
 	opMakeDouble              = 101

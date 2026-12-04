@@ -308,6 +308,8 @@ func (e *emitter) wave(in *ir.Inst, res uint32) {
 	case ir.QuadReadLaneAt:
 		e.cap(capGroupNonUniformQuad)
 		e.emit(opGroupNonUniformQuadBroadcast, rt, res, sub, e.val(a[0]), e.val(a[1]))
+	default:
+		e.fail(in.Pos, "wave operation %s has no SPIR-V form", k)
 	}
 }
 

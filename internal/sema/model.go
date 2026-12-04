@@ -28,6 +28,8 @@ type Options struct {
 	// WarnSharedWebGPU and WarnSharedMetal ask for warning OSH0369 when an entry point's groupshared
 	// memory is more than WebGPU (16384 bytes) or Metal (32768 bytes) guarantee.
 	WarnSharedWebGPU, WarnSharedMetal bool
+	// PartitionedWaves allows WaveMatch and WaveMultiPrefix*, which only DXIL can express: set when DXIL is the only target.
+	PartitionedWaves bool
 	// EntryPoints, when not empty, replaces discovery by [shader(...)] attributes: exactly these functions
 	// are entry points, with the given stages.
 	EntryPoints []EntryRequest

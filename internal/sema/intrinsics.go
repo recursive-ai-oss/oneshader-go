@@ -254,7 +254,24 @@ func init() {
 		}
 		return decayLiteral(a[0].t), nil, true
 	})
-	defI("WaveMatch WaveMultiPrefixSum WaveMultiPrefixProduct WaveMultiPrefixBitAnd WaveMultiPrefixBitOr WaveMultiPrefixBitXor WaveMultiPrefixCountBits", 0, 16, unsupportedWave)
+	// Partitioned subgroup operations: Direct3D 12 only (SM 6.5), so they compile when DXIL is the only target.
+	defI("WaveMatch", 1, 1, partitioned(func(fc *fnCtx, x *syntax.CallExpr, a []operand) (layout.Type, layout.Type, bool) {
+		if k, _, _, _ := shapeOf(a[0].t); k == shNone || k == shMatrix {
+			return nil, nil, false
+		}
+		return layout.Vector(tUInt, 4), decayLiteral(a[0].t), true
+	}))
+	defI("WaveMultiPrefixSum WaveMultiPrefixProduct", 2, 2, partitionedMask(waveSame))
+	defI("WaveMultiPrefixBitAnd WaveMultiPrefixBitOr WaveMultiPrefixBitXor", 2, 2, partitionedMask(func(fc *fnCtx, x *syntax.CallExpr, a []operand) (layout.Type, layout.Type, bool) {
+		if !isIntegerLike(a[0].t, false) {
+			return nil, nil, false
+		}
+		t := decayLiteral(a[0].t)
+		return t, t, true
+	}))
+	defI("WaveMultiPrefixCountBits", 2, 2, partitionedMask(func(fc *fnCtx, x *syntax.CallExpr, a []operand) (layout.Type, layout.Type, bool) {
+		return tUInt, tBool, true
+	}))
 	for n := range intrinsicTable {
 		intrinsicNameList = append(intrinsicNameList, n)
 	}
@@ -276,8 +293,29 @@ func waveSame(fc *fnCtx, x *syntax.CallExpr, a []operand) (layout.Type, layout.T
 	return t, t, true
 }
 
+// partitioned runs fn when the compile allows partitioned subgroup operations, and refuses the call otherwise.
+func partitioned(fn intrinsicFn) intrinsicFn {
+	return func(fc *fnCtx, x *syntax.CallExpr, a []operand) (layout.Type, layout.Type, bool) {
+		if !fc.c.opts.PartitionedWaves {
+			return unsupportedWave(fc, x, a)
+		}
+		return fn(fc, x, a)
+	}
+}
+
+// partitionedMask is partitioned for the multi-prefix forms, whose second operand is a uint4 partition mask.
+func partitionedMask(fn intrinsicFn) intrinsicFn {
+	return partitioned(func(fc *fnCtx, x *syntax.CallExpr, a []operand) (layout.Type, layout.Type, bool) {
+		if k, _, r, _ := shapeOf(a[1].t); k != shVector || r != 4 || !isIntegerLike(a[1].t, false) {
+			return nil, nil, false
+		}
+		t, _, ok := fn(fc, x, a)
+		return t, nil, ok // the mask is not converted to the value's type
+	})
+}
+
 func unsupportedWave(fc *fnCtx, x *syntax.CallExpr, a []operand) (layout.Type, layout.Type, bool) {
-	fc.c.errorf(core.SemUnsupported, x.Span(), "'%s' is not supported: partitioned subgroup operations exist in Vulkan only as a vendor extension; use the WaveActive* and WavePrefix* operations instead", calleeName(x))
+	fc.c.errorf(core.SemUnsupported, x.Span(), "'%s' is not supported: partitioned subgroup operations exist in Vulkan only as a vendor extension and Metal has none; use the WaveActive* and WavePrefix* operations instead, or compile for the DXIL target alone, which has them", calleeName(x))
 	return tErr, nil, true
 }
 
