@@ -6,6 +6,7 @@ package particles
 import (
 	_ "embed"
 
+	"recursiveai.org/go/oneshader/pipeline"
 	"recursiveai.org/go/oneshader/shader"
 )
 
@@ -102,6 +103,38 @@ var SpritePSMain = &shader.Entry{
 	Used: []shader.Resource{
 		{Name: "Atlas", Kind: shader.SampledTexture, Set: 0, Binding: 1, Count: 1, Stages: shader.StagesPixel},
 		{Name: "AtlasSampler", Kind: shader.Sampler, Set: 0, Binding: 2, Count: 1, Stages: shader.StagesPixel},
+	},
+}
+
+// SpriteVSMainLayout describes the resources, push constants, vertex input and specialization constants of VSMain for pipeline layouts.
+var SpriteVSMainLayout = &pipeline.EntryLayout{
+	Name:  "VSMain",
+	Stage: shader.Vertex,
+	Resources: []pipeline.Resource{
+		{Name: "Frame", Kind: shader.ConstantBuffer, Set: 0, Binding: 0, Count: 1, Stages: shader.StagesVertex, MetalIndex: pipeline.NoIndex},
+	},
+	Vertex: &pipeline.VertexLayout{Stride: 32, Attributes: []pipeline.VertexAttribute{{Location: 0, Format: "float32x2", Offset: 0}, {Location: 1, Format: "float32x2", Offset: 8}, {Location: 2, Format: "float32x4", Offset: 16}}},
+}
+
+// SpritePSMainLayout describes the resources, push constants, vertex input and specialization constants of PSMain for pipeline layouts.
+var SpritePSMainLayout = &pipeline.EntryLayout{
+	Name:  "PSMain",
+	Stage: shader.Pixel,
+	Resources: []pipeline.Resource{
+		{Name: "Atlas", Kind: shader.SampledTexture, Set: 0, Binding: 1, Count: 1, Stages: shader.StagesPixel, MetalIndex: pipeline.NoIndex, Dimension: pipeline.Dim2D, Texel: pipeline.TexelFloat},
+		{Name: "AtlasSampler", Kind: shader.Sampler, Set: 0, Binding: 2, Count: 1, Stages: shader.StagesPixel, MetalIndex: pipeline.NoIndex},
+	},
+}
+
+// SpritePipeline is the pipeline layout of the file's entry points: the vertex and pixel entry points, or the one compute entry point.
+var SpritePipeline = &pipeline.Layout{
+	Entries: []*pipeline.EntryLayout{SpriteVSMainLayout, SpritePSMainLayout},
+	Groups: []pipeline.Group{
+		{Set: 0, Resources: []pipeline.Resource{
+			{Name: "Frame", Kind: shader.ConstantBuffer, Set: 0, Binding: 0, Count: 1, Stages: shader.StagesVertex, MetalIndex: pipeline.NoIndex},
+			{Name: "Atlas", Kind: shader.SampledTexture, Set: 0, Binding: 1, Count: 1, Stages: shader.StagesPixel, MetalIndex: pipeline.NoIndex, Dimension: pipeline.Dim2D, Dimensions: []pipeline.Dimension{pipeline.Dim2D}, Texel: pipeline.TexelFloat},
+			{Name: "AtlasSampler", Kind: shader.Sampler, Set: 0, Binding: 2, Count: 1, Stages: shader.StagesPixel, MetalIndex: pipeline.NoIndex},
+		}},
 	},
 }
 
