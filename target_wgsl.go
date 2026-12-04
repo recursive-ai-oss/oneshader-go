@@ -10,8 +10,8 @@ import (
 
 // emitWGSL adds the WGSL module of one entry point to res. A construct WebGPU cannot express is reported
 // as OSH5202 errors (one per construct, at its source line) and the entry point gets no blob; the other
-// targets are unaffected.
-func emitWGSL(res *Result, c *config, bag *core.Bag, m *ir.Module, entry string, st Stage) {
+// targets are unaffected. It reports whether a module was produced.
+func emitWGSL(res *Result, c *config, bag *core.Bag, m *ir.Module, entry string, st Stage) bool {
 	out, err := wgsl.Emit(m, wgsl.Options{EntryPoint: entry, DropNames: !c.keepNames()})
 	if err != nil {
 		var we *wgsl.Error
@@ -22,11 +22,11 @@ func emitWGSL(res *Result, c *config, bag *core.Bag, m *ir.Module, entry string,
 				}
 				bag.Add(d)
 			}
-			return
+			return false
 		}
 		bag.Add(Diagnostic{Severity: SeverityError, Code: core.SemInternal, Message: "internal error: " + err.Error(),
 			Span: Span{File: c.name, Line: 1, Column: 1}})
-		return
+		return false
 	}
 	for _, d := range out.Warnings {
 		if d.Span.File == "" {
@@ -35,4 +35,5 @@ func emitWGSL(res *Result, c *config, bag *core.Bag, m *ir.Module, entry string,
 		bag.Add(d)
 	}
 	res.Blobs = append(res.Blobs, Blob{Entry: entry, Stage: st, Target: TargetWGSL, Data: out.Text})
+	return true
 }
