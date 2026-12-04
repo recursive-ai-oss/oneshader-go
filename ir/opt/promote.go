@@ -85,8 +85,9 @@ func sroaRound(m *ir.Module, f *ir.Func) bool {
 	ts := m.Types
 	var newEntry []*ir.Inst
 	for _, in := range entry.Insts {
-		newEntry = append(newEntry, in)
 		if cand[in] {
+			// Every use is rewritten below, so the aggregate itself goes: left in place it would be split
+			// again next round, doubling the variables each time.
 			t := in.Ty.Elem
 			n := aggregateElems(t)
 			es := make([]*ir.Inst, n)
@@ -100,7 +101,9 @@ func sroaRound(m *ir.Module, f *ir.Func) bool {
 				newEntry = append(newEntry, es[i])
 			}
 			elems[in] = es
+			continue
 		}
+		newEntry = append(newEntry, in)
 	}
 	entry.Insts = newEntry
 	repl := map[*ir.Inst]ir.Value{}
@@ -163,7 +166,6 @@ func sroaRound(m *ir.Module, f *ir.Func) bool {
 		b.Insts = out
 	}
 	removeInsts(f, dead)
-	// the aggregate variables themselves are now unused; dce removes them
 	replaceUses(f, repl)
 	return true
 }

@@ -247,3 +247,29 @@ func @main() -> void {
 	_ = fmt.Sprint
 	_ = strings.Contains
 }
+
+// A split aggregate must leave the function: kept, it is split again every round and a function of a few
+// instructions grew to thousands.
+func TestSROARemovesWhatItSplits(t *testing.T) {
+	src := "struct @A { x: u32, y: u32 }\nstruct @B { a: @A, b: @A }\nstruct @C { b: @B, c: @B }\n" + wrap(`bb0: ; entry
+  %0 = alloca : ptr(function,@C) ; c
+  %1 = alloca : ptr(function,@B) ; unused
+  ret
+`)
+	m := parse(t, src)
+	opt.RunPass("sroa", m)
+	if err := ir.Verify(m); err != nil {
+		t.Fatal(err)
+	}
+	// C splits into two B, each into two A, each into two u32; a B that was never used splits the same way.
+	if n := count(m, ir.OpAlloca); n > 16 {
+		t.Errorf("%d allocas after sroa, want at most 16\n%s", n, ir.Print(m))
+	}
+	for _, f := range m.Funcs {
+		for _, in := range f.Blocks[0].Insts {
+			if in.Op == ir.OpAlloca && in.Ty.Elem.Kind == ir.KStruct {
+				t.Errorf("a struct alloca %q survived sroa", in.Name)
+			}
+		}
+	}
+}
