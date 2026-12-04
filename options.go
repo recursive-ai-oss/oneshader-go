@@ -55,6 +55,7 @@ type config struct {
 	spirvMinor  int
 	targets     []Target
 	enable16    bool
+	dxilModel   int
 	packing     layout.MatrixPacking
 	entries     []EntryRequest
 	specs       []specOverride
@@ -162,6 +163,11 @@ func WithTargets(targets ...Target) Option {
 // in 16 bits (DXC's -enable-16bit-types). Without it the 16-bit type names are error OSH0360 and half is a
 // 32-bit type.
 func WithEnable16BitTypes(on bool) Option { return func(c *config) { c.enable16 = on } }
+
+// WithDXILShaderModel sets the minor version of shader model 6 the DXIL target writes (6.minor, 0 to 8). The
+// default, 0, picks for each entry point the lowest model that has every feature it uses. A model too low for
+// the shader is an error diagnostic naming the feature that needs more. Other targets ignore it.
+func WithDXILShaderModel(minor int) Option { return func(c *config) { c.dxilModel = minor } }
 
 // WithMatrixPacking sets the packing of matrices that have no row_major or column_major qualifier. The
 // default is layout.ColumnMajor, as in HLSL.

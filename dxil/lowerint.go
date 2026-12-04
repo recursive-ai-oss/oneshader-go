@@ -346,7 +346,7 @@ func (x *fx) intrinsic(in *ir.Inst) []lval {
 		hi := x.bin(bLShr, v, x.i32(16))
 		return []lval{x.dxop(131, "legacyF16ToF32", nil, x.b.tt.f32, fnReadNone, lo), x.dxop(131, "legacyF16ToF32", nil, x.b.tt.f32, fnReadNone, hi)}
 	case ir.IntrDot4AddI8Packed, ir.IntrDot4AddU8Packed:
-		x.needSM = max(x.needSM, 4)
+		x.need(4, "packed 8-bit dot products (dot4add)")
 		code := opDot4AddI8Packed
 		if k == ir.IntrDot4AddU8Packed {
 			code = opDot4AddU8Packed

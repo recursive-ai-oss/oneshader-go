@@ -6,10 +6,6 @@ import (
 	"recursiveai.org/go/oneshader/internal/lower"
 )
 
-// dxilMinShaderModel is the lowest shader model 6 minor version to emit; tests raise it to run every shader
-// through the shader model 6.6 handle path.
-var dxilMinShaderModel int
-
 // emitDXIL writes one DXIL container per entry point and records the register each resource got.
 // Resources keep their Vulkan set and binding as the register space and register (DXC's -fvk-*-shift
 // defaults reversed), the push-constant block is a constant buffer in register space 0xFFFFFFE0, and every
@@ -18,19 +14,15 @@ func emitDXIL(res *Result, c *config, bag *diag.Bag, lr *lower.Result) {
 	if len(lr.Module.Entries) == 0 {
 		return // a library of functions: nothing to emit, as for the other targets
 	}
-	entries, err := dxil.EmitAll(lr.Module, dxil.Options{Enable16: c.enable16, ShaderModel: dxilMinShaderModel})
+	out, err := dxil.Emit(lr.Module, dxil.Options{Enable16: c.enable16, ShaderModel: c.dxilModel, DropNames: c.dropNames})
 	if err != nil {
 		me, ok := err.(*dxil.Error)
 		if !ok {
 			bag.Add(Diagnostic{Severity: SeverityError, Code: diag.CodeInternal, Message: err.Error(), Span: Span{File: c.name, Line: 1, Column: 1}})
 			return
 		}
-		list := me.All
-		if len(list) == 0 {
-			list = []*dxil.Error{me}
-		}
-		for _, x := range list {
-			d := Diagnostic{Severity: SeverityError, Code: diag.Code(x.Code), Message: x.Msg, Span: Span{File: c.name, Line: 1, Column: 1}}
+		for _, x := range me.Refusals() {
+			d := Diagnostic{Severity: SeverityError, Code: x.Code, Message: x.Msg, Span: Span{File: c.name, Line: 1, Column: 1}}
 			if x.Func != "" {
 				d.Message = "in " + x.Func + ": " + x.Msg
 			}
@@ -41,6 +33,7 @@ func emitDXIL(res *Result, c *config, bag *diag.Bag, lr *lower.Result) {
 		}
 		return
 	}
+	entries := out.Entries
 	for _, e := range entries {
 		res.Blobs = append(res.Blobs, Blob{Entry: e.Name, Stage: stageOf(e.Stage), Target: TargetDXIL, Data: e.Data})
 	}

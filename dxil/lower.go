@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sort"
 
+	"recursiveai.org/go/oneshader/diag"
 	"recursiveai.org/go/oneshader/ir"
 	"recursiveai.org/go/oneshader/ir/opt"
 )
@@ -92,11 +93,20 @@ type phiFix struct {
 	phi []*linst
 }
 
-func (x *fx) fail(code, format string, a ...any) {
+func (x *fx) fail(code diag.Code, format string, a ...any) {
 	if len(x.errs) >= 32 {
 		return
 	}
 	x.errs = append(x.errs, &Error{Code: code, Func: x.e.Name, Pos: x.pos, Msg: fmt.Sprintf(format, a...)})
+}
+
+// need records that a feature requires shader model 6.minor. When Options.ShaderModel fixes a lower model the
+// shader cannot be emitted, and the error names the feature.
+func (x *fx) need(minor int, feature string) {
+	x.needSM = max(x.needSM, minor)
+	if x.o.ShaderModel > 0 && x.o.ShaderModel < minor {
+		x.fail(CodeInvalid, "%s needs shader model 6.%d; Options.ShaderModel is 6.%d (use 0 to pick the lowest model that fits)", feature, minor, x.o.ShaderModel)
+	}
 }
 
 func (x *fx) unsupported(format string, a ...any) { x.fail(CodeUnsupported, format, a...) }
@@ -223,9 +233,7 @@ func (x *fx) lty(t *ir.Type) *ltype {
 
 func (x *fx) need16() {
 	x.flags |= 1<<5 | 1<<23
-	if x.needSM < 2 {
-		x.needSM = 2
-	}
+	x.need(2, "16-bit types")
 	if !x.o.Enable16 {
 		x.unsupported("16-bit types need Options.Enable16 (shader model 6.2)")
 	}
@@ -471,7 +479,7 @@ func (x *fx) scanWide() {
 			switch in.Op {
 			case ir.OpAtomic, ir.OpAtomicCompEx:
 				if t := in.Args[0].Type(); t.Kind == ir.KPointer && t.Elem != nil && isWide(t.Elem) {
-					x.needSM = max(x.needSM, 6)
+					x.need(6, "64-bit atomic operations")
 				}
 			}
 		}

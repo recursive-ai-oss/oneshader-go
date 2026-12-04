@@ -152,6 +152,11 @@ func (x *fx) finish() []byte {
 		add("dx.viewIdState", tup(mdVal{x.viewIDArray()}))
 	}
 	add("dx.entryPoints", entry)
+	if x.o.DropNames {
+		for _, g := range m.globals {
+			g.name = ""
+		}
+	}
 	bc, err := m.bitcode()
 	if err != nil {
 		x.fail(CodeInternal, "bitcode: %v", err)

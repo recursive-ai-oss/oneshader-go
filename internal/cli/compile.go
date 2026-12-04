@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"recursiveai.org/go/oneshader"
@@ -21,6 +22,7 @@ type compileOpts struct {
 	includes []string
 	entries  []oneshader.EntryRequest
 	w16      bool
+	dxilSM   int
 	noOpt    bool
 	noNames  bool
 	debug    oneshader.DebugInfo
@@ -41,6 +43,9 @@ func (c *compileOpts) options() []oneshader.Option {
 	}
 	if c.debugDir != "" {
 		o = append(o, oneshader.WithDebugSourceRoot(c.debugDir))
+	}
+	if c.dxilSM != 0 {
+		o = append(o, oneshader.WithDXILShaderModel(c.dxilSM))
 	}
 	if c.hv != 0 {
 		o = append(o, oneshader.WithHLSLVersion(c.hv))
@@ -144,6 +149,7 @@ DXC-compatible options:
   -HV 2021                HLSL version (202x also accepted)
   -WX                     warnings are errors
   -enable-16bit-types     half and min16* are 16-bit
+  -fdxil-shader-model N   DXIL shader model 6.N (default 0: the lowest that has every feature used)
   -fvk-bind-resource-heap binding set    where ResourceDescriptorHeap lives
   -fvk-bind-sampler-heap binding set     where SamplerDescriptorHeap lives
   -fspv-target-env=vulkan1.2|vulkan1.3
@@ -265,6 +271,20 @@ func parseCompileArgs(args []string) (*compileArgs, error) {
 			c.packing = layout.ColumnMajor
 		case a == "-enable-16bit-types":
 			c.w16 = true
+		case strings.HasPrefix(a, "-fdxil-shader-model"):
+			var v string
+			if w, ok := strings.CutPrefix(a, "-fdxil-shader-model="); ok {
+				v = w
+			} else {
+				v, err = value("-fdxil-shader-model")
+			}
+			if err == nil {
+				n, perr := strconv.Atoi(v)
+				if perr != nil || n < 0 || n > 8 {
+					err = fmt.Errorf("-fdxil-shader-model: %q is not a shader model 6 minor version (0 to 8)", v)
+				}
+				c.dxilSM = n
+			}
 		case a == "-Od" || a == "-O0":
 			c.noOpt = true
 		case a == "-O1" || a == "-O2" || a == "-O3":

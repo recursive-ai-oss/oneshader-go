@@ -32,23 +32,23 @@ func FuzzEmit(f *testing.F) {
 		if ir.Verify(m) != nil {
 			return
 		}
-		out, err := dxil.EmitAll(m, dxil.Options{Enable16: true})
+		out, err := dxil.Emit(m, dxil.Options{Enable16: true})
 		var de *dxil.Error
 		if errors.As(err, &de) {
-			for _, e := range append([]*dxil.Error{de}, de.All...) {
+			for _, e := range de.Refusals() {
 				if e.Code == dxil.CodeInternal {
 					t.Fatalf("internal error: %v\n%s", e, ir.Print(m))
 				}
 			}
 			return
 		}
-		again, err := dxil.EmitAll(m, dxil.Options{Enable16: true})
-		if err != nil || len(again) != len(out) {
+		again, err := dxil.Emit(m, dxil.Options{Enable16: true})
+		if err != nil || len(again.Entries) != len(out.Entries) {
 			t.Fatalf("second emit differs: %v", err)
 		}
-		for i := range out {
-			if !bytes.Equal(out[i].Data, again[i].Data) {
-				t.Fatalf("entry %s is not deterministic", out[i].Name)
+		for i := range out.Entries {
+			if !bytes.Equal(out.Entries[i].Data, again.Entries[i].Data) {
+				t.Fatalf("entry %s is not deterministic", out.Entries[i].Name)
 			}
 		}
 	})

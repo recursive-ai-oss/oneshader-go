@@ -22,7 +22,7 @@ func (x *fx) atomic(in *ir.Inst) {
 	if leaf.Width == 64 {
 		it, cls = tt.i64, clsI64
 		x.flags |= 1 << 20
-		x.needSM = max(x.needSM, 6)
+		x.need(6, "64-bit atomic operations")
 	}
 	signed := leaf.Signed
 	val0 := x.get1(in.Args[1])
@@ -178,7 +178,7 @@ func (x *fx) wave(in *ir.Inst) []lval {
 	case ir.WaveMatch:
 		// Shader model 6.5: one value per component is not meaningful, so a vector is matched component by component and the
 		// partitions intersected.
-		x.needSM = max(x.needSM, 5)
+		x.need(5, "WaveMatch")
 		st := tt.named("dx.types.fouri32", tt.i32, tt.i32, tt.i32, tt.i32)
 		var acc []lval
 		for _, v := range a[0] {
@@ -194,7 +194,7 @@ func (x *fx) wave(in *ir.Inst) []lval {
 		}
 		return acc
 	case ir.WaveMultiPrefixSum, ir.WaveMultiPrefixProduct, ir.WaveMultiPrefixBitAnd, ir.WaveMultiPrefixBitOr, ir.WaveMultiPrefixBitXor:
-		x.needSM = max(x.needSM, 5)
+		x.need(5, "WaveMultiPrefix operations")
 		bitsSign := func(kind int) lval {
 			if kind >= 1 && kind <= 3 {
 				return x.b.m.i8(0) // bit operations have no signedness
@@ -206,7 +206,7 @@ func (x *fx) wave(in *ir.Inst) []lval {
 			return x.dxop(opWaveMultiPrefixOp, "waveMultiPrefixOp", v.lt(), v.lt(), fnNoUnwind, v, a[1][0], a[1][1], a[1][2], a[1][3], x.b.m.i8(kind), bitsSign(kind))
 		})
 	case ir.WaveMultiPrefixCountBits:
-		x.needSM = max(x.needSM, 5)
+		x.need(5, "WaveMultiPrefixCountBits")
 		return []lval{x.dxop(opWaveMultiPrefixBitCount, "waveMultiPrefixBitCount", nil, tt.i32, fnNoUnwind, a[0][0], a[1][0], a[1][1], a[1][2], a[1][3])}
 	case ir.QuadSwapX, ir.QuadSwapY, ir.QuadSwapDiagonal:
 		return per(func(v lval) lval {

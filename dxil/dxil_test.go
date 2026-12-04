@@ -57,7 +57,7 @@ func TestModules(t *testing.T) {
 	for _, c := range modCases {
 		t.Run(c.name, func(t *testing.T) {
 			m := c.build(newTB(t))
-			data, err := dxil.Emit(m, dxil.Options{Enable16: true})
+			data, err := emitOne(m, dxil.Options{Enable16: true})
 			if why, ok := refused[c.name]; ok {
 				if !errors.Is(err, dxil.ErrUnsupported) {
 					t.Fatalf("expected a refusal (%s), got %v", why.why, err)
@@ -70,14 +70,14 @@ func TestModules(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			again, err := dxil.Emit(c.build(newTB(t)), dxil.Options{Enable16: true})
+			again, err := emitOne(c.build(newTB(t)), dxil.Options{Enable16: true})
 			if err != nil || !bytes.Equal(data, again) {
 				t.Fatalf("output is not deterministic (%v)", err)
 			}
 			validate(t, c.name, data)
 			// The same module at shader model 6.6, where every resource handle comes from
 			// CreateHandleFromBinding and AnnotateHandle.
-			sm66, err := dxil.Emit(c.build(newTB(t)), dxil.Options{Enable16: true, ShaderModel: 6})
+			sm66, err := emitOne(c.build(newTB(t)), dxil.Options{Enable16: true, ShaderModel: 6})
 			if err != nil {
 				t.Fatalf("shader model 6.6: %v", err)
 			}
@@ -119,7 +119,7 @@ func TestInverseEliminationModule(t *testing.T) {
 			continue
 		}
 		n++
-		data, err := dxil.Emit(c.build(newTB(t)), dxil.Options{})
+		data, err := emitOne(c.build(newTB(t)), dxil.Options{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -141,7 +141,7 @@ func TestConstantBufferLoadsAreRows(t *testing.T) {
 		if _, skip := refused[c.name]; skip {
 			continue
 		}
-		data, err := dxil.Emit(c.build(newTB(t)), dxil.Options{Enable16: true})
+		data, err := emitOne(c.build(newTB(t)), dxil.Options{Enable16: true})
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}
@@ -171,7 +171,7 @@ func TestUnusedLoadsAreDropped(t *testing.T) {
 		if c.name != "struct_copy_dead_loads" {
 			continue
 		}
-		data, err := dxil.Emit(c.build(newTB(t)), dxil.Options{Enable16: true})
+		data, err := emitOne(c.build(newTB(t)), dxil.Options{Enable16: true})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -189,4 +189,16 @@ func TestUnusedLoadsAreDropped(t *testing.T) {
 			t.Errorf("%d buffer loads, want 1 (the member that is used)", n)
 		}
 	}
+}
+
+// emitOne emits a module with one entry point and returns its container.
+func emitOne(m *ir.Module, o dxil.Options) ([]byte, error) {
+	r, err := dxil.Emit(m, o)
+	if err != nil {
+		return nil, err
+	}
+	if len(r.Entries) != 1 {
+		return nil, errors.New("not one entry point")
+	}
+	return r.Entries[0].Data, nil
 }

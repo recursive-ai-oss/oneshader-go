@@ -539,7 +539,7 @@ func (x *fx) loadRaw(p *place, ty *ir.Type) []lval {
 		if sz == 4 {
 			r = x.dxop(opBufferLoad, "bufferLoad", ct, x.b.resRetOf(ct), fnReadOnly, h, x.plus(dyn, st+l.off), x.b.m.undef(x.b.tt.i32))
 		} else {
-			x.needSM = max(x.needSM, 2+x.sm64(ct))
+			x.need64(ct)
 			r = x.dxop(opRawBufferLoad, "rawBufferLoad", ct, x.b.resRetOf(ct), fnReadOnly, h, x.plus(dyn, st+l.off), x.b.m.undef(x.b.tt.i32),
 				x.b.m.i8(1<<uint(j-i)-1), x.i32(int(sz)))
 		}
@@ -610,7 +610,7 @@ func (x *fx) storeRaw(p *place, ty *ir.Type, vs []lval) {
 		if sz == 4 {
 			x.dxop(opBufferStore, "bufferStore", ct, x.b.tt.void, fnNoUnwind, args...)
 		} else {
-			x.needSM = max(x.needSM, 2+x.sm64(ct))
+			x.need64(ct)
 			args = append(args, x.i32(int(sz)))
 			x.dxop(opRawBufferStore, "rawBufferStore", ct, x.b.tt.void, fnNoUnwind, args...)
 		}
@@ -644,7 +644,7 @@ func (x *fx) loadCBuf(p *place, ty *ir.Type) []lval {
 		row, col := off/16, int((off%16)/sz)
 		t := x.rawTy(l.leaf)
 		if sz != 4 {
-			x.needSM = max(x.needSM, 2+x.sm64(t))
+			x.need64(t)
 		}
 		if byteAddressed {
 			// The elements are not whole rows apart, so the row and the lane inside it come from the byte address. Loads go through the
@@ -809,12 +809,14 @@ func (x *fx) epilogue() {
 	}
 }
 
-// sm64 is 1 for the 64-bit overloads of raw buffer operations, which need shader model 6.3.
-func (x *fx) sm64(t *ltype) int {
+// need64 raises the shader model for a raw access wider than 32 bits: 64-bit values need 6.3, other
+// sub-word or raw accesses 6.2.
+func (x *fx) need64(t *ltype) {
 	if t.w == 64 || t.k == tDouble {
-		return 1
+		x.need(3, "64-bit raw buffer and constant buffer access")
+		return
 	}
-	return 0
+	x.need(2, "raw buffer access of 16-bit values")
 }
 
 // bufferLength is the element count of the runtime array that ends a storage block: the buffer's byte size

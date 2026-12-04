@@ -111,15 +111,11 @@ func TestDXILRefusalIsDiagnostic(t *testing.T) {
 // DXIL and runs the validator on each result; it reports counts grouped by cause and fails on a validator
 // rejection or an internal error. Refusals of constructs DXIL cannot express are counted, not failed.
 func TestDXILCorpusSweep(t *testing.T) {
-	t.Run("default", sweepDXIL)
-	t.Run("sm66", func(t *testing.T) {
-		dxilMinShaderModel = 6
-		defer func() { dxilMinShaderModel = 0 }()
-		sweepDXIL(t)
-	})
+	t.Run("default", func(t *testing.T) { sweepDXIL(t, 0) })
+	t.Run("sm66", func(t *testing.T) { sweepDXIL(t, 6) })
 }
 
-func sweepDXIL(t *testing.T) {
+func sweepDXIL(t *testing.T, model int) {
 	root := os.Getenv("ONESHADER_CORPUS")
 	if root == "" || os.Getenv("ONESHADER_DXC") == "" {
 		t.Skip("set ONESHADER_CORPUS and ONESHADER_DXC to sweep")
@@ -135,7 +131,7 @@ func sweepDXIL(t *testing.T) {
 	var spirvOK, dxilOK, blobs int
 	groups := map[string][]string{}
 	for _, f := range files {
-		opts := []Option{WithEnable16BitTypes(true)}
+		opts := []Option{WithEnable16BitTypes(true), WithDXILShaderModel(model)}
 		if _, err := CompileFile(f, append(opts, WithTargets(TargetSPIRV))...); err != nil {
 			continue
 		}
@@ -298,5 +294,63 @@ void main() { Item s = items[0]; outv[0] = s.a.x; }
 	}
 	if msg := dxilCheck(t, b.Data); msg != "" {
 		t.Fatalf("dxv: %s", msg)
+	}
+}
+
+const dxilModelSample = `groupshared float tile[64];
+RWStructuredBuffer<uint> o : register(u0);
+[shader("compute")] [numthreads(64,1,1)] void main(uint t : SV_GroupIndex) {
+	tile[t] = (float)t;
+	GroupMemoryBarrierWithGroupSync();
+	uint4 m = WaveMatch(t);
+	o[t] = m.x + (uint)tile[63 - t];
+}`
+
+func TestDXILShaderModelOption(t *testing.T) {
+	// The default picks the lowest model that has every feature; WaveMatch needs 6.5.
+	res, err := Compile([]byte(dxilModelSample), WithName("m.hlsl"), WithTargets(TargetDXIL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := res.Blobs[0].Data; len(got) == 0 {
+		t.Fatal("no blob")
+	}
+	// A model too low is a diagnostic that names the feature and the model it needs.
+	_, err = Compile([]byte(dxilModelSample), WithName("m.hlsl"), WithTargets(TargetDXIL), WithDXILShaderModel(3))
+	var de *DiagnosticsError
+	if !errors.As(err, &de) || !strings.Contains(err.Error(), "WaveMatch needs shader model 6.5") {
+		t.Fatalf("want a diagnostic naming WaveMatch and 6.5, got %v", err)
+	}
+	// 6.5 and above compile and differ from each other only in the model.
+	r5, err := Compile([]byte(dxilModelSample), WithName("m.hlsl"), WithTargets(TargetDXIL), WithDXILShaderModel(5))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(r5.Blobs[0].Data, res.Blobs[0].Data) {
+		t.Error("an explicit 6.5 differs from the default pick")
+	}
+	r6, err := Compile([]byte(dxilModelSample), WithName("m.hlsl"), WithTargets(TargetDXIL), WithDXILShaderModel(6))
+	if err != nil || bytes.Equal(r6.Blobs[0].Data, res.Blobs[0].Data) {
+		t.Errorf("6.6 should differ from 6.5 (%v)", err)
+	}
+	if _, err = Compile([]byte(dxilModelSample), WithName("m.hlsl"), WithTargets(TargetDXIL), WithDXILShaderModel(9)); err == nil {
+		t.Error("shader model 6.9 should be refused")
+	}
+}
+
+func TestDXILDropNames(t *testing.T) {
+	keep, err := Compile([]byte(dxilModelSample), WithName("m.hlsl"), WithTargets(TargetDXIL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	drop, err := Compile([]byte(dxilModelSample), WithName("m.hlsl"), WithTargets(TargetDXIL), WithKeepNames(false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(drop.Blobs[0].Data) >= len(keep.Blobs[0].Data) {
+		t.Errorf("dropping names should shrink the container: %d, kept %d", len(drop.Blobs[0].Data), len(keep.Blobs[0].Data))
+	}
+	if msg := dxilCheck(t, drop.Blobs[0].Data); msg != "" {
+		t.Errorf("validator rejects the container without names: %s", msg)
 	}
 }

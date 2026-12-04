@@ -85,6 +85,9 @@ func (e *enc) writeVST() {
 	w := e.w
 	w.enter(blkVST, 4)
 	for _, g := range e.m.globals {
+		if g.name == "" {
+			continue
+		}
 		w.record(1, append([]uint64{uint64(g.id)}, chars(g.name)...)...)
 	}
 	for _, f := range e.m.funcs {

@@ -51,6 +51,8 @@ func TestCompileArgs(t *testing.T) {
 		{"--all-entries", "--target", "spirv", "--target=wgsl", "a.hlsl"},
 		{"-HV", "2021", "-Zpr", "-O3", "-WX", "-enable-16bit-types", "a.hlsl"},
 		{"-fvk-bind-resource-heap", "4", "2", "a.hlsl"},
+		{"--target", "dxil", "-fdxil-shader-model", "5", "a.hlsl"},
+		{"--target", "dxil", "-fdxil-shader-model=6", "a.hlsl"},
 		{"-fspv-target-env=vulkan1.3", "-fspv-debug=vulkan-with-source", "a.hlsl"},
 	}
 	for _, a := range ok {
@@ -71,6 +73,8 @@ func TestCompileArgs(t *testing.T) {
 		"--all-entries -T cs_6_0 a.hlsl":  "--all-entries",
 		"-fspv-target-env=vulkan1.1 a.hl": "vulkan1.1",
 		"-T cs_6_0":                       "input",
+		"-fdxil-shader-model 9 a.hlsl":    "-fdxil-shader-model",
+		"-fdxil-shader-model x a.hlsl":    "-fdxil-shader-model",
 	}
 	for args, want := range bad {
 		_, err := parseCompileArgs(strings.Fields(args))

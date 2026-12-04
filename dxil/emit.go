@@ -5,39 +5,43 @@ import (
 	"fmt"
 	"strings"
 
+	"recursiveai.org/go/oneshader/diag"
 	"recursiveai.org/go/oneshader/ir"
 )
 
-// Diagnostic codes of this back end.
+// Codes of the errors Emit returns.
 const (
-	// CodeInvalid is a module the verifier rejects or a limit of this back end.
-	CodeInvalid = "OSH5301"
+	// CodeInvalid is a module the verifier rejects, an option out of range (including a shader model too low
+	// for the shader) or a limit of this back end.
+	CodeInvalid diag.Code = "OSH5301"
 	// CodeUnsupported is a construct DXIL cannot express (or this back end does not yet).
-	CodeUnsupported = "OSH5302"
+	CodeUnsupported diag.Code = "OSH5302"
 	// CodeInternal is a defect in this back end.
-	CodeInternal = "OSH0399"
+	CodeInternal = diag.CodeInternal
 )
 
 // ErrUnsupported is matched (errors.Is) by errors for IR constructs DXIL cannot express.
 var ErrUnsupported = errors.New("dxil: unsupported construct")
 
-// Error is a failure to emit. Func names the entry point being emitted; Pos is the HLSL position of the
-// construct when the IR carries one.
+// Error is a failure to emit, in the one shape every back end uses. Func names the entry point being
+// emitted, if any; Pos is the HLSL position of the construct when the IR carries one. An error with Code
+// CodeUnsupported matches ErrUnsupported.
 type Error struct {
-	Code string
+	Code diag.Code
 	Func string
 	Pos  ir.Pos
 	Msg  string
-	// All lists every refusal found when there was more than one.
-	All []*Error
+	all  []*Error
 }
 
+// Error implements error: "dxil: file:line:col: OSHnnnn: @func: message", leaving out what is unknown.
 func (e *Error) Error() string {
 	var sb strings.Builder
+	sb.WriteString("dxil: ")
 	if e.Pos.Line != 0 {
 		sb.WriteString(e.Pos.String() + ": ")
 	}
-	sb.WriteString(e.Code + ": ")
+	sb.WriteString(string(e.Code) + ": ")
 	if e.Func != "" {
 		sb.WriteString("@" + e.Func + ": ")
 	}
@@ -48,16 +52,29 @@ func (e *Error) Error() string {
 // Is reports ErrUnsupported for refusals.
 func (e *Error) Is(t error) bool { return t == ErrUnsupported && e.Code == CodeUnsupported }
 
-// Options control Emit.
+// Refusals returns every failure found, in order: the error itself when it is the only one.
+func (e *Error) Refusals() []*Error {
+	if len(e.all) > 0 {
+		return e.all
+	}
+	return []*Error{e}
+}
+
+// Options control Emit. The zero value emits every entry point at the lowest shader model that has every
+// feature the shader uses, with names kept and no 16-bit types.
 type Options struct {
-	// EntryPoint names the entry point to emit; "" emits the module's only entry point and fails when
-	// there are several (use EmitAll).
+	// EntryPoint names the only entry point to emit; "" emits all of them. Unknown names are an error.
 	EntryPoint string
 	// ShaderModel is the minor version of shader model 6 to target. 0 (the default) picks the lowest
-	// version that has every feature the shader uses.
+	// version that has every feature the shader uses; a version too low for the shader is an error (code
+	// CodeInvalid) naming the feature that needs more. Versions above 8 are an error.
 	ShaderModel int
 	// Enable16 allows native 16-bit types (shader model 6.2).
 	Enable16 bool
+	// DropNames leaves the names of groupshared and other module-level variables out of the container.
+	// Entry points, resources and types keep theirs, which the DXIL metadata needs. The zero value keeps
+	// every name.
+	DropNames bool
 }
 
 // Entry is one compiled entry point: a DXIL container.
@@ -77,21 +94,21 @@ type Binding struct {
 	Register uint32
 }
 
-// Emit compiles one entry point of m to a DXIL container.
-func Emit(m *ir.Module, o Options) ([]byte, error) {
-	es, err := EmitAll(m, o)
-	if err != nil {
-		return nil, err
-	}
-	if o.EntryPoint == "" && len(es) != 1 {
-		return nil, &Error{Code: CodeInvalid, Msg: fmt.Sprintf("the module has %d entry points; name one in Options.EntryPoint or use EmitAll", len(es))}
-	}
-	return es[0].Data, nil
+// Result is the output of Emit.
+type Result struct {
+	// Entries are in module order.
+	Entries []Entry
 }
 
-// EmitAll compiles every entry point (or the one Options names) to its own DXIL container, in module order.
-func EmitAll(m *ir.Module, o Options) ([]Entry, error) {
-	var out []Entry
+// Emit compiles the entry points of m (or the one Options.EntryPoint names) each to its own DXIL container.
+func Emit(m *ir.Module, o Options) (*Result, error) {
+	if m == nil {
+		return nil, &Error{Code: CodeInvalid, Msg: "nil module"}
+	}
+	if o.ShaderModel < 0 || o.ShaderModel > maxShaderModel {
+		return nil, &Error{Code: CodeInvalid, Msg: fmt.Sprintf("shader model 6.%d is not supported (6.0 to 6.%d)", o.ShaderModel, maxShaderModel)}
+	}
+	var out Result
 	var errs []*Error
 	if o.EntryPoint != "" {
 		found := false
@@ -99,7 +116,7 @@ func EmitAll(m *ir.Module, o Options) ([]Entry, error) {
 			found = found || e.Name == o.EntryPoint
 		}
 		if !found {
-			return nil, &Error{Code: CodeInvalid, Msg: "no entry point named " + o.EntryPoint}
+			return nil, &Error{Code: CodeInvalid, Msg: fmt.Sprintf("no entry point named %q", o.EntryPoint)}
 		}
 	}
 	for _, e := range m.Entries {
@@ -111,17 +128,20 @@ func EmitAll(m *ir.Module, o Options) ([]Entry, error) {
 			errs = append(errs, es...)
 			continue
 		}
-		out = append(out, Entry{Name: e.Name, Stage: e.Stage, Data: data, Bindings: binds})
+		out.Entries = append(out.Entries, Entry{Name: e.Name, Stage: e.Stage, Data: data, Bindings: binds})
 	}
 	if len(errs) > 0 {
 		first := *errs[0]
 		if len(errs) > 1 {
-			first.All = errs
+			first.all = errs
 		}
 		return nil, &first
 	}
-	if len(out) == 0 {
-		return nil, &Error{Code: CodeInvalid, Msg: "the module has no entry point"}
+	if len(out.Entries) == 0 {
+		return nil, &Error{Code: CodeInvalid, Msg: "module has no entry points"}
 	}
-	return out, nil
+	return &out, nil
 }
+
+// maxShaderModel is the highest shader model 6 minor version this back end writes.
+const maxShaderModel = 8
