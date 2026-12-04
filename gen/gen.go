@@ -10,6 +10,7 @@ package gen
 
 import (
 	"fmt"
+	"go/token"
 	"strings"
 
 	"recursiveai.org/go/oneshader"
@@ -140,6 +141,17 @@ func Files(r *oneshader.Result, o Options) ([]File, error) {
 	if o.Package == "" {
 		return nil, errf(CodeBadResult, "Options.Package is empty")
 	}
+	if !token.IsIdentifier(o.Package) {
+		return nil, errf(CodeBadResult, "Options.Package %q is not a Go identifier; use a name such as \"shaders\"", o.Package)
+	}
+	if !validClass(o.Class) {
+		return nil, errf(CodeBadResult, "Options.Class %q is not usable in a Go identifier; use ASCII letters, digits and underscores, not starting with a digit", o.Class)
+	}
+	for i := 0; i < len(o.Stem); i++ {
+		if c := o.Stem[i]; !isIdent(c) && c != '-' {
+			return nil, errf(CodeBadResult, "Options.Stem %q is not a file name stem; use ASCII letters, digits, \"_\" and \"-\"", o.Stem)
+		}
+	}
 	var units []unit
 	var src string
 	if o.Variants != nil {
@@ -263,4 +275,14 @@ func fileStem(s string) string {
 		out = "x" + out
 	}
 	return out
+}
+
+// validClass reports whether a class name is empty (derive it) or ASCII identifier characters not led by a digit.
+func validClass(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if !isIdent(s[i]) || (i == 0 && s[i] >= '0' && s[i] <= '9') {
+			return false
+		}
+	}
+	return true
 }

@@ -2,6 +2,7 @@ package gen_test
 
 import (
 	"bytes"
+	"errors"
 	"go/parser"
 	"go/token"
 	"os"
@@ -244,5 +245,36 @@ func TestPaddingTypesAreUnexported(t *testing.T) {
 	src := string(files[0].Data)
 	if !strings.Contains(src, "type testPadded0 struct") || strings.Contains(src, "TestPadded") {
 		t.Errorf("the array element wrapper is not unexported:\n%.800s", src)
+	}
+}
+
+func TestFilesRefuseNamesThatAreNotIdentifiers(t *testing.T) {
+	res := compile(t)
+	for _, o := range []gen.Options{
+		{Package: "my-pkg"}, {Package: "func"}, {Package: "p", Class: "ui-rect"}, {Package: "p", Class: "9x"},
+		{Package: "p", Stem: "a/b"}, {Package: "p", Stem: "a\nb"}, {Package: "p", Stem: "\xc3"}, {Package: "p", Stem: "my stem"},
+	} {
+		_, err := gen.Files(res, o)
+		var ge *gen.Error
+		if !errors.As(err, &ge) || ge.Code != gen.CodeBadResult {
+			t.Errorf("%+v: err = %v, want an OSH0900 error", o, err)
+		}
+	}
+}
+
+// A source name that is not valid UTF-8 or holds a line break must not leak into the generated comment.
+func TestFilesSourceNameInComment(t *testing.T) {
+	for _, name := range []string{"\xad", "a\nvar x int", "a\u00a0b\ufeffc"} {
+		res, err := oneshader.Compile([]byte(testShader), oneshader.WithName(name), oneshader.WithTargets(oneshader.TargetSPIRV))
+		if err != nil {
+			t.Fatal(err)
+		}
+		files, err := gen.Files(res, gen.Options{Package: "p"})
+		if err != nil {
+			t.Fatalf("%q: %v", name, err)
+		}
+		if _, err := parser.ParseFile(token.NewFileSet(), files[0].Name, files[0].Data, 0); err != nil {
+			t.Errorf("%q: %v", name, err)
+		}
 	}
 }
