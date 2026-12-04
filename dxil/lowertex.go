@@ -42,6 +42,7 @@ func (x *fx) texture(in *ir.Inst) []lval {
 	img, it := x.imageOf(in.Args[0])
 	h := x.handleOf(img)
 	nco := x.coordCount(it)
+	noff := map[ir.Dim]int{ir.Dim1D: 1, ir.Dim2D: 2, ir.Dim3D: 3}[it.Dim] // cube maps take no offsets
 	sampled := x.lty(it.Elem)
 	resRet := x.b.resRetOf(sampled)
 	n := 0
@@ -55,17 +56,20 @@ func (x *fx) texture(in *ir.Inst) []lval {
 		}
 		return o
 	}
-	offs := func(start int) []lval {
+	offsD := func(start int, zero bool) []lval {
 		o := make([]lval, 3)
 		for i := range o {
 			if start+i < len(in.Imm) && i < nco {
 				o[i] = x.i32(int(in.Imm[start+i]))
+			} else if zero && i < noff {
+				o[i] = x.i32(0) // sampling instructions take explicit zero offsets for the coordinate dimensions
 			} else {
 				o[i] = x.b.m.undef(tt.i32)
 			}
 		}
 		return o
 	}
+	offs := func(start int) []lval { return offsD(start, true) }
 	uf, ui := x.b.m.undef(tt.f32), x.b.m.undef(tt.i32)
 	head := func() ([]lval, lval) {
 		smp := x.handleOf(x.placeOf(in.Args[1]))
@@ -115,7 +119,7 @@ func (x *fx) texture(in *ir.Inst) []lval {
 		if it.Dim == ir.DimBuffer {
 			return take(x.dxop(opBufferLoad, "bufferLoad", sampled, resRet, fnReadOnly, h, co[0], ui))
 		}
-		return take(x.dxop(opTextureLoad, "textureLoad", sampled, resRet, fnReadOnly, cat([]lval{h, extra}, x.padTo(co, 3, tt.i32), offs(0))...))
+		return take(x.dxop(opTextureLoad, "textureLoad", sampled, resRet, fnReadOnly, cat([]lval{h, extra}, x.padTo(co, 3, tt.i32), offsD(0, false))...))
 	case ir.OpTexStore:
 		co := x.get(in.Args[1])
 		vs := x.get(in.Args[2])

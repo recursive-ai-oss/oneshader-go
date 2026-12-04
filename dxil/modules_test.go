@@ -287,13 +287,24 @@ var modCases = []modCase{
 		k := b.Load(b.Chain(pcg, x.i(0)))
 		hf := b.Convert(ts.F32, b.Bin(ir.OpMul, h, k))
 		d := b.Convert(ts.F64, hf)
-		d2 := b.Intrinsic(ir.IntrSqrt, b.Bin(ir.OpAdd, d, b.Load(b.Chain(db, x.i(0), x.i(0)))))
+		d2 := b.Intrinsic(ir.IntrAbs, b.Bin(ir.OpAdd, d, b.Load(b.Chain(db, x.i(0), x.i(0)))))
 		b.Store(b.Chain(db, x.i(0), x.i(1)), d2)
 		l := b.Convert(ts.I64, b.Convert(ts.I32, b.Load(b.Chain(pcg, x.i(1)))))
 		b.Store(b.Chain(lb, x.i(0), x.i(0)), b.Bin(ir.OpShl, l, b.Convert(ts.I64, x.i(3))))
 		sv := b.Load(b.Chain(sb, x.i(0), x.i(0)))
 		b.Store(b.Chain(sb, x.i(0), x.i(1)), b.Bin(ir.OpAdd, sv, b.Convert(ts.U16, b.Convert(ts.I32, hf))))
 		b.Store(b.Chain(hb, x.i(0), x.i(1)), b.Convert(ts.F16, hf))
+		b.Ret(nil)
+		e := x.m.AddEntry("main", ir.StageCompute, f)
+		e.WorkgroupSize = [3]int{1, 1, 1}
+		return x.done()
+	}},
+	{"double_sqrt", func(x *tb) *ir.Module {
+		ts := x.ts
+		db := x.buf("dbl", 0, 0, ts.F64, 8)
+		f := x.fn("main", ts.Void)
+		b := x.b
+		b.Store(b.Chain(db, x.i(0), x.i(1)), b.Intrinsic(ir.IntrSqrt, b.Load(b.Chain(db, x.i(0), x.i(0)))))
 		b.Ret(nil)
 		e := x.m.AddEntry("main", ir.StageCompute, f)
 		e.WorkgroupSize = [3]int{1, 1, 1}

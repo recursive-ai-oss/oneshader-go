@@ -2,6 +2,7 @@ package dxil
 
 import (
 	"sort"
+	"strings"
 
 	"recursiveai.org/go/oneshader/ir"
 )
@@ -218,6 +219,14 @@ func (x *fx) addRes(g *ir.Global) {
 			default:
 				ri.comp = 5
 			}
+			if t.Storage && ri.comp == 9 && t.Format != "" {
+				// Normalised storage formats (rgba8, rgba16snorm, ...) name the component type in the resource record.
+				if f := t.Format; strings.HasSuffix(f, "snorm") {
+					ri.comp = 13
+				} else if f[len(f)-1] >= '0' && f[len(f)-1] <= '9' {
+					ri.comp = 14
+				}
+			}
 		default:
 			x.unsupported("resource %s of type %s", g.Name, t)
 		}
@@ -414,6 +423,9 @@ func (x *fx) buildSig(bs []*sigBind, out bool) {
 func (e *sigElem) packedKind() bool { return e.startRow >= 0 && e.kind != 0 }
 
 func sortKey(sb *sigBind) int {
+	if sb.el != nil && sb.el.kind >= 17 && sb.el.kind <= 20 {
+		return 1000 // depth and stencil-reference outputs follow the colour targets, as DXC lists them
+	}
 	if sb.g.BuiltIn != ir.BuiltInNone {
 		return -1000 + int(sb.g.BuiltIn)
 	}

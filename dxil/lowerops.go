@@ -38,7 +38,11 @@ func (x *fx) lowerInst(in *ir.Inst) {
 	case ir.OpAlloca:
 		x.pl[in] = &place{obj: x.allocObj(in.Ty.Elem), ty: in.Ty.Elem}
 	case ir.OpAccessChain:
-		x.pl[in] = x.chain(x.placeOf(in.Args[0]), in.Args[1:])
+		pl := x.chain(x.placeOf(in.Args[0]), in.Args[1:])
+		if in.NonUniform {
+			pl.nonU = true
+		}
+		x.pl[in] = pl
 	case ir.OpLoad:
 		p := x.placeOf(in.Args[0])
 		x.set(in, x.loadPlace(p, p.ty))

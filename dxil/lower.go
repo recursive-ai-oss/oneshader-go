@@ -49,6 +49,7 @@ type place struct {
 	foff [nCls]int64
 	arr  lval // descriptor array index
 	desc bool // still on the descriptor array of a resource
+	nonU bool // the descriptor index is not uniform across the wave
 	flat int  // Input: leaf offset
 }
 

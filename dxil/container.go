@@ -70,6 +70,11 @@ func pad4(b []byte) []byte {
 // sfiFlags maps DXIL shader flags to the feature bits of the SFI0 part.
 func sfiFlags(f uint64) uint64 {
 	m := [][2]uint{{2, 0}, {17, 1}, {16, 2}, {15, 3}, {5, 4}, {6, 5}, {7, 6}, {14, 7}, {12, 8}, {11, 9}, {10, 10}, {13, 11}, {18, 12}, {9, 13}, {19, 14}, {20, 15}, {21, 16}, {22, 17}, {23, 18}, {24, 19}, {25, 20}, {26, 21}, {27, 22}, {28, 23}, {29, 24}, {30, 25}, {31, 26}, {32, 27}, {33, 28}, {34, 29}, {35, 30}}
+	if f>>23&1 != 0 {
+		// With native 16-bit types the module flag for low precision is set, but the feature word reports
+		// native low precision only, not minimum-precision data types.
+		f &^= 1 << 5
+	}
 	var o uint64
 	for _, p := range m {
 		if f>>p[0]&1 != 0 {
@@ -94,17 +99,13 @@ func sigPart(els []*sigElem, output bool) []byte {
 		b = put32(b, uint32(off))
 		b = put32(b, uint32(e.index))
 		b = put32(b, uint32(e.sysVal))
-		ct := e.comp
-		switch ct {
-		case 9:
-			ct = 3
-		case 5: // u32
-			ct = 1
-		case 4: // i32
-			ct = 2
-		}
+		ct := psvComp(e.comp)
 		b = put32(b, uint32(ct))
-		b = put32(b, uint32(e.id))
+		reg := uint32(0xFFFFFFFF)
+		if e.startRow >= 0 {
+			reg = uint32(e.startRow)
+		}
+		b = put32(b, reg)
 		rw := uint32(e.use)
 		if output {
 			rw = uint32(^e.mask & 0xf)
@@ -229,9 +230,14 @@ func psvPart(si *shaderInfo) []byte {
 	elem := func(e *sigElem, nameOff uint32) {
 		els = put32(els, nameOff)
 		els = put32(els, idxOff(e))
-		cols := uint32(e.cols) | uint32(e.startCol)<<4 | 1<<6
-		els = append(els, byte(e.rows), byte(e.startRow), byte(cols), byte(e.kind))
-		els = append(els, byte(e.comp), byte(e.interp), 0, 0)
+		cols := uint32(e.cols)
+		startRow := 0
+		if e.startRow >= 0 {
+			cols |= uint32(e.startCol&3)<<4 | 1<<6
+			startRow = e.startRow
+		}
+		els = append(els, byte(e.rows), byte(startRow), byte(cols), byte(e.kind))
+		els = append(els, byte(psvComp(e.comp)), byte(e.interp), 0, 0)
 	}
 	for i, e := range si.inputs {
 		elem(e, inOff[i])
@@ -405,4 +411,29 @@ func md5Block(st *[4]uint32, blk []byte) {
 	st[1] += b
 	st[2] += c
 	st[3] += d
+}
+
+// psvComp maps a DXIL component type to the numbering ISG1, OSG1 and PSV0 use (float32 is 3, not 9).
+func psvComp(c int) int {
+	switch c {
+	case 4:
+		return 2
+	case 5:
+		return 1
+	case 2:
+		return 5
+	case 3:
+		return 4
+	case 8:
+		return 6
+	case 9:
+		return 3
+	case 6:
+		return 8
+	case 7:
+		return 7
+	case 10:
+		return 9
+	}
+	return 0
 }

@@ -60,6 +60,12 @@ func at(vs []lval, i int) lval {
 }
 
 func (x *fx) un(code int, a lval) lval {
+	if a.lt().k == tDouble && code != opSaturate && code != opFAbs {
+		// DXIL's unary math operations take half and float only; double has no square root, rounding or
+		// transcendental operation.
+		x.unsupported("a double-precision math intrinsic (DXIL provides none)")
+		return a
+	}
 	return x.dxop(code, "unary", a.lt(), a.lt(), fnReadNone, a)
 }
 

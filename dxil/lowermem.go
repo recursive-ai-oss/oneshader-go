@@ -447,7 +447,7 @@ func (x *fx) handleOf(p *place) lval {
 	if idx == nil {
 		idx = x.i32(0)
 	}
-	return x.createHandle(ri, x.bin(bAdd, idx, x.i32(int(ri.lower))), false)
+	return x.createHandle(ri, x.bin(bAdd, idx, x.i32(int(ri.lower))), p.nonU)
 }
 
 func (x *fx) createHandle(ri *resInfo, index lval, nonUniform bool) lval {

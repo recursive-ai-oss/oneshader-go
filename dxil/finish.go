@@ -22,6 +22,14 @@ func (x *fx) finish() []byte {
 	si.minor = max(sm, x.o.ShaderModel)
 	x.computeDeps()
 	si.flags = x.flags
+	for _, e := range si.outputs {
+		switch e.kind {
+		case 3:
+			si.posPresent = true
+		case 17, 18, 19, 20:
+			si.depthOut = 1
+		}
+	}
 	for _, ri := range x.res {
 		if ri.class == rcUAV && ri.size > 1 {
 			// arrays of UAVs count by range size below
@@ -48,8 +56,13 @@ func (x *fx) finish() []byte {
 		var sym mdnode
 		name := "struct." + ri.name
 		st := tt.named(name, tt.i32)
-		sym = mdVal{m.undef(tt.ptr(st, 0))}
 		size := ri.size
+		sym = mdVal{m.undef(tt.ptr(st, 0))}
+		if ri.array {
+			// A descriptor array's symbol is a pointer to an array of the record type; unbounded arrays have length 0.
+			n := max(int(int32(size)), 0)
+			sym = mdVal{m.undef(tt.ptr(tt.array(st, n), 0))}
+		}
 		common := []mdnode{mdI32(m, ri.id), sym, mdStr(ri.name), mdI32(m, int(ri.space)), mdI32(m, int(ri.lower)), mdI32(m, int(size))}
 		switch ri.class {
 		case rcSRV:
@@ -76,7 +89,7 @@ func (x *fx) finish() []byte {
 			lists[rcSampler] = append(lists[rcSampler], tup(rec...))
 		}
 	}
-	// PSV lists resources by class order: samplers, CBVs, SRVs, UAVs in DXC's output. Keep metadata order.
+	// PSV lists resources by class order: CBVs, samplers, SRVs, UAVs in DXC's output. Keep metadata order.
 	sort.SliceStable(si.res, func(a, b int) bool { return psvClass(si.res[a].typ) < psvClass(si.res[b].typ) })
 	resNode := func(l []mdnode) mdnode {
 		if len(l) == 0 {
@@ -120,6 +133,9 @@ func (x *fx) finish() []byte {
 	add("dx.version", tup(mdI32(m, 1), mdI32(m, si.minor)))
 	add("dx.valver", tup(mdI32(m, 1), mdI32(m, 9)))
 	add("dx.shaderModel", tup(mdStr(stage), mdI32(m, 6), mdI32(m, si.minor)))
+	if rl, ok := resList.(*mdTuple); ok && rl != nil {
+		add("dx.resources", rl)
+	}
 	if si.kind != kindCompute {
 		add("dx.viewIdState", tup(mdVal{x.viewIDArray()}))
 	}
@@ -141,9 +157,9 @@ func (ri *resInfo) upperBound() uint32 {
 
 func psvClass(t uint32) int {
 	switch t {
-	case 1:
-		return 0
 	case 2:
+		return 0
+	case 1:
 		return 1
 	case 3, 4, 5:
 		return 2
