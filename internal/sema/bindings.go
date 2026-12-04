@@ -18,7 +18,7 @@ func (c *checker) implicitGlobals() {
 		if v.Kind != VarGlobal || v.PushConstant || v.Mods&(syntax.ModStatic|syntax.ModGroupShared) != 0 {
 			continue
 		}
-		if v.Mods&syntax.ModConst != 0 && v.Const != nil {
+		if containsResource(v.Type) || v.Mods&syntax.ModConst != 0 && v.Const != nil {
 			continue
 		}
 		members = append(members, v)
