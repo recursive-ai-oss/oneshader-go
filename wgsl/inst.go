@@ -269,6 +269,9 @@ func (fs *fstate) inst(in *ir.Inst) {
 	case ir.OpBitcast:
 		if a[0].Type() == in.Ty {
 			fs.def(in, v(a[0]))
+		} else if c, ok := a[0].(*ir.Const); ok && c.Kind == ir.ConstScalar && in.Ty.Kind != ir.KVector && in.Ty.Kind != ir.KBool && in.Ty.Width == 32 && c.Ty.Width == 32 {
+			// A constant reinterpreted is just the other constant; keeps NaN and infinity as named bit patterns.
+			fs.def(in, e.scalarLit(in.Ty, c.Bits))
 		} else {
 			fs.def(in, "bitcast<"+e.tname(in.Ty)+">("+v(a[0])+")")
 		}

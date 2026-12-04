@@ -61,7 +61,10 @@ type config struct {
 	targets     []Target
 	enable16    bool
 	packing     layout.MatrixPacking
+	dropNames   bool
 }
+
+func (c *config) keepNames() bool { return !c.dropNames }
 
 // Option configures Compile.
 type Option func(*config)
@@ -137,3 +140,8 @@ func WithEnable16BitTypes(on bool) Option { return func(c *config) { c.enable16 
 // WithMatrixPacking sets the packing of matrices that have no row_major or column_major qualifier. The
 // default is layout.ColumnMajor, as in HLSL.
 func WithMatrixPacking(p layout.MatrixPacking) Option { return func(c *config) { c.packing = p } }
+
+// WithKeepNames chooses whether the WGSL target keeps the shader's own names for structures, members,
+// resources and local variables (the default, true) or replaces them with generated ones. Entry function
+// names are always kept, except where WGSL reserves them (see the wgsl package). Other targets ignore it.
+func WithKeepNames(keep bool) Option { return func(c *config) { c.dropNames = !keep } }
