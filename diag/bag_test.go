@@ -1,4 +1,4 @@
-package core
+package diag
 
 import "testing"
 
@@ -15,14 +15,5 @@ func TestBagDropsIdenticalRepeatedError(t *testing.T) {
 	b.Add(d)
 	if len(b.Items) != 2 {
 		t.Fatalf("a different place must be kept: %d items", len(b.Items))
-	}
-}
-
-func TestLimitsNegativeIncludeDepth(t *testing.T) {
-	if got := (Limits{MaxIncludeDepth: -1}).WithDefaults().MaxIncludeDepth; got != 0 {
-		t.Fatalf("negative depth gives %d, want 0 (no includes)", got)
-	}
-	if got := (Limits{}).WithDefaults().MaxIncludeDepth; got != DefaultMaxIncludeDepth {
-		t.Fatalf("zero depth gives %d", got)
 	}
 }

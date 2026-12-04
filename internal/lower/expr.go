@@ -1,14 +1,14 @@
 package lower
 
 import (
-	"recursiveai.org/go/oneshader/internal/core"
+	"recursiveai.org/go/oneshader/diag"
 	"recursiveai.org/go/oneshader/internal/sema"
 	"recursiveai.org/go/oneshader/ir"
 	"recursiveai.org/go/oneshader/layout"
 	"recursiveai.org/go/oneshader/syntax"
 )
 
-type coreSpan = core.Span
+type coreSpan = diag.Span
 
 // place is an assignable location: a pointer, a swizzle of the vector it points to, or a texel.
 type place struct {

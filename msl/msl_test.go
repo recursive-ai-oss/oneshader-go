@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"recursiveai.org/go/oneshader/diag"
 	"recursiveai.org/go/oneshader/ir"
 	"recursiveai.org/go/oneshader/msl"
 )
@@ -19,7 +20,7 @@ import (
 var update = flag.Bool("update", false, "rewrite testdata/golden.txt")
 
 // refused lists the modules Metal cannot express, with the code the refusal carries.
-var refused = map[string]string{
+var refused = map[string]diag.Code{
 	"types_16_64": msl.CodeUnsupported,
 }
 
@@ -64,11 +65,11 @@ func TestModules(t *testing.T) {
 				t.Fatalf("parse: %v", err)
 			}
 			// Parse drops parameter names, so the round trip is compared with names stripped.
-			stripped, err := msl.Emit(m, msl.Options{StripNames: true})
+			stripped, err := msl.Emit(m, msl.Options{DropNames: true})
 			if err != nil {
 				t.Fatalf("emit: %v", err)
 			}
-			again, err := msl.Emit(m2, msl.Options{StripNames: true})
+			again, err := msl.Emit(m2, msl.Options{DropNames: true})
 			if err != nil || len(again.Entries) != len(res.Entries) {
 				t.Fatalf("re-emit: %v", err)
 			}

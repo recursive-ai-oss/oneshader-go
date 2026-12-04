@@ -1,7 +1,7 @@
 package sema
 
 import (
-	"recursiveai.org/go/oneshader/internal/core"
+	"recursiveai.org/go/oneshader/diag"
 	"recursiveai.org/go/oneshader/layout"
 	"recursiveai.org/go/oneshader/syntax"
 )
@@ -47,7 +47,7 @@ func (c *checker) implicitGlobals() {
 	opts := layout.Options{Enable16BitTypes: c.opts.Enable16BitTypes, DefaultMatrixPacking: c.packing}
 	lay, err := layout.Compute(st, layout.RulesConstant, opts)
 	if err != nil {
-		c.errorf(core.SemBadLayout, members[0].Span, "%s", err.Error())
+		c.errorf(diag.CodeBadLayout, members[0].Span, "%s", err.Error())
 		return
 	}
 	cb.Layout = lay

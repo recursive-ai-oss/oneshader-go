@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"recursiveai.org/go/oneshader/internal/core"
+	"recursiveai.org/go/oneshader/diag"
 )
 
 func synFuzzSeeds(f *testing.F) {
@@ -34,7 +34,7 @@ func synFuzzSeeds(f *testing.F) {
 func FuzzLex(f *testing.F) {
 	synFuzzSeeds(f)
 	f.Fuzz(func(t *testing.T, src []byte) {
-		toks := Lex("fuzz.hlsl", src, core.NewBag(20))
+		toks := Lex("fuzz.hlsl", src, diag.NewBag(20))
 		if len(toks) == 0 || toks[len(toks)-1].Kind != EndOfFile {
 			t.Fatal("token list does not end with EndOfFile")
 		}
@@ -51,7 +51,7 @@ func FuzzLex(f *testing.F) {
 func FuzzParse(f *testing.F) {
 	synFuzzSeeds(f)
 	f.Fuzz(func(t *testing.T, src []byte) {
-		bag := core.NewBag(20)
+		bag := diag.NewBag(20)
 		toks := Lex("fuzz.hlsl", src, bag)
 		u := Parse(toks, bag, 32)
 		if u == nil {

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 
+	"recursiveai.org/go/oneshader/diag"
 	"recursiveai.org/go/oneshader/internal/core"
 	"recursiveai.org/go/oneshader/internal/sema"
 	"recursiveai.org/go/oneshader/ir"
@@ -30,7 +31,7 @@ type Options struct {
 	SpecOverrides map[string]float64
 	// ResourceHeap and SamplerHeap place the descriptor heaps; nil takes the first free binding of set 0.
 	ResourceHeap, SamplerHeap *[2]int
-	// MaxInstructions bounds the instructions of the whole module (default core.DefaultMaxIRInstructions).
+	// MaxInstructions bounds the instructions of the whole module (the documented default).
 	MaxInstructions int
 }
 
@@ -85,7 +86,7 @@ type lowerer struct {
 	passed     map[string]bool    // block names of buffers passed to functions (see passedToFunction)
 	info       *sema.Info
 	opts       Options
-	bag        *core.Bag
+	bag        *diag.Bag
 	m          *ir.Module
 	ts         *ir.Types
 	res        *Result
@@ -110,10 +111,10 @@ type cbRef struct {
 }
 
 // Lower builds the IR for every entry point of the checked file. Errors are reported to bag.
-func Lower(info *sema.Info, opts Options, bag *core.Bag) (res *Result, err error) {
+func Lower(info *sema.Info, opts Options, bag *diag.Bag) (res *Result, err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			bag.Add(core.Diagnostic{Severity: core.Error, Code: core.SemInternal, Message: fmt.Sprintf("internal error while lowering: %v", r)})
+			bag.Add(diag.Diagnostic{Severity: diag.Error, Code: diag.CodeInternal, Message: fmt.Sprintf("internal error while lowering: %v", r)})
 			res, err = nil, fmt.Errorf("lower: internal error: %v", r)
 		}
 	}()
@@ -181,23 +182,23 @@ func (l *lowerer) builderErr(b *ir.Builder) {
 	sp := coreSpan{Line: b.ErrPos().Line, Column: b.ErrPos().Col}
 	if errors.Is(err, ir.ErrBudget) {
 		msg := fmt.Sprintf("the shader lowers to more than %d instructions (Limits.MaxIRInstructions); split it up or use fewer unrolled loops and inlined calls", l.maxInsts)
-		l.bag.Add(core.Diagnostic{Severity: core.Error, Code: core.SemLimit, Message: msg, Span: sp})
+		l.bag.Add(diag.Diagnostic{Severity: diag.Error, Code: diag.CodeLimit, Message: msg, Span: sp})
 		l.err = errors.New("lower: " + msg)
 		return
 	}
 	l.fail(sp, "%v", err)
 }
 
-func (l *lowerer) fail(sp core.Span, format string, a ...any) {
+func (l *lowerer) fail(sp diag.Span, format string, a ...any) {
 	if l.err != nil {
 		return
 	}
 	msg := fmt.Sprintf(format, a...)
-	l.bag.Add(core.Diagnostic{Severity: core.Error, Code: core.SemInternal, Message: msg, Span: sp})
+	l.bag.Add(diag.Diagnostic{Severity: diag.Error, Code: diag.CodeInternal, Message: msg, Span: sp})
 	l.err = fmt.Errorf("lower: %s", msg)
 }
 
-func pos(sp core.Span) ir.Pos { return ir.Pos{File: sp.File, Line: sp.Line, Col: sp.Column} }
+func pos(sp diag.Span) ir.Pos { return ir.Pos{File: sp.File, Line: sp.Line, Col: sp.Column} }
 
 var _ = syntax.ModStatic
 
@@ -224,6 +225,6 @@ func (l *lowerer) refuse(p ir.Pos, format string, a ...any) {
 		return
 	}
 	msg := fmt.Sprintf(format, a...)
-	l.bag.Add(core.Diagnostic{Severity: core.Error, Code: core.Unsupported, Message: msg, Span: core.Span{Line: p.Line, Column: p.Col}})
+	l.bag.Add(diag.Diagnostic{Severity: diag.Error, Code: diag.CodeLowerUnsupported, Message: msg, Span: diag.Span{Line: p.Line, Column: p.Col}})
 	l.err = fmt.Errorf("lower: %s", msg)
 }

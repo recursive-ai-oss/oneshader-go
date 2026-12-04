@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"recursiveai.org/go/oneshader/diag"
 	"recursiveai.org/go/oneshader/ir"
 )
 
@@ -56,7 +57,7 @@ func newUnit(e *emitter, en *ir.EntryPoint) *unit {
 
 // fail records a failure. Refusals (a construct Metal cannot express) and resource limits are collected so a
 // shader gets every one reported; other failures stop the unit at once.
-func (u *unit) fail(code string, pos ir.Pos, format string, a ...any) {
+func (u *unit) fail(code diag.Code, pos ir.Pos, format string, a ...any) {
 	if pos.Line == 0 {
 		pos = u.curFnPos
 	}
@@ -83,7 +84,7 @@ func (u *unit) failure() *Error {
 		return nil
 	}
 	first := *u.errs[0]
-	first.All = u.errs
+	first.all = u.errs
 	return &first
 }
 
@@ -171,7 +172,7 @@ func (u *unit) vt(t *ir.Type) string {
 }
 
 func (u *unit) structBase(t *ir.Type) string {
-	if u.e.opt.StripNames {
+	if u.e.opt.DropNames {
 		return "S"
 	}
 	return t.Name
@@ -186,7 +187,7 @@ func (u *unit) valStruct(t *ir.Type) string {
 	u.valNames[t] = name
 	var body strings.Builder
 	for i, f := range t.Fields {
-		fmt.Fprintf(&body, "    %s %s;\n", u.vt(f.Type), memberName(f.Name, i, u.e.opt.StripNames))
+		fmt.Fprintf(&body, "    %s %s;\n", u.vt(f.Type), memberName(f.Name, i, u.e.opt.DropNames))
 	}
 	if len(t.Fields) == 0 {
 		body.WriteString("    uchar unused;\n")
@@ -346,7 +347,7 @@ func (u *unit) memStruct(t *ir.Type) string {
 			fmt.Fprintf(&body, "    uchar pad_%d[%d];\n", pads, f.Offset-cur)
 			pads++
 		}
-		mn := memberName(f.Name, o.idx, u.e.opt.StripNames)
+		mn := memberName(f.Name, o.idx, u.e.opt.DropNames)
 		fmt.Fprintf(&body, "    %s;\n", mt.decl(mn))
 		checks = append(checks, chk{mn, f.Offset})
 		cur = f.Offset + mt.size

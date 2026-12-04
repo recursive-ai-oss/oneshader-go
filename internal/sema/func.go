@@ -1,7 +1,7 @@
 package sema
 
 import (
-	"recursiveai.org/go/oneshader/internal/core"
+	"recursiveai.org/go/oneshader/diag"
 	"recursiveai.org/go/oneshader/layout"
 	"recursiveai.org/go/oneshader/syntax"
 )
@@ -35,7 +35,7 @@ func (c *checker) declareFuncSig(sc *scope, fd *syntax.FuncDecl, owner *Struct) 
 			target = s.scope
 		}
 		if target == sc {
-			c.errorf(core.SemUndeclared, fd.Name.Parts[0].Span, "'%s' is not declared; it must name a struct or namespace", prefix.String())
+			c.errorf(diag.CodeUndeclared, fd.Name.Parts[0].Span, "'%s' is not declared; it must name a struct or namespace", prefix.String())
 			return nil
 		}
 	}
@@ -60,7 +60,7 @@ func (c *checker) declareFuncSig(sc *scope, fd *syntax.FuncDecl, owner *Struct) 
 
 // addToSet adds f to the overload set of its name in sc. It returns the function to use: f, or an earlier
 // prototype that f completes.
-func (c *checker) addToSet(sc *scope, f *Func, nameSpan core.Span, isTemplate bool) *Func {
+func (c *checker) addToSet(sc *scope, f *Func, nameSpan diag.Span, isTemplate bool) *Func {
 	existing := sc.local(f.Name)
 	var set *FuncSet
 	switch e := existing.(type) {
@@ -71,7 +71,7 @@ func (c *checker) addToSet(sc *scope, f *Func, nameSpan core.Span, isTemplate bo
 		set = e
 	default:
 		if !(sc.strct != nil && f.Owner != nil && f.Name == f.Owner.Type.Name) {
-			c.errorf(core.SemRedefinition, nameSpan, "'%s' is already declared in this scope as something other than a function", f.Name)
+			c.errorf(diag.CodeRedefinition, nameSpan, "'%s' is already declared in this scope as something other than a function", f.Name)
 			return nil
 		}
 		set = &FuncSet{Name: f.Name}
@@ -85,7 +85,7 @@ func (c *checker) addToSet(sc *scope, f *Func, nameSpan core.Span, isTemplate bo
 			hasBody := f.Decl != nil && f.Decl.Body != nil
 			if ex.defined || (ex.Decl != nil && ex.Decl.Body != nil) {
 				if hasBody {
-					c.errorf(core.SemRedefinition, nameSpan, "function '%s' is already defined with these parameters; remove one definition or change the parameter types", f.Name)
+					c.errorf(diag.CodeRedefinition, nameSpan, "function '%s' is already defined with these parameters; remove one definition or change the parameter types", f.Name)
 				}
 				return ex
 			}
@@ -147,14 +147,14 @@ func (c *checker) buildFunc(sc *scope, fd *syntax.FuncDecl, owner *Struct, name 
 			if p.Name != nil {
 				sp = p.Name.Span
 			}
-			c.errorf(core.SemBadVariable, sp, "a parameter cannot have type void")
+			c.errorf(diag.CodeBadVariable, sp, "a parameter cannot have type void")
 			t = tErr
 		}
 		v := &Var{Type: t, Kind: VarParam, Mods: p.Mods, Func: f, Span: p.Span()}
 		if p.Name != nil {
 			v.Name, v.Span = p.Name.Text, p.Name.Span
 			if seen[v.Name] {
-				c.errorf(core.SemRedefinition, p.Name.Span, "parameter '%s' is already declared; give each parameter a different name", v.Name)
+				c.errorf(diag.CodeRedefinition, p.Name.Span, "parameter '%s' is already declared; give each parameter a different name", v.Name)
 			}
 			seen[v.Name] = true
 		}
@@ -202,7 +202,7 @@ func (c *checker) checkBody(f *Func) {
 	c.info.Funcs = append(c.info.Funcs, f)
 	fc.stmts(f.Decl.Body.Stmts)
 	if !isErr(f.Ret) && f.Ret.Kind() != layout.KindVoid && f.Decl.ReturnType != nil && !terminatesList(f.Decl.Body.Stmts) {
-		c.errorf(core.SemMissingReturn, f.nameSpan, "function '%s' returns '%s' but not every path returns a value; add a return at the end", f.Name, f.Ret.String())
+		c.errorf(diag.CodeMissingReturn, f.nameSpan, "function '%s' returns '%s' but not every path returns a value; add a return at the end", f.Name, f.Ret.String())
 	}
 }
 

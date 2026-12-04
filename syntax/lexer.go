@@ -4,6 +4,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"recursiveai.org/go/oneshader/diag"
 	"recursiveai.org/go/oneshader/internal/core"
 )
 
@@ -17,7 +18,7 @@ type Lexer struct {
 	file string
 	src  []byte
 	text string // the source as one string; token spellings are slices of it
-	bag  *core.Bag
+	bag  *diag.Bag
 
 	pos  int // byte index
 	line int
@@ -35,12 +36,12 @@ type Lexer struct {
 
 	// unterminatedComment holds the start of a comment that ran to the end of the input; the next token
 	// returned is its UnterminatedComment token.
-	unterminatedComment *core.Span
+	unterminatedComment *diag.Span
 }
 
 // NewLexer returns a lexer over src. file names the file in positions; bag receives diagnostics and may
 // be nil. The lexer keeps src; the caller must not change it while lexing.
-func NewLexer(file string, src []byte, bag *core.Bag) *Lexer {
+func NewLexer(file string, src []byte, bag *diag.Bag) *Lexer {
 	l := &Lexer{file: file, src: src, text: string(src), bag: bag, line: 1, col: 1, atLineStart: true}
 	if len(src) >= 3 && src[0] == 0xEF && src[1] == 0xBB && src[2] == 0xBF {
 		l.pos = 3
@@ -49,7 +50,7 @@ func NewLexer(file string, src []byte, bag *core.Bag) *Lexer {
 }
 
 // Lex returns every token of src including the final EndOfFile token.
-func Lex(file string, src []byte, bag *core.Bag) []Token {
+func Lex(file string, src []byte, bag *diag.Bag) []Token {
 	l := NewLexer(file, src, bag)
 	toks := make([]Token, 0, len(src)/4+1)
 	for {
@@ -69,9 +70,9 @@ func Lex(file string, src []byte, bag *core.Bag) []Token {
 	}
 }
 
-func (l *Lexer) report(sev core.Severity, code, msg string, sp core.Span) {
+func (l *Lexer) report(sev diag.Severity, code diag.Code, msg string, sp diag.Span) {
 	if l.bag != nil && !l.quiet {
-		l.bag.Add(core.Diagnostic{Severity: sev, Code: code, Message: msg, Span: sp})
+		l.bag.Add(diag.Diagnostic{Severity: sev, Code: code, Message: msg, Span: sp})
 	}
 }
 
@@ -193,7 +194,7 @@ func (l *Lexer) skipSpace(stopAtNewline bool) (atNewline bool) {
 				start := l.span()
 				if !l.skipBlockComment() {
 					// Unterminated: the rest of the file is the comment. The caller sees the end of input.
-					l.report(core.Error, core.UnterminatedComment,
+					l.report(diag.Error, diag.CodeUnterminatedComment,
 						"this comment is never closed; add */ where it should end", start)
 					l.unterminatedComment = &start
 					return false
@@ -215,8 +216,8 @@ func (l *Lexer) peekRaw(n int) byte {
 	return 0
 }
 
-func (l *Lexer) span() core.Span {
-	return core.Span{File: l.file, Line: l.line, Column: l.col, Offset: l.off}
+func (l *Lexer) span() diag.Span {
+	return diag.Span{File: l.file, Line: l.line, Column: l.col, Offset: l.off}
 }
 
 func (l *Lexer) skipLineComment() {
@@ -318,7 +319,7 @@ func (l *Lexer) SkipToDirective() Token {
 	}
 }
 
-func (l *Lexer) mk(kind Kind, start core.Span, startPos int, flags Flags) Token {
+func (l *Lexer) mk(kind Kind, start diag.Span, startPos int, flags Flags) Token {
 	t := Token{Kind: kind, Flags: flags, Span: start}
 	t.Span.Length = l.off - start.Offset
 	if l.joined {
@@ -382,13 +383,13 @@ func (l *Lexer) next(inLine bool) Token {
 	case isDigit(c) || c == '.' && isDigit(l.peekRaw(1)):
 		kind = l.scanNumber(start)
 	case c == '"':
-		kind = l.scanQuoted('"', UnterminatedString, StringLiteral, core.UnterminatedString,
+		kind = l.scanQuoted('"', UnterminatedString, StringLiteral, diag.CodeUnterminatedString,
 			"this string is not closed on its line; add the closing quote", start)
 	case c == '\'':
-		kind = l.scanQuoted('\'', UnterminatedChar, CharLiteral, core.UnterminatedChar,
+		kind = l.scanQuoted('\'', UnterminatedChar, CharLiteral, diag.CodeUnterminatedChar,
 			"this character literal is not closed on its line; add the closing quote", start)
 		if kind == CharLiteral && l.pos == startPos+2 {
-			l.report(core.Error, core.EmptyChar, "this character literal has no character; put one between the quotes", start)
+			l.report(diag.Error, diag.CodeEmptyChar, "this character literal has no character; put one between the quotes", start)
 		}
 	case c == '<' && l.prevInclude:
 		if l.scanHeader() {
@@ -436,12 +437,12 @@ func (l *Lexer) scanIdent() {
 }
 
 // scanQuoted scans a string or character literal whose opening quote is current.
-func (l *Lexer) scanQuoted(q byte, bad, good Kind, code, msg string, start core.Span) Kind {
+func (l *Lexer) scanQuoted(q byte, bad, good Kind, code diag.Code, msg string, start diag.Span) Kind {
 	l.adv1()
 	for {
 		c := l.cur()
 		if l.eof() || c == '\n' || c == '\r' {
-			l.report(core.Error, code, msg, start)
+			l.report(diag.Error, code, msg, start)
 			return bad
 		}
 		switch c {
@@ -481,7 +482,7 @@ func (l *Lexer) scanHeader() bool {
 
 // scanNumber scans a run of characters that can make up a number and classifies it. A run that is not a
 // valid literal is an InvalidNumber with a diagnostic.
-func (l *Lexer) scanNumber(start core.Span) Kind {
+func (l *Lexer) scanNumber(start diag.Span) Kind {
 	begin := l.pos
 	hex := false
 	if l.src[l.pos] == '0' {
@@ -525,7 +526,7 @@ func (l *Lexer) scanNumber(start core.Span) Kind {
 	}
 	kind, ok := classifyNumber(text)
 	if !ok {
-		l.report(core.Error, core.BadNumber,
+		l.report(diag.Error, diag.CodeBadNumber,
 			"'"+string(text)+"' is not a valid number; check the digits and the suffix (u, l, ul, ll, ull for integers; f, h, l for floats)", start)
 		return InvalidNumber
 	}

@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strconv"
 
-	"recursiveai.org/go/oneshader/internal/core"
+	"recursiveai.org/go/oneshader/diag"
 	"recursiveai.org/go/oneshader/internal/lower"
 	"recursiveai.org/go/oneshader/internal/sema"
 	"recursiveai.org/go/oneshader/ir"
@@ -33,7 +33,7 @@ func wantsTarget(c *config, t Target) bool {
 }
 
 // generate lowers the checked source to IR and emits the selected targets.
-func generate(res *Result, c *config, bag *core.Bag) {
+func generate(res *Result, c *config, bag *diag.Bag) {
 	wantSPIRV, wantWGSL, wantIR := wantsTarget(c, TargetSPIRV), wantsTarget(c, TargetWGSL), wantsTarget(c, TargetIR)
 	if !wantSPIRV && !wantWGSL && !wantIR && !wantsTarget(c, TargetMSL) && !wantsTarget(c, TargetDXIL) {
 		return
@@ -49,7 +49,7 @@ func generate(res *Result, c *config, bag *core.Bag) {
 		return
 	}
 	if err := ir.Verify(lr.Module); err != nil {
-		bag.Add(Diagnostic{Severity: SeverityError, Code: core.SemInternal, Message: "internal error: the IR did not verify: " + err.Error(),
+		bag.Add(Diagnostic{Severity: SeverityError, Code: diag.CodeInternal, Message: "internal error: the IR did not verify: " + err.Error(),
 			Span: Span{File: c.name, Line: 1, Column: 1}})
 		return
 	}
@@ -60,10 +60,10 @@ func generate(res *Result, c *config, bag *core.Bag) {
 		// The optimizer works in place so reflection keeps its references into the module. If it ever fails the
 		// module is unusable, so lower again and go on without it.
 		if _, err := opt.Run(lr.Module, opt.Options{}); err != nil {
-			bag.Add(Diagnostic{Severity: SeverityWarning, Code: core.OptimizerFallback,
+			bag.Add(Diagnostic{Severity: SeverityWarning, Code: diag.CodeOptimizerFallback,
 				Message: "the optimizer failed (" + err.Error() + "); the unoptimized shader was emitted",
 				Span:    Span{File: c.name, Line: 1, Column: 1}})
-			scratch := core.NewBag(0)
+			scratch := diag.NewBag(0)
 			lr, err = lower.Lower(res.info, lopts, scratch)
 			if err != nil {
 				return
@@ -78,43 +78,31 @@ func generate(res *Result, c *config, bag *core.Bag) {
 	if wantIR {
 		var err error
 		if irBlob, err = ir.Encode(mod); err != nil {
-			bag.Add(Diagnostic{Severity: SeverityError, Code: core.SemInternal, Message: "internal error: " + err.Error(),
+			bag.Add(Diagnostic{Severity: SeverityError, Code: diag.CodeInternal, Message: "internal error: " + err.Error(),
 				Span: Span{File: c.name, Line: 1, Column: 1}})
 			return
 		}
 	}
-	ver := spirv.V15
-	wgslFailed := false
-	for _, e := range mod.Entries {
-		if bag.Stopped() {
+	if wantIR {
+		for _, e := range mod.Entries {
+			// The IR blob holds the whole module; Entry names the entry point to run.
+			res.Blobs = append(res.Blobs, Blob{Entry: e.Name, Stage: stageOf(e.Stage), Target: TargetIR, Data: irBlob})
+		}
+	}
+	if wantSPIRV && len(mod.Entries) > 0 && !bag.Stopped() {
+		out, err := spirv.Emit(mod, spirv.Options{Version: spirv.V15, DropNames: c.dropNames, Debug: spirvDebug(c.debug),
+			FileName: c.debugFileName, Sources: spirvSources(res)})
+		if err != nil {
+			bag.Add(Diagnostic{Severity: SeverityError, Code: diag.CodeInternal, Message: "internal error: " + err.Error(),
+				Span: Span{File: c.name, Line: 1, Column: 1}})
 			return
 		}
-		st := StageCompute
-		switch e.Stage {
-		case ir.StageVertex:
-			st = StageVertex
-		case ir.StageFragment:
-			st = StagePixel
+		for _, e := range out.Entries {
+			res.Blobs = append(res.Blobs, Blob{Entry: e.Name, Stage: stageOf(e.Stage), Target: TargetSPIRV, Data: e.Code})
 		}
-		if wantIR {
-			// The IR blob holds the whole module; Entry names the entry point to run.
-			res.Blobs = append(res.Blobs, Blob{Entry: e.Name, Stage: st, Target: TargetIR, Data: irBlob})
-		}
-		if wantSPIRV {
-			data, err := spirv.Emit(mod, spirv.Options{Version: ver, EntryPoint: e.Name, DebugNames: c.keepNames(), Debug: spirvDebug(c.debug),
-				FileName: c.debugFileName, Sources: spirvSources(res)})
-			if err != nil {
-				bag.Add(Diagnostic{Severity: SeverityError, Code: core.SemInternal, Message: "internal error: " + err.Error(),
-					Span: Span{File: c.name, Line: 1, Column: 1}})
-				return
-			}
-			res.Blobs = append(res.Blobs, Blob{Entry: e.Name, Stage: st, Target: TargetSPIRV, Data: data})
-		}
-		if wantWGSL {
-			if !emitWGSL(res, c, bag, mod, e.Name, st) {
-				wgslFailed = true
-			}
-		}
+	}
+	if wantWGSL && len(mod.Entries) > 0 && !bag.Stopped() {
+		emitWGSL(res, c, bag, mod)
 	}
 	if bag.Stopped() {
 		return
@@ -124,16 +112,6 @@ func generate(res *Result, c *config, bag *core.Bag) {
 	}
 	if wantsTarget(c, TargetDXIL) && !bag.HasErrors() {
 		emitDXIL(res, c, bag, lr)
-	}
-	if wgslFailed {
-		// A refused compile yields no WGSL for any entry point, whichever ones were fine.
-		kept := res.Blobs[:0]
-		for _, b := range res.Blobs {
-			if b.Target != TargetWGSL {
-				kept = append(kept, b)
-			}
-		}
-		res.Blobs = kept
 	}
 	orderBlobs(res, c, lr.Module)
 	dropUnselectedSlots(res.Reflection)
@@ -199,7 +177,7 @@ func heapArg(h *HeapBinding) *[2]int {
 
 // specOverrides checks the requested specialization constant values against the types of the constants the
 // file declares. Unknown names are a warning, bad values an error.
-func specOverrides(res *Result, c *config, bag *core.Bag) (map[string]float64, bool) {
+func specOverrides(res *Result, c *config, bag *diag.Bag) (map[string]float64, bool) {
 	if len(c.specs) == 0 {
 		return nil, true
 	}
@@ -218,7 +196,7 @@ func specOverrides(res *Result, c *config, bag *core.Bag) (map[string]float64, b
 	for _, o := range c.specs {
 		k, known := kinds[o.name]
 		if !known {
-			bag.Add(Diagnostic{Severity: SeverityWarning, Code: core.SemBadSpecConstant, Span: at,
+			bag.Add(Diagnostic{Severity: SeverityWarning, Code: diag.CodeBadSpecConstant, Span: at,
 				Message: "no specialization constant named '" + o.name + "'; names are case-sensitive, so the override is ignored"})
 			continue
 		}
@@ -236,7 +214,7 @@ func specOverrides(res *Result, c *config, bag *core.Bag) (map[string]float64, b
 			good = !math.IsNaN(v) && math.Abs(v) <= math.MaxFloat32
 		}
 		if !good {
-			bag.Add(Diagnostic{Severity: SeverityError, Code: core.SemBadSpecConstant, Span: at,
+			bag.Add(Diagnostic{Severity: SeverityError, Code: diag.CodeBadSpecConstant, Span: at,
 				Message: "the value " + strconv.FormatFloat(v, 'g', -1, 64) + " does not fit the specialization constant '" + o.name + "'; use a value of its type"})
 			ok = false
 			continue

@@ -3,13 +3,14 @@ package sema
 import (
 	"fmt"
 
+	"recursiveai.org/go/oneshader/diag"
 	"recursiveai.org/go/oneshader/internal/core"
 	"recursiveai.org/go/oneshader/layout"
 	"recursiveai.org/go/oneshader/syntax"
 )
 
 type checker struct {
-	bag    *core.Bag
+	bag    *diag.Bag
 	opts   Options
 	info   *Info
 	global *scope
@@ -20,7 +21,7 @@ type checker struct {
 	work []func()
 	// inst is the instantiation being checked, for the "instantiated from" note.
 	inst        *instFrame
-	last        core.Diagnostic
+	last        diag.Diagnostic
 	packing     layout.MatrixPacking
 	allFuncs    []*Func
 	instCache   map[string]any
@@ -35,7 +36,7 @@ type checker struct {
 
 type instFrame struct {
 	depth    int
-	site     core.Span
+	site     diag.Span
 	noted    bool
 	parent   *instFrame
 	describe string
@@ -43,7 +44,7 @@ type instFrame struct {
 
 // Check checks unit, reporting to bag, and returns what it learned. It never panics on malformed
 // trees: the parser's Bad nodes are skipped.
-func Check(unit *syntax.Unit, bag *core.Bag, opts Options) *Info {
+func Check(unit *syntax.Unit, bag *diag.Bag, opts Options) *Info {
 	if opts.MaxInstantiationDepth <= 0 {
 		opts.MaxInstantiationDepth = 64
 	}
@@ -75,7 +76,7 @@ func Check(unit *syntax.Unit, bag *core.Bag, opts Options) *Info {
 
 // ---- diagnostics ----
 
-func (c *checker) report(sev core.Severity, code string, sp core.Span, format string, args ...any) {
+func (c *checker) report(sev diag.Severity, code diag.Code, sp diag.Span, format string, args ...any) {
 	if c.silent > 0 {
 		return
 	}
@@ -83,25 +84,25 @@ func (c *checker) report(sev core.Severity, code string, sp core.Span, format st
 	if len(args) > 0 {
 		msg = fmt.Sprintf(format, args...)
 	}
-	d := core.Diagnostic{Severity: sev, Code: code, Message: msg, Span: sp}
+	d := diag.Diagnostic{Severity: sev, Code: code, Message: msg, Span: sp}
 	if d == c.last {
 		return
 	}
 	c.last = d
 	c.bag.Add(d)
-	if sev == core.Error && c.inst != nil && !c.inst.noted && c.inst.site.IsKnown() {
+	if sev == diag.Error && c.inst != nil && !c.inst.noted && c.inst.site.IsKnown() {
 		c.inst.noted = true
-		c.bag.Add(core.Diagnostic{Severity: core.Info, Code: core.SemInstantiation, Span: c.inst.site,
+		c.bag.Add(diag.Diagnostic{Severity: diag.Info, Code: diag.CodeInstantiation, Span: c.inst.site,
 			Message: "while instantiating " + c.inst.describe})
 	}
 }
 
-func (c *checker) errorf(code string, sp core.Span, format string, args ...any) {
-	c.report(core.Error, code, sp, format, args...)
+func (c *checker) errorf(code diag.Code, sp diag.Span, format string, args ...any) {
+	c.report(diag.Error, code, sp, format, args...)
 }
 
-func (c *checker) warnf(code string, sp core.Span, format string, args ...any) {
-	c.report(core.Warning, code, sp, format, args...)
+func (c *checker) warnf(code diag.Code, sp diag.Span, format string, args ...any) {
+	c.report(diag.Warning, code, sp, format, args...)
 }
 
 // ---- declarations ----
@@ -172,14 +173,14 @@ func (c *checker) using(sc *scope, u *syntax.UsingDecl) {
 		if ns, _ := c.lookupQualified(sc, u.Name, true).(*Namespace); ns != nil {
 			sc.usings = append(sc.usings, ns.scope)
 		} else {
-			c.errorf(core.SemUndeclared, u.Span(), "namespace '%s' is not declared", u.Name.String())
+			c.errorf(diag.CodeUndeclared, u.Span(), "namespace '%s' is not declared", u.Name.String())
 		}
 		return
 	}
 	if sym := c.lookupQualified(sc, u.Name, true); sym != nil {
 		sc.declare(u.Name.Last(), sym)
 	} else {
-		c.errorf(core.SemUndeclared, u.Span(), "'%s' is not declared", u.Name.String())
+		c.errorf(diag.CodeUndeclared, u.Span(), "'%s' is not declared", u.Name.String())
 	}
 }
 
@@ -192,7 +193,7 @@ func (c *checker) namespace(sc *scope, n *syntax.NamespaceDecl) {
 		ns = ex
 	} else {
 		if sc.local(n.Name.Text) != nil {
-			c.errorf(core.SemRedefinition, n.Name.Span, "'%s' is already declared in this scope", n.Name.Text)
+			c.errorf(diag.CodeRedefinition, n.Name.Span, "'%s' is already declared in this scope", n.Name.Text)
 			return
 		}
 		ns = &Namespace{Name: n.Name.Text, scope: newScope(sc)}
@@ -274,7 +275,7 @@ func (c *checker) declareStruct(sc *scope, d *syntax.StructDecl) *TypeSym {
 	if len(d.TemplateParams) > 0 {
 		ts := &TypeSym{Name: name, Tmpl: &structTemplate{decl: d, scope: sc, name: name}}
 		if sc.local(name) != nil {
-			c.errorf(core.SemRedefinition, d.Name.Span, "'%s' is already declared in this scope", name)
+			c.errorf(diag.CodeRedefinition, d.Name.Span, "'%s' is already declared in this scope", name)
 		} else {
 			sc.declare(name, ts)
 		}
@@ -289,10 +290,10 @@ func (c *checker) declareStruct(sc *scope, d *syntax.StructDecl) *TypeSym {
 			c.completeStruct(sc, ex.Struct, d, nil)
 			return ex
 		}
-		c.errorf(core.SemRedefinition, d.Name.Span, "struct '%s' is already defined in this scope", name)
+		c.errorf(diag.CodeRedefinition, d.Name.Span, "struct '%s' is already defined in this scope", name)
 		return ex
 	} else if sc.local(name) != nil {
-		c.errorf(core.SemRedefinition, d.Name.Span, "'%s' is already declared in this scope", name)
+		c.errorf(diag.CodeRedefinition, d.Name.Span, "'%s' is already declared in this scope", name)
 		return nil
 	}
 	ts, _ := c.buildStruct(sc, d, name, nil, nil)
@@ -337,7 +338,7 @@ func (c *checker) completeStruct(sc *scope, st *Struct, d *syntax.StructDecl, ar
 	st.building = true
 	// Base structs.
 	if len(d.Bases) > 1 {
-		c.errorf(core.SemUnsupported, d.Bases[1].Span(), "a struct can have only one base struct; compose the other as a member instead")
+		c.errorf(diag.CodeUnsupported, d.Bases[1].Span(), "a struct can have only one base struct; compose the other as a member instead")
 	}
 	var fields []layout.Field
 	if len(d.Bases) > 0 {
@@ -349,7 +350,7 @@ func (c *checker) completeStruct(sc *scope, st *Struct, d *syntax.StructDecl, ar
 				fields = append(fields, layout.Field{Type: bs})
 			}
 		} else if !isErr(bt) {
-			c.errorf(core.SemBadType, d.Bases[0].Span(), "'%s' is not a struct and cannot be a base", d.Bases[0].Name.String())
+			c.errorf(diag.CodeBadType, d.Bases[0].Span(), "'%s' is not a struct and cannot be a base", d.Bases[0].Name.String())
 		}
 	}
 	fieldVars := map[string]*Var{}
@@ -373,7 +374,7 @@ func (c *checker) completeStruct(sc *scope, st *Struct, d *syntax.StructDecl, ar
 	st.Type.SetFields(fields)
 	st.building = false
 	if sz, ok := c.sizeBytes(st.Type); ok && sz > c.opts.MaxArrayBytes {
-		c.errorf(core.SemLimit, d.Span(), "struct '%s' is %d bytes, more than the limit of %d (Limits.MaxArrayBytes); use smaller arrays", st.Type.Name, sz, c.opts.MaxArrayBytes)
+		c.errorf(diag.CodeLimit, d.Span(), "struct '%s' is %d bytes, more than the limit of %d (Limits.MaxArrayBytes); use smaller arrays", st.Type.Name, sz, c.opts.MaxArrayBytes)
 	}
 	st.hasRes = 2
 	for i := range fields {
@@ -410,7 +411,7 @@ func (c *checker) structVar(ms *scope, st *Struct, v *syntax.VarDecl, fields []l
 				fc.initializer(dc.Init, t, vr)
 			}
 			if _, dup := st.Statics[name]; dup || ms.local(name) != nil {
-				c.errorf(core.SemRedefinition, dc.Name.Span, "'%s' is already declared in this struct", name)
+				c.errorf(diag.CodeRedefinition, dc.Name.Span, "'%s' is already declared in this struct", name)
 			} else {
 				st.Statics[name] = vr
 				ms.declare(name, vr)
@@ -418,22 +419,22 @@ func (c *checker) structVar(ms *scope, st *Struct, v *syntax.VarDecl, fields []l
 			continue
 		}
 		if isBuilding(t) {
-			c.errorf(core.SemBadType, dc.Name.Span, "struct '%s' cannot contain itself; use an array index or another struct instead", st.Type.Name)
+			c.errorf(diag.CodeBadType, dc.Name.Span, "struct '%s' cannot contain itself; use an array index or another struct instead", st.Type.Name)
 			t = tErr
 		}
 		if isIncomplete(t) {
-			c.errorf(core.SemBadType, dc.Name.Span, "member '%s' has a struct type that is declared but not yet defined; define the struct before this one", name)
+			c.errorf(diag.CodeBadType, dc.Name.Span, "member '%s' has a struct type that is declared but not yet defined; define the struct before this one", name)
 			t = tErr
 		}
 		if containsResource(t) {
-			c.errorf(core.SemBadVariable, dc.Name.Span, "'%s' cannot be a member: resources (textures, samplers, buffers) cannot live in a struct; declare them as globals or pass them as parameters", name)
+			c.errorf(diag.CodeBadVariable, dc.Name.Span, "'%s' cannot be a member: resources (textures, samplers, buffers) cannot live in a struct; declare them as globals or pass them as parameters", name)
 		}
 		if t.Kind() == layout.KindVoid {
-			c.errorf(core.SemBadVariable, dc.Name.Span, "'%s' cannot have type void", name)
+			c.errorf(diag.CodeBadVariable, dc.Name.Span, "'%s' cannot have type void", name)
 			t = tErr
 		}
 		if _, dup := seen[name]; dup {
-			c.errorf(core.SemRedefinition, dc.Name.Span, "member '%s' is already declared in struct '%s'", name, st.Type.Name)
+			c.errorf(diag.CodeRedefinition, dc.Name.Span, "member '%s' is already declared in struct '%s'", name, st.Type.Name)
 			continue
 		}
 		f := layout.Field{Name: name, Type: t}
@@ -493,9 +494,9 @@ func (c *checker) fieldAnnotations(sc *scope, v *syntax.VarDecl, dc *syntax.Decl
 		case *syntax.SemanticAnnotation:
 			f.Semantic = x.Name
 		case *syntax.PackOffsetAnnotation:
-			c.errorf(core.SemBadLayout, x.Span(), "packoffset is only allowed on members of a cbuffer; use [[vk::offset(N)]] to place a struct member")
+			c.errorf(diag.CodeBadLayout, x.Span(), "packoffset is only allowed on members of a cbuffer; use [[vk::offset(N)]] to place a struct member")
 		case *syntax.RegisterAnnotation:
-			c.errorf(core.SemBadResource, x.Span(), "register(...) is only allowed on globals, cbuffers and resources, not on a struct member")
+			c.errorf(diag.CodeBadResource, x.Span(), "register(...) is only allowed on globals, cbuffers and resources, not on a struct member")
 		}
 	}
 }
@@ -557,7 +558,7 @@ func (c *checker) declareEnum(sc *scope, d *syntax.EnumDecl, body *Body) {
 		if u, ok := c.resolveTypeExpr(sc, d.Underlying, body).(*layout.ScalarType); ok && u.IsInteger() {
 			under = u
 		} else if !isErr(c.resolveTypeExpr(sc, d.Underlying, body)) {
-			c.errorf(core.SemBadType, d.Underlying.Span(), "an enum's underlying type must be an integer type")
+			c.errorf(diag.CodeBadType, d.Underlying.Span(), "an enum's underlying type must be an integer type")
 		}
 	}
 	et := &layout.EnumType{Name: name, Underlying: under}
@@ -565,7 +566,7 @@ func (c *checker) declareEnum(sc *scope, d *syntax.EnumDecl, body *Body) {
 	ts := &TypeSym{Name: name, Type: et, Enum: es}
 	if d.Name != nil {
 		if sc.local(name) != nil {
-			c.errorf(core.SemRedefinition, d.Name.Span, "'%s' is already declared in this scope", name)
+			c.errorf(diag.CodeRedefinition, d.Name.Span, "'%s' is already declared in this scope", name)
 		} else {
 			sc.declare(name, ts)
 		}
@@ -581,7 +582,7 @@ func (c *checker) declareEnum(sc *scope, d *syntax.EnumDecl, body *Body) {
 		}
 		next = val + 1
 		if _, dup := es.Members[m.Name.Text]; dup {
-			c.errorf(core.SemRedefinition, m.Name.Span, "enumerator '%s' is already declared in enum '%s'", m.Name.Text, name)
+			c.errorf(diag.CodeRedefinition, m.Name.Span, "enumerator '%s' is already declared in enum '%s'", m.Name.Text, name)
 			continue
 		}
 		v := &Var{Name: m.Name.Text, Type: et, Kind: VarEnumerator, Span: m.Name.Span,
@@ -590,7 +591,7 @@ func (c *checker) declareEnum(sc *scope, d *syntax.EnumDecl, body *Body) {
 		et.Members = append(et.Members, layout.EnumMember{Name: m.Name.Text, Value: val})
 		if !d.IsScoped {
 			if prev := sc.local(m.Name.Text); prev != nil {
-				c.errorf(core.SemRedefinition, m.Name.Span, "'%s' is already declared in this scope", m.Name.Text)
+				c.errorf(diag.CodeRedefinition, m.Name.Span, "'%s' is already declared in this scope", m.Name.Text)
 			} else {
 				sc.declare(m.Name.Text, v)
 			}
@@ -609,12 +610,12 @@ func (c *checker) declareTypedef(sc *scope, d *syntax.TypedefDecl, body *Body) {
 		name := dc.Name.Text
 		if ex, ok := sc.local(name).(*TypeSym); ok && ex.Type != nil {
 			if !layout.Equal(ex.Type, t) {
-				c.errorf(core.SemRedefinition, dc.Name.Span, "'%s' is already declared as a different type ('%s'); a typedef can be repeated only for the same type", name, ex.Type.String())
+				c.errorf(diag.CodeRedefinition, dc.Name.Span, "'%s' is already declared as a different type ('%s'); a typedef can be repeated only for the same type", name, ex.Type.String())
 			}
 			continue
 		}
 		if sc.local(name) != nil {
-			c.errorf(core.SemRedefinition, dc.Name.Span, "'%s' is already declared in this scope", name)
+			c.errorf(diag.CodeRedefinition, dc.Name.Span, "'%s' is already declared in this scope", name)
 			continue
 		}
 		ts := &TypeSym{Name: name, Type: t}

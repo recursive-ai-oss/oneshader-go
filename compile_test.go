@@ -4,19 +4,20 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"recursiveai.org/go/oneshader/diag"
 	"strings"
 	"testing"
 	"testing/fstest"
 )
 
 func TestDiagnosticString(t *testing.T) {
-	d := Diagnostic{Severity: SeverityError, Code: CodeSyntaxExpected, Message: "expected ';'\r\nadd it",
+	d := Diagnostic{Severity: SeverityError, Code: diag.CodeSyntaxExpected, Message: "expected ';'\r\nadd it",
 		Span: Span{File: "a.hlsl", Line: 3, Column: 7}}
 	if got, want := d.String(), "a.hlsl(3,7): error OSH0200: expected ';' add it"; got != want {
 		t.Fatalf("got %q want %q", got, want)
 	}
-	d = Diagnostic{Severity: SeverityWarning, Code: CodeOptimizerFallback, Message: "m"}
-	if got, want := d.String(), "OneShader: warning "+CodeOptimizerFallback+": m"; got != want {
+	d = Diagnostic{Severity: SeverityWarning, Code: diag.CodeOptimizerFallback, Message: "m"}
+	if got, want := d.String(), "OneShader: warning "+string(diag.CodeOptimizerFallback)+": m"; got != want {
 		t.Fatalf("got %q want %q", got, want)
 	}
 }
@@ -37,7 +38,7 @@ func TestCompileErrorsAreValues(t *testing.T) {
 	if !strings.HasPrefix(de.Diagnostics[0].String(), "bad.hlsl(1,") || errors.Is(err, ErrLimit) {
 		t.Fatalf("diag %q", de.Diagnostics[0])
 	}
-	if !strings.Contains(err.Error(), de.Diagnostics[0].Code) {
+	if !strings.Contains(err.Error(), string(de.Diagnostics[0].Code)) {
 		t.Fatalf("Error() = %q", err.Error())
 	}
 }
@@ -55,7 +56,7 @@ func TestCompileDefinesAndIncludes(t *testing.T) {
 	}
 	// Without a resolver every include is an error that says so.
 	_, err = Compile(src)
-	if err == nil || !strings.Contains(err.Error(), CodeIncludeNotFound) {
+	if err == nil || !strings.Contains(err.Error(), string(diag.CodeIncludeNotFound)) {
 		t.Fatalf("err=%v", err)
 	}
 	// A custom resolver wins.
@@ -78,7 +79,7 @@ func TestCompileFSAndFile(t *testing.T) {
 	}
 	_, err := CompileFS(fsys, "s/missing.hlsl")
 	var de *DiagnosticsError
-	if !errors.As(err, &de) || de.Diagnostics[0].Code != CodeFileNotReadable {
+	if !errors.As(err, &de) || de.Diagnostics[0].Code != diag.CodeFileNotReadable {
 		t.Fatalf("err=%v", err)
 	}
 	dir := t.TempDir()
@@ -101,7 +102,7 @@ func TestCompileTargets(t *testing.T) {
 		}
 	}
 	_, err := Compile([]byte("int a;"), WithTargets(Target(99)))
-	if err == nil || !strings.Contains(err.Error(), CodeTargetNotAvailable) {
+	if err == nil || !strings.Contains(err.Error(), string(diag.CodeTargetNotAvailable)) {
 		t.Fatalf("err=%v", err)
 	}
 }

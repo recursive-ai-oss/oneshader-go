@@ -2,7 +2,7 @@ package lower
 
 import (
 	"errors"
-	"recursiveai.org/go/oneshader/internal/core"
+	"recursiveai.org/go/oneshader/diag"
 	"recursiveai.org/go/oneshader/internal/sema"
 	"recursiveai.org/go/oneshader/ir"
 	"recursiveai.org/go/oneshader/layout"
@@ -97,7 +97,7 @@ func (l *lowerer) placeHeaps() {
 		if r := req[i]; r != nil {
 			key = [2]int{r[1], r[0]}
 			if taken[key] {
-				l.bag.Add(core.Diagnostic{Severity: core.Error, Code: core.SemBindingCollision,
+				l.bag.Add(diag.Diagnostic{Severity: diag.Error, Code: diag.CodeBindingCollision,
 					Message: h.Name + " is bound at binding " + strconv.Itoa(key[1]) + " of set " + strconv.Itoa(key[0]) + ", which another resource uses; choose a free binding"})
 				l.err = errCollision
 			}

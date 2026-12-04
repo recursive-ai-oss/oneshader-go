@@ -1,7 +1,7 @@
 package sema
 
 import (
-	"recursiveai.org/go/oneshader/internal/core"
+	"recursiveai.org/go/oneshader/diag"
 	"recursiveai.org/go/oneshader/layout"
 	"recursiveai.org/go/oneshader/syntax"
 )
@@ -57,7 +57,7 @@ func (fc *fnCtx) resourceMethod(x *syntax.CallExpr, me *syntax.MemberExpr, t *la
 	c := fc.c
 	name := me.Member.Text
 	unknown := func() operand {
-		c.errorf(core.SemBadMember, me.Member.Span, "'%s' has no method '%s'", t.String(), name)
+		c.errorf(diag.CodeBadMember, me.Member.Span, "'%s' has no method '%s'", t.String(), name)
 		return errOp()
 	}
 	record := func(ret layout.Type) operand {
@@ -70,7 +70,7 @@ func (fc *fnCtx) resourceMethod(x *syntax.CallExpr, me *syntax.MemberExpr, t *la
 			if max != min {
 				want += " to " + itoa(max)
 			}
-			c.errorf(core.SemArgumentCount, x.Span(), "'%s.%s' takes %s argument%s but %d were given", t.Resource.String(), name, want, plural(max), len(args))
+			c.errorf(diag.CodeArgumentCount, x.Span(), "'%s.%s' takes %s argument%s but %d were given", t.Resource.String(), name, want, plural(max), len(args))
 			return false
 		}
 		return true
@@ -100,13 +100,13 @@ func (fc *fnCtx) resourceMethod(x *syntax.CallExpr, me *syntax.MemberExpr, t *la
 		}
 		if spec.sampler {
 			if sm, ok := args[0].t.(*layout.SamplerType); !ok {
-				c.errorf(core.SemTypeMismatch, x.Args[0].Span(), "'%s' needs a sampler as its first argument, not '%s'", name, args[0].t.String())
+				c.errorf(diag.CodeTypeMismatch, x.Args[0].Span(), "'%s' needs a sampler as its first argument, not '%s'", name, args[0].t.String())
 				return errOp()
 			} else if spec.cmp && !sm.Comparison {
-				c.errorf(core.SemTypeMismatch, x.Args[0].Span(), "'%s' needs a SamplerComparisonState as its first argument", name)
+				c.errorf(diag.CodeTypeMismatch, x.Args[0].Span(), "'%s' needs a SamplerComparisonState as its first argument", name)
 				return errOp()
 			} else if !spec.cmp && sm.Comparison {
-				c.errorf(core.SemTypeMismatch, x.Args[0].Span(), "'%s' needs a SamplerState; a comparison sampler is used with SampleCmp", name)
+				c.errorf(diag.CodeTypeMismatch, x.Args[0].Span(), "'%s' needs a SamplerState; a comparison sampler is used with SampleCmp", name)
 				return errOp()
 			}
 		}
@@ -117,7 +117,7 @@ func (fc *fnCtx) resourceMethod(x *syntax.CallExpr, me *syntax.MemberExpr, t *la
 					continue
 				}
 				if !args[i].lv {
-					c.errorf(core.SemNotAssignable, x.Args[i].Span(), "GetDimensions writes its results to variables; pass a variable")
+					c.errorf(diag.CodeNotAssignable, x.Args[i].Span(), "GetDimensions writes its results to variables; pass a variable")
 				}
 			}
 		}
@@ -258,20 +258,20 @@ func (fc *fnCtx) coopMethod(x *syntax.CallExpr, me *syntax.MemberExpr, t *layout
 	switch name {
 	case "Length":
 		if len(args) != 0 {
-			c.errorf(core.SemArgumentCount, x.Span(), "Length() takes no arguments")
+			c.errorf(diag.CodeArgumentCount, x.Span(), "Length() takes no arguments")
 			return errOp()
 		}
 		return record(tUInt)
 	case "Load", "Store":
 		if len(args) != 4 {
-			c.errorf(core.SemArgumentCount, x.Span(), "%s takes 4 arguments: (buffer, elementIndex, stride, MatrixLayout::...), %d were given", name, len(args))
+			c.errorf(diag.CodeArgumentCount, x.Span(), "%s takes 4 arguments: (buffer, elementIndex, stride, MatrixLayout::...), %d were given", name, len(args))
 			return errOp()
 		}
 		if name == "Store" && !recv.lv && false {
 			return errOp()
 		}
 		if name == "Load" && !recv.lv {
-			c.errorf(core.SemNotAssignable, me.X.Span(), "Load fills the matrix, so it must be called on a variable")
+			c.errorf(diag.CodeNotAssignable, me.X.Span(), "Load fills the matrix, so it must be called on a variable")
 			return errOp()
 		}
 		ok := false
@@ -283,14 +283,14 @@ func (fc *fnCtx) coopMethod(x *syntax.CallExpr, me *syntax.MemberExpr, t *layout
 			ok = true
 		}
 		if !ok {
-			c.errorf(core.SemBadCooperativeMatrix, x.Args[0].Span(), "%s needs a structured buffer or a groupshared array as its first argument, not '%s'", name, args[0].t.String())
+			c.errorf(diag.CodeBadCooperativeMatrix, x.Args[0].Span(), "%s needs a structured buffer or a groupshared array as its first argument, not '%s'", name, args[0].t.String())
 			return errOp()
 		}
 		fc.convertTo(x.Args[1], args[1], tUInt)
 		fc.convertTo(x.Args[2], args[2], tUInt)
 		return record(tVoid)
 	}
-	c.errorf(core.SemBadMember, me.Member.Span, "'%s' has no method '%s'; cooperative matrices have Load, Store and Length", t.String(), name)
+	c.errorf(diag.CodeBadMember, me.Member.Span, "'%s' has no method '%s'; cooperative matrices have Load, Store and Length", t.String(), name)
 	return errOp()
 }
 
@@ -306,13 +306,13 @@ func (fc *fnCtx) coopStatic(x *syntax.CallExpr, t *layout.CooperativeMatrixType,
 	switch name {
 	case "Zero":
 		if len(args) != 0 {
-			c.errorf(core.SemArgumentCount, x.Span(), "Zero() takes no arguments")
+			c.errorf(diag.CodeArgumentCount, x.Span(), "Zero() takes no arguments")
 			return errOp()
 		}
 		return record(t)
 	case "MulAdd":
 		if len(args) != 3 {
-			c.errorf(core.SemArgumentCount, x.Span(), "MulAdd takes 3 arguments (a, b, accumulator), %d were given", len(args))
+			c.errorf(diag.CodeArgumentCount, x.Span(), "MulAdd takes 3 arguments (a, b, accumulator), %d were given", len(args))
 			return errOp()
 		}
 		a, aok := args[0].t.(*layout.CooperativeMatrixType)
@@ -320,11 +320,11 @@ func (fc *fnCtx) coopStatic(x *syntax.CallExpr, t *layout.CooperativeMatrixType,
 		acc, cok := args[2].t.(*layout.CooperativeMatrixType)
 		if !aok || !bok || !cok || a.Use != layout.CoopA || b.Use != layout.CoopB || acc.Use != layout.CoopAccumulator ||
 			a.Cols != b.Rows || a.Rows != acc.Rows || b.Cols != acc.Cols {
-			c.errorf(core.SemBadCooperativeMatrix, x.Span(), "MulAdd needs an A matrix (rows x k), a B matrix (k x columns) and an accumulator (rows x columns)")
+			c.errorf(diag.CodeBadCooperativeMatrix, x.Span(), "MulAdd needs an A matrix (rows x k), a B matrix (k x columns) and an accumulator (rows x columns)")
 			return errOp()
 		}
 		return record(acc)
 	}
-	c.errorf(core.SemBadMember, x.Span(), "'%s' has no function '%s'; use Zero() or MulAdd(a, b, c)", t.String(), name)
+	c.errorf(diag.CodeBadMember, x.Span(), "'%s' has no function '%s'; use Zero() or MulAdd(a, b, c)", t.String(), name)
 	return errOp()
 }

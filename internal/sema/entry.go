@@ -1,7 +1,7 @@
 package sema
 
 import (
-	"recursiveai.org/go/oneshader/internal/core"
+	"recursiveai.org/go/oneshader/diag"
 	"recursiveai.org/go/oneshader/layout"
 	"recursiveai.org/go/oneshader/syntax"
 )
@@ -43,16 +43,16 @@ func (c *checker) finish(unit *syntax.Unit) {
 	}
 	for _, r := range c.opts.EntryPoints {
 		if !found[r.Name] {
-			c.errorf(core.SemBadEntryPoint, core.Span{}, "entry point '%s' was requested but the file defines no function with that name; check the spelling or remove it from the entry point list", r.Name)
+			c.errorf(diag.CodeBadEntryPoint, diag.Span{}, "entry point '%s' was requested but the file defines no function with that name; check the spelling or remove it from the entry point list", r.Name)
 			found[r.Name] = true
 		}
 	}
 	if len(c.info.Entries) == 0 && !explicit {
-		c.warnf(core.SemBadEntryPoint, core.Span{}, "the file has no entry point: mark a function with [shader(\"vertex\")], [shader(\"pixel\")] or [shader(\"compute\")] so it can be compiled")
+		c.warnf(diag.CodeBadEntryPoint, diag.Span{}, "the file has no entry point: mark a function with [shader(\"vertex\")], [shader(\"pixel\")] or [shader(\"compute\")] so it can be compiled")
 	}
 	for _, f := range c.allFuncs {
 		if f.called && f.tmpl == nil && (f.Decl == nil || f.Decl.Body == nil) {
-			c.errorf(core.SemBadFunction, f.nameSpan, "function '%s' is called but never defined; add its body", f.Name)
+			c.errorf(diag.CodeBadFunction, f.nameSpan, "function '%s' is called but never defined; add its body", f.Name)
 		}
 	}
 	c.recursion()
@@ -71,13 +71,13 @@ func (c *checker) entryPoint(f *Func, forced *Stage) *Entry {
 		switch attrName(a) {
 		case "shader":
 			if shader != nil {
-				c.errorf(core.SemBadAttribute, a.Span(), "a function can have only one [shader(...)] attribute; remove the conflicting one")
+				c.errorf(diag.CodeBadAttribute, a.Span(), "a function can have only one [shader(...)] attribute; remove the conflicting one")
 				continue
 			}
 			shader = a
 		case "numthreads":
 			if numthreads != nil {
-				c.errorf(core.SemBadAttribute, a.Span(), "a function can have only one [numthreads(...)] attribute")
+				c.errorf(diag.CodeBadAttribute, a.Span(), "a function can have only one [numthreads(...)] attribute")
 				continue
 			}
 			numthreads = a
@@ -95,7 +95,7 @@ func (c *checker) entryPoint(f *Func, forced *Stage) *Entry {
 	}
 	name, ok := attrString(shader)
 	if !ok {
-		c.errorf(core.SemBadEntryPoint, shader.Span(), "[shader] needs a stage name: [shader(\"vertex\")], [shader(\"pixel\")] or [shader(\"compute\")]")
+		c.errorf(diag.CodeBadEntryPoint, shader.Span(), "[shader] needs a stage name: [shader(\"vertex\")], [shader(\"pixel\")] or [shader(\"compute\")]")
 		return nil
 	}
 	switch name {
@@ -107,9 +107,9 @@ func (c *checker) entryPoint(f *Func, forced *Stage) *Entry {
 		e.Stage = StageCompute
 	default:
 		if unsupportedStages[name] {
-			c.errorf(core.SemBadEntryPoint, shader.Span(), "the '%s' stage is not supported; only vertex, pixel and compute shaders can be compiled", name)
+			c.errorf(diag.CodeBadEntryPoint, shader.Span(), "the '%s' stage is not supported; only vertex, pixel and compute shaders can be compiled", name)
 		} else {
-			c.errorf(core.SemBadEntryPoint, shader.Span(), "'%s' is not a shader stage; use \"vertex\", \"pixel\" or \"compute\"", name)
+			c.errorf(diag.CodeBadEntryPoint, shader.Span(), "'%s' is not a shader stage; use \"vertex\", \"pixel\" or \"compute\"", name)
 		}
 		return nil
 	}
@@ -123,7 +123,7 @@ func (c *checker) finishEntry(e *Entry, f *Func, numthreads *syntax.Attribute) *
 	if e.Stage == StageCompute {
 		c.numThreads(e, f, numthreads)
 		if f.Ret.Kind() != layout.KindVoid && !isErr(f.Ret) {
-			c.errorf(core.SemBadEntryPoint, f.nameSpan, "a compute entry point must return void, not '%s'; write results to a buffer or texture", f.Ret.String())
+			c.errorf(diag.CodeBadEntryPoint, f.nameSpan, "a compute entry point must return void, not '%s'; write results to a buffer or texture", f.Ret.String())
 		}
 	}
 	c.entrySemantics(e)
@@ -132,7 +132,7 @@ func (c *checker) finishEntry(e *Entry, f *Func, numthreads *syntax.Attribute) *
 
 func (c *checker) numThreads(e *Entry, f *Func, a *syntax.Attribute) {
 	if a == nil {
-		c.errorf(core.SemBadEntryPoint, f.nameSpan, "the compute entry point '%s' needs [numthreads(x, y, z)]", f.Name)
+		c.errorf(diag.CodeBadEntryPoint, f.nameSpan, "the compute entry point '%s' needs [numthreads(x, y, z)]", f.Name)
 		return
 	}
 	fc := c.initCtx(f.scope)
@@ -141,7 +141,7 @@ func (c *checker) numThreads(e *Entry, f *Func, a *syntax.Attribute) {
 		if n := len(a.Args); n > 0 {
 			sp = a.Args[n-1].Span()
 		}
-		c.errorf(core.SemBadAttribute, sp, "[numthreads] takes three arguments (x, y, z), %d were given", len(a.Args))
+		c.errorf(diag.CodeBadAttribute, sp, "[numthreads] takes three arguments (x, y, z), %d were given", len(a.Args))
 		return
 	}
 	limits := [3]int64{1024, 1024, 64}
@@ -154,7 +154,7 @@ func (c *checker) numThreads(e *Entry, f *Func, a *syntax.Attribute) {
 			continue
 		}
 		if n < 1 || n > limits[i] {
-			c.errorf(core.SemBadEntryPoint, arg.Span(), "numthreads %c is %d; it must be between 1 and %d", "xyz"[i], n, limits[i])
+			c.errorf(diag.CodeBadEntryPoint, arg.Span(), "numthreads %c is %d; it must be between 1 and %d", "xyz"[i], n, limits[i])
 			ok = false
 			continue
 		}
@@ -162,7 +162,7 @@ func (c *checker) numThreads(e *Entry, f *Func, a *syntax.Attribute) {
 	}
 	if ok {
 		if v[0]*v[1]*v[2] > 1024 {
-			c.errorf(core.SemBadEntryPoint, a.Span(), "numthreads(%d, %d, %d) has %d threads; a workgroup can have at most 1024", v[0], v[1], v[2], v[0]*v[1]*v[2])
+			c.errorf(diag.CodeBadEntryPoint, a.Span(), "numthreads(%d, %d, %d) has %d threads; a workgroup can have at most 1024", v[0], v[1], v[2], v[0]*v[1]*v[2])
 			return
 		}
 		e.NumThreads = [3]int{int(v[0]), int(v[1]), int(v[2])}
@@ -206,7 +206,7 @@ func (c *checker) entrySemantics(e *Entry) {
 	f := e.Func
 	for i, p := range f.Params {
 		var sem string
-		var sp core.Span = p.Span
+		var sp diag.Span = p.Span
 		if i < len(f.Decl.Params) {
 			for _, an := range f.Decl.Params[i].Annotations {
 				if s, ok := an.(*syntax.SemanticAnnotation); ok {
@@ -229,7 +229,7 @@ func (c *checker) entrySemantics(e *Entry) {
 
 // semanticOf checks one parameter or result type: a struct's fields each need a semantic, anything else
 // needs sem itself.
-func (c *checker) semanticOf(e *Entry, t layout.Type, sem string, sp core.Span, what string, input bool, depth int) {
+func (c *checker) semanticOf(e *Entry, t layout.Type, sem string, sp diag.Span, what string, input bool, depth int) {
 	if isErr(t) || depth > 16 {
 		return
 	}
@@ -254,24 +254,24 @@ func (c *checker) semanticOf(e *Entry, t layout.Type, sem string, sp core.Span, 
 		if input {
 			dir = "parameter"
 		}
-		c.errorf(core.SemBadSemantic, sp, "the %s '%s' of the %s entry point '%s' has no semantic; add one such as : TEXCOORD0 or : SV_Position", dir, what, e.Stage.String(), e.Name)
+		c.errorf(diag.CodeBadSemantic, sp, "the %s '%s' of the %s entry point '%s' has no semantic; add one such as : TEXCOORD0 or : SV_Position", dir, what, e.Stage.String(), e.Name)
 		return
 	}
 	base := semanticBase(sem)
 	if len(base) >= 3 && base[:3] == "sv_" {
 		if !systemValues[base] {
-			c.errorf(core.SemBadSemantic, sp, "'%s' is not a known system-value semantic", sem)
+			c.errorf(diag.CodeBadSemantic, sp, "'%s' is not a known system-value semantic", sem)
 			return
 		}
 		c.stageSemantic(e, base, sem, sp, input)
 	} else if e.Stage == StageCompute {
-		c.errorf(core.SemBadSemantic, sp, "a compute entry point takes only system values such as SV_DispatchThreadID, SV_GroupID, SV_GroupThreadID and SV_GroupIndex, not '%s'", sem)
+		c.errorf(diag.CodeBadSemantic, sp, "a compute entry point takes only system values such as SV_DispatchThreadID, SV_GroupID, SV_GroupThreadID and SV_GroupIndex, not '%s'", sem)
 	}
 }
 
-func (c *checker) stageSemantic(e *Entry, base, sem string, sp core.Span, input bool) {
+func (c *checker) stageSemantic(e *Entry, base, sem string, sp diag.Span, input bool) {
 	bad := func(why string) {
-		c.errorf(core.SemBadSemantic, sp, "%s is not valid here: %s", sem, why)
+		c.errorf(diag.CodeBadSemantic, sp, "%s is not valid here: %s", sem, why)
 	}
 	switch e.Stage {
 	case StageCompute:
@@ -331,11 +331,11 @@ func (c *checker) stageRules(e *Entry) {
 	for _, f := range fns {
 		if e.Stage == StageCompute {
 			for _, sp := range f.discards {
-				c.errorf(core.SemBadJump, sp, "'discard' is only available in pixel shaders, not in the compute entry point '%s'", e.Name)
+				c.errorf(diag.CodeBadJump, sp, "'discard' is only available in pixel shaders, not in the compute entry point '%s'", e.Name)
 			}
 		} else {
 			for _, sp := range f.barriers {
-				c.errorf(core.SemBadAtomic, sp, "barriers synchronize a thread group and are only available in compute shaders, not in the %s entry point '%s'", e.Stage.String(), e.Name)
+				c.errorf(diag.CodeBadAtomic, sp, "barriers synchronize a thread group and are only available in compute shaders, not in the %s entry point '%s'", e.Stage.String(), e.Name)
 			}
 		}
 	}
@@ -356,7 +356,7 @@ func (c *checker) stageRules(e *Entry) {
 	if len(blocks) > 1 {
 		// The block declared later is the one to remove.
 		sortVarsBySpan(blocks)
-		c.errorf(core.SemBadPushConstant, blocks[1].Span, "the entry point '%s' reads two push constant blocks ('%s' and '%s'); an entry point can use only one", e.Name, blocks[0].Name, blocks[1].Name)
+		c.errorf(diag.CodeBadPushConstant, blocks[1].Span, "the entry point '%s' reads two push constant blocks ('%s' and '%s'); an entry point can use only one", e.Name, blocks[0].Name, blocks[1].Name)
 	}
 }
 
@@ -424,9 +424,9 @@ func (c *checker) recursion() {
 				if !reported[first] {
 					reported[first] = true
 					if len(scc) == 1 {
-						c.errorf(core.SemBadFunction, first.nameSpan, "function '%s' calls itself; recursion is not supported on GPUs, use a loop instead", first.Name)
+						c.errorf(diag.CodeBadFunction, first.nameSpan, "function '%s' calls itself; recursion is not supported on GPUs, use a loop instead", first.Name)
 					} else {
-						c.errorf(core.SemBadFunction, first.nameSpan, "function '%s' is part of a call cycle with %d other function%s; recursion is not supported on GPUs, use a loop instead", first.Name, len(scc)-1, plural(len(scc)-1))
+						c.errorf(diag.CodeBadFunction, first.nameSpan, "function '%s' is part of a call cycle with %d other function%s; recursion is not supported on GPUs, use a loop instead", first.Name, len(scc)-1, plural(len(scc)-1))
 					}
 				}
 			}
@@ -446,11 +446,11 @@ type bindKey struct {
 // bindingCollisions reports two resources that map to the same Vulkan set and binding.
 func (c *checker) bindingCollisions() {
 	ownerCB := map[bindKey]string{}
-	check := func(set, binding int, name string, sp core.Span) {
+	check := func(set, binding int, name string, sp diag.Span) {
 		{
 			k := bindKey{set, binding}
 			if prev, ok := ownerCB[k]; ok {
-				c.errorf(core.SemBindingCollision, sp, "'%s' uses binding %d of set %d, which '%s' already uses; give one of them another register, or add [[vk::binding(binding, set)]]", name, k.binding, k.set, prev)
+				c.errorf(diag.CodeBindingCollision, sp, "'%s' uses binding %d of set %d, which '%s' already uses; give one of them another register, or add [[vk::binding(binding, set)]]", name, k.binding, k.set, prev)
 				return
 			}
 			ownerCB[k] = name
@@ -495,13 +495,13 @@ func (c *checker) sharedMemory(e *Entry, fns []*Func) {
 		}
 	}
 	if total > maxSharedBytes {
-		c.errorf(core.SemLimit, e.Func.nameSpan, "the entry point '%s' uses %d bytes of groupshared memory; the most allowed is %d; use smaller arrays or fewer tiles", e.Name, total, maxSharedBytes)
+		c.errorf(diag.CodeLimit, e.Func.nameSpan, "the entry point '%s' uses %d bytes of groupshared memory; the most allowed is %d; use smaller arrays or fewer tiles", e.Name, total, maxSharedBytes)
 		return
 	}
 	if c.opts.WarnSharedWebGPU && total > 16384 {
-		c.warnf(core.SemSharedMemory, e.Func.nameSpan, "the entry point '%s' uses %d bytes of groupshared memory; WebGPU guarantees only 16384, so it may fail on some devices", e.Name, total)
+		c.warnf(diag.CodeSharedMemory, e.Func.nameSpan, "the entry point '%s' uses %d bytes of groupshared memory; WebGPU guarantees only 16384, so it may fail on some devices", e.Name, total)
 	}
 	if c.opts.WarnSharedMetal && total > 32768 {
-		c.warnf(core.SemSharedMemory, e.Func.nameSpan, "the entry point '%s' uses %d bytes of groupshared memory; Metal guarantees only 32768, so it may fail on some devices", e.Name, total)
+		c.warnf(diag.CodeSharedMemory, e.Func.nameSpan, "the entry point '%s' uses %d bytes of groupshared memory; Metal guarantees only 32768, so it may fail on some devices", e.Name, total)
 	}
 }

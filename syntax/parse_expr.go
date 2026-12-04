@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"recursiveai.org/go/oneshader/internal/core"
+	"recursiveai.org/go/oneshader/diag"
 )
 
 func (p *parser) bad() *BadExpr { return &BadExpr{node{p.startSpan()}} }
@@ -75,7 +75,7 @@ func (p *parser) chainTooLong(n int, at Span) bool {
 	if n <= 16*p.maxNest {
 		return false
 	}
-	p.errAt(core.SyntaxTooDeep, "this expression chains more than "+strconv.Itoa(16*p.maxNest)+
+	p.errAt(diag.CodeSyntaxTooDeep, "this expression chains more than "+strconv.Itoa(16*p.maxNest)+
 		" operators; split it into several statements", at, p.pos)
 	p.stopped = true
 	p.pos = len(p.toks) - 1
@@ -125,7 +125,7 @@ func (p *parser) parseBinary(minPrec int) Expr {
 		// A chain of operators builds a left-leaning tree; bound its height like any nesting.
 		chain++
 		if chain > 16*p.maxNest {
-			p.errAt(core.SyntaxTooDeep, "this expression chains more than "+strconv.Itoa(16*p.maxNest)+
+			p.errAt(diag.CodeSyntaxTooDeep, "this expression chains more than "+strconv.Itoa(16*p.maxNest)+
 				" operators; split it into several statements", t.Span, p.pos)
 			p.stopped = true
 			p.pos = len(p.toks) - 1
@@ -322,7 +322,7 @@ func (p *parser) parsePrimary() Expr {
 		p.pos++
 		return &BadExpr{node{start}}
 	case Unknown:
-		p.errAt(core.SyntaxStrayCharacter, "unexpected character '"+t.Text+"'; remove it", t.Span, p.pos)
+		p.errAt(diag.CodeSyntaxStrayCharacter, "unexpected character '"+t.Text+"'; remove it", t.Span, p.pos)
 		p.pos++
 		return &BadExpr{node{start}}
 	case Identifier:
@@ -337,14 +337,14 @@ func (p *parser) parsePrimary() Expr {
 			return p.parseSizeof()
 		}
 		if reservedWords[t.Text] {
-			p.errAt(core.SyntaxExpectedExpression, "expected an expression, found '"+t.Text+"'", t.Span, p.pos)
+			p.errAt(diag.CodeSyntaxExpectedExpression, "expected an expression, found '"+t.Text+"'", t.Span, p.pos)
 			return p.bad()
 		}
 		return p.parseNameExpr()
 	case ColonColon:
 		return p.parseNameExpr()
 	}
-	p.errAt(core.SyntaxExpectedExpression, "expected an expression here, found '"+tokenText(t)+"'", t.Span, p.pos)
+	p.errAt(diag.CodeSyntaxExpectedExpression, "expected an expression here, found '"+tokenText(t)+"'", t.Span, p.pos)
 	return p.bad()
 }
 
@@ -439,9 +439,9 @@ func (p *parser) numberLiteral(t *Token) Expr {
 		case err == nil:
 			lit.Uint = v
 		case errors.Is(err, strconv.ErrRange):
-			p.errAt(core.SyntaxBadLiteral, "the integer literal "+s+" does not fit in 64 bits; use a smaller value", t.Span, p.pos-1)
+			p.errAt(diag.CodeSyntaxBadLiteral, "the integer literal "+s+" does not fit in 64 bits; use a smaller value", t.Span, p.pos-1)
 		default:
-			p.errAt(core.SyntaxBadLiteral, "the literal "+s+" has a digit that is not valid in "+baseName(base)+"; check the digits", t.Span, p.pos-1)
+			p.errAt(diag.CodeSyntaxBadLiteral, "the literal "+s+" has a digit that is not valid in "+baseName(base)+"; check the digits", t.Span, p.pos-1)
 		}
 		return lit
 	}
@@ -454,7 +454,7 @@ func (p *parser) numberLiteral(t *Token) Expr {
 	v, err := strconv.ParseFloat(s[:end], 64)
 	if err != nil || math.IsInf(v, 0) {
 		if errors.Is(err, strconv.ErrRange) && math.IsInf(v, 0) {
-			p.errAt(core.SyntaxBadLiteral, "the float literal "+s+" is too large; use a smaller value", t.Span, p.pos-1)
+			p.errAt(diag.CodeSyntaxBadLiteral, "the float literal "+s+" is too large; use a smaller value", t.Span, p.pos-1)
 		}
 		v = 0
 	}

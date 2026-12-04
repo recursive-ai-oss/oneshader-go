@@ -3,7 +3,7 @@ package syntax
 import (
 	"strconv"
 
-	"recursiveai.org/go/oneshader/internal/core"
+	"recursiveai.org/go/oneshader/diag"
 )
 
 type declCtx uint8
@@ -154,7 +154,7 @@ func (p *parser) parseNamedType(definite bool) *NamedType {
 	}
 	t := p.tok()
 	if t.Kind != Identifier || reservedWords[t.Text] {
-		p.errAt(core.SyntaxExpectedType, "expected a type name here", t.Span, p.pos)
+		p.errAt(diag.CodeSyntaxExpectedType, "expected a type name here", t.Span, p.pos)
 		nt.span = start
 		return nt
 	}
@@ -379,7 +379,7 @@ func (p *parser) parseAnnotation() Annotation {
 	t := p.tok()
 	start := t.Span
 	if t.Kind != Identifier {
-		p.errAt(core.SyntaxBadAnnotation, "expected a semantic name, register(...) or packoffset(...) after ':'", t.Span, p.pos)
+		p.errAt(diag.CodeSyntaxBadAnnotation, "expected a semantic name, register(...) or packoffset(...) after ':'", t.Span, p.pos)
 		return nil
 	}
 	switch {
@@ -415,7 +415,7 @@ func (p *parser) skipAnnotationTail() {
 func (p *parser) parseRegister(start Span) Annotation {
 	r := &RegisterAnnotation{}
 	bad := func(msg string) Annotation {
-		p.errAt(core.SyntaxBadAnnotation, msg, p.tok().Span, p.pos)
+		p.errAt(diag.CodeSyntaxBadAnnotation, msg, p.tok().Span, p.pos)
 		p.skipAnnotationTail()
 		return nil
 	}
@@ -459,7 +459,7 @@ func (p *parser) parsePackOffset(start Span) Annotation {
 	t := p.tok()
 	l, n, ok := splitLetterNumber(t.Text)
 	if t.Kind != Identifier || !ok || l != 'c' {
-		p.errAt(core.SyntaxBadAnnotation, "expected packoffset(cN) or packoffset(cN.x) with a register number", t.Span, p.pos)
+		p.errAt(diag.CodeSyntaxBadAnnotation, "expected packoffset(cN) or packoffset(cN.x) with a register number", t.Span, p.pos)
 		p.skipAnnotationTail()
 		return nil
 	}
@@ -481,7 +481,7 @@ func (p *parser) parsePackOffset(start Span) Annotation {
 			}
 		}
 		if comp < 0 {
-			p.errAt(core.SyntaxBadAnnotation, "expected a component x, y, z or w after the '.' in packoffset", c.Span, p.pos)
+			p.errAt(diag.CodeSyntaxBadAnnotation, "expected a component x, y, z or w after the '.' in packoffset", c.Span, p.pos)
 			p.skipAnnotationTail()
 			return nil
 		}
@@ -596,7 +596,7 @@ func (p *parser) parseStructDecl(start Span, attrs []*Attribute, tparams []*Temp
 			p.acceptWord("private")
 			p.acceptWord("protected")
 			if !p.startsType() {
-				p.errAt(core.SyntaxExpectedType, "expected a base type name after ':'", p.tok().Span, p.pos)
+				p.errAt(diag.CodeSyntaxExpectedType, "expected a base type name after ':'", p.tok().Span, p.pos)
 				break
 			}
 			d.Bases = append(d.Bases, p.parseNamedType(true))
@@ -730,7 +730,7 @@ func (p *parser) parseTypedef(start Span, attrs []*Attribute) Decl {
 	d := &TypedefDecl{Attrs: attrs}
 	d.Mods = p.parseModifiers()
 	if !p.startsType() {
-		p.errAt(core.SyntaxExpectedType, "expected the type to give a new name to", p.tok().Span, p.pos)
+		p.errAt(diag.CodeSyntaxExpectedType, "expected the type to give a new name to", p.tok().Span, p.pos)
 		p.skipPastSemicolon()
 		d.node = p.finish(start)
 		return d
@@ -849,7 +849,7 @@ func (p *parser) parseVarOrFunc(ctx declCtx, owner string, start Span, attrs []*
 	}
 	if !p.startsType() {
 		t := p.tok()
-		p.errAt(core.SyntaxUnexpectedToken, "unexpected '"+tokenText(t)+"'; expected a declaration (a type, struct, cbuffer, namespace or function)", t.Span, p.pos)
+		p.errAt(diag.CodeSyntaxUnexpectedToken, "unexpected '"+tokenText(t)+"'; expected a declaration (a type, struct, cbuffer, namespace or function)", t.Span, p.pos)
 		if len(attrs) == 0 && mods == 0 {
 			if !p.eof() {
 				p.pos++
@@ -992,7 +992,7 @@ func (p *parser) parseParams() []*Param {
 		pm.Attrs = p.parseAttributes()
 		pm.Mods = p.parseModifiers()
 		if !p.startsType() {
-			p.errAt(core.SyntaxExpectedType, "expected a parameter type here", p.tok().Span, p.pos)
+			p.errAt(diag.CodeSyntaxExpectedType, "expected a parameter type here", p.tok().Span, p.pos)
 			for !p.eof() && !p.at(Comma) && !p.at(RParen) && !p.at(LBrace) && !p.at(Semicolon) {
 				p.pos++
 			}

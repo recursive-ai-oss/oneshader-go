@@ -70,7 +70,7 @@ func TestRelaxedAndNonUniformDecorations(t *testing.T) {
 			build = c.build
 		}
 	}
-	bin, err := spirv.Emit(build(newTB(t)), spirv.Options{Version: spirv.V15})
+	bin, err := spvEmit(build(newTB(t)), spirv.Options{Version: spirv.V15})
 	if err != nil {
 		t.Fatal(err)
 	}

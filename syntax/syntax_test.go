@@ -5,22 +5,22 @@ import (
 	"strings"
 	"testing"
 
-	"recursiveai.org/go/oneshader/internal/core"
+	"recursiveai.org/go/oneshader/diag"
 )
 
-func synParse(src string, maxNest int) (*Unit, []core.Diagnostic) {
-	bag := core.NewBag(0)
+func synParse(src string, maxNest int) (*Unit, []diag.Diagnostic) {
+	bag := diag.NewBag(0)
 	toks := Lex("t.hlsl", []byte(src), bag)
 	u := Parse(toks, bag, maxNest)
 	return u, bag.Items
 }
 
-func synCodes(ds []core.Diagnostic) string {
+func synCodes(ds []diag.Diagnostic) diag.Code {
 	var c []string
 	for _, d := range ds {
-		c = append(c, d.Code)
+		c = append(c, string(d.Code))
 	}
-	return strings.Join(c, ",")
+	return diag.Code(strings.Join(c, ","))
 }
 
 func TestLexKindsAndSpans(t *testing.T) {
@@ -66,17 +66,20 @@ func TestLexLineBreaks(t *testing.T) {
 }
 
 func TestLexDiagnostics(t *testing.T) {
-	cases := []struct{ src, code string }{
-		{`"open`, core.UnterminatedString},
-		{`'x`, core.UnterminatedChar},
-		{`''`, core.EmptyChar},
-		{`/* open`, core.UnterminatedComment},
-		{`0x`, core.BadNumber},
+	cases := []struct {
+		src  string
+		code diag.Code
+	}{
+		{`"open`, diag.CodeUnterminatedString},
+		{`'x`, diag.CodeUnterminatedChar},
+		{`''`, diag.CodeEmptyChar},
+		{`/* open`, diag.CodeUnterminatedComment},
+		{`0x`, diag.CodeBadNumber},
 	}
 	for _, c := range cases {
-		bag := core.NewBag(0)
+		bag := diag.NewBag(0)
 		Lex("t.hlsl", []byte(c.src), bag)
-		if !strings.Contains(synCodes(bag.Items), c.code) {
+		if !strings.Contains(string(synCodes(bag.Items)), string(c.code)) {
 			t.Errorf("%q: got %q, want %s", c.src, synCodes(bag.Items), c.code)
 		}
 	}
@@ -177,12 +180,12 @@ func TestLimitNesting(t *testing.T) {
 			_, ds := synParse(src, 64)
 			found := false
 			for _, d := range ds {
-				if d.Code == core.SyntaxTooDeep {
+				if d.Code == diag.CodeSyntaxTooDeep {
 					found = true
 				}
 			}
 			if !found {
-				t.Fatalf("no %s; got %.200s", core.SyntaxTooDeep, synCodes(ds))
+				t.Fatalf("no %s; got %.200s", diag.CodeSyntaxTooDeep, synCodes(ds))
 			}
 		})
 	}
@@ -209,7 +212,7 @@ func BenchmarkParse(b *testing.B) {
 	b.SetBytes(int64(len(src)))
 	b.ReportAllocs()
 	for b.Loop() {
-		bag := core.NewBag(0)
+		bag := diag.NewBag(0)
 		if u := Parse(toks, bag, 0); len(u.Decls) == 0 || len(bag.Items) != 0 {
 			b.Fatal("parse failed")
 		}

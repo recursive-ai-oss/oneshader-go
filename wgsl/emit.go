@@ -7,70 +7,115 @@ import (
 	"strconv"
 	"strings"
 
-	"recursiveai.org/go/oneshader/internal/core"
+	"recursiveai.org/go/oneshader/diag"
 	"recursiveai.org/go/oneshader/ir"
 )
 
-// Options control Emit. The zero value keeps source names.
+// Options control Emit. The zero value emits every entry point and keeps source names.
 type Options struct {
-	// EntryPoint names the entry point to emit. It may be empty when the module has exactly one.
+	// EntryPoint names the only entry point to emit; "" emits all of them. An unknown name is an error.
 	EntryPoint string
 	// DropNames replaces source names of resources, structures, members and local variables by
-	// generated ones. Entry function names are always kept.
+	// generated ones. Entry function names are always kept. The zero value keeps names.
 	DropNames bool
 }
 
-// Result is one WGSL module for one entry point.
-type Result struct {
+// Entry is one emitted entry point: a complete WGSL module that holds that entry point and the code it
+// reaches.
+type Entry struct {
+	// Name is the HLSL name of the entry point.
+	Name string
+	// Function is the name of the WGSL function for it, see EntryFunctionName.
+	Function string
+	// Stage is its pipeline stage.
+	Stage ir.Stage
 	// Text is the WGSL source, UTF-8.
 	Text []byte
-	// Entry is the name of the WGSL function for the entry point, see EntryFunctionName.
-	Entry string
-	// Warnings holds non-fatal diagnostics (OSH5205 for precise arithmetic).
-	Warnings []core.Diagnostic
 	// UsesF16 reports that the module starts with "enable f16;" (the shader-f16 device feature).
 	UsesF16 bool
 	// UsesSubgroups reports that the module starts with "enable subgroups;" (the subgroups device feature).
 	UsesSubgroups bool
 }
 
+// Result is the output of Emit.
+type Result struct {
+	// Entries are in module order.
+	Entries []Entry
+	// Warnings holds non-fatal diagnostics of all entries, in entry order (OSH5205 for precise arithmetic).
+	Warnings []diag.Diagnostic
+}
+
 // ErrUnsupported is matched (errors.Is) by errors for IR constructs WGSL cannot express.
 var ErrUnsupported = errors.New("wgsl: unsupported construct")
 
-// Error is a failure to emit. A refusal carries one diagnostic per construct (code OSH5202); any other
-// failure has no diagnostics and says what went wrong in Msg.
+// Codes of the errors Emit returns.
+const (
+	// CodeInvalid is a module the verifier rejects, an unknown entry point or a limit of this back end.
+	CodeInvalid diag.Code = "OSH5201"
+	// CodeUnsupported is a construct WGSL cannot express.
+	CodeUnsupported = diag.CodeWGSLUnsupported
+	// CodeInternal is a defect in this back end.
+	CodeInternal = diag.CodeInternal
+)
+
+// Error is a failure to emit, in the one shape every back end uses. Func names the function being
+// emitted, if any; Pos is the HLSL position of the construct when the IR carries one. An error with Code
+// CodeUnsupported matches ErrUnsupported; Refusals lists every construct refused.
 type Error struct {
-	Diagnostics []core.Diagnostic
-	Msg         string
+	Code diag.Code
+	Func string
+	Pos  ir.Pos
+	Msg  string
+	all  []*Error
 }
 
-// Error implements error: it describes what went wrong.
+// Error implements error: "wgsl: file:line:col: OSHnnnn: @func: message", leaving out what is unknown;
+// with several refusals, one per line.
 func (e *Error) Error() string {
-	if len(e.Diagnostics) > 0 {
-		parts := make([]string, len(e.Diagnostics))
-		for i, d := range e.Diagnostics {
-			parts[i] = d.String()
+	if len(e.all) > 1 {
+		parts := make([]string, len(e.all))
+		for i, x := range e.all {
+			parts[i] = x.Error()
 		}
 		return strings.Join(parts, "\n")
 	}
-	return "wgsl: " + e.Msg
+	var sb strings.Builder
+	sb.WriteString("wgsl: ")
+	if e.Pos.Line != 0 {
+		sb.WriteString(e.Pos.String() + ": ")
+	}
+	sb.WriteString(string(e.Code) + ": ")
+	if e.Func != "" {
+		sb.WriteString("@" + e.Func + ": ")
+	}
+	sb.WriteString(e.Msg)
+	return sb.String()
 }
 
 // Is reports ErrUnsupported for refusals.
-func (e *Error) Is(t error) bool { return t == ErrUnsupported && len(e.Diagnostics) > 0 }
+func (e *Error) Is(t error) bool { return t == ErrUnsupported && e.Code == CodeUnsupported }
+
+// Refusals returns every failure found, in order: the error itself when it is the only one.
+func (e *Error) Refusals() []*Error {
+	if len(e.all) > 0 {
+		return e.all
+	}
+	return []*Error{e}
+}
 
 // maxOutput bounds the size of one module so that hostile input cannot make the emitter allocate without limit.
 const maxOutput = 64 << 20
 
 type emitter struct {
-	m   *ir.Module
-	ts  *ir.Types
-	opt Options
-	en  *ir.EntryPoint
+	m    *ir.Module
+	ts   *ir.Types
+	opt  Options
+	only *ir.EntryPoint // the entry point this module holds
+	en   *ir.EntryPoint
 
 	err   error
-	diags []core.Diagnostic
-	warns []core.Diagnostic
+	diags []diag.Diagnostic
+	warns []diag.Diagnostic
 
 	names *namer
 
@@ -114,14 +159,14 @@ type emitter struct {
 
 func (e *emitter) fail(format string, a ...any) {
 	if e.err == nil {
-		e.err = &Error{Msg: fmt.Sprintf(format, a...)}
+		e.err = &Error{Code: CodeInvalid, Msg: fmt.Sprintf(format, a...)}
 	}
 }
 
-func spanOf(p ir.Pos) core.Span { return core.Span{File: p.File, Line: p.Line, Column: p.Col} }
+func spanOf(p ir.Pos) diag.Span { return diag.Span{File: p.File, Line: p.Line, Column: p.Col} }
 
 func (e *emitter) refuse(p ir.Pos, format string, a ...any) {
-	d := core.Diagnostic{Severity: core.Error, Code: core.WGSLUnsupported, Message: fmt.Sprintf(format, a...), Span: spanOf(p)}
+	d := diag.Diagnostic{Severity: diag.Error, Code: diag.CodeWGSLUnsupported, Message: fmt.Sprintf(format, a...), Span: spanOf(p)}
 	for _, x := range e.diags {
 		if x == d {
 			return
@@ -130,52 +175,64 @@ func (e *emitter) refuse(p ir.Pos, format string, a ...any) {
 	e.diags = append(e.diags, d)
 }
 
-// Emit writes the entry point named by opt.EntryPoint, and everything it reaches, as WGSL. The module is
-// verified first; a verification failure is returned as the *ir.VerifyError. Constructs WGSL cannot
-// express are refused with an *Error that matches ErrUnsupported and lists every one of them. The same
-// module and options always give the same bytes. Emit never panics: an internal fault comes back as an
-// error that names it.
+// Emit writes each entry point of m (or the one Options names) as a WGSL module, with everything it reaches.
+// The module is verified first; a verification failure is returned as the *ir.VerifyError. Constructs WGSL
+// cannot express are refused with an *Error that matches ErrUnsupported and lists every one of them, for
+// all entry points; no entry point then gets a module. The same module and options always give the same
+// bytes. Emit never panics: an internal fault comes back as an error that names it.
 func Emit(m *ir.Module, opt Options) (res *Result, err error) {
 	if m == nil {
-		return nil, &Error{Msg: "nil module"}
+		return nil, &Error{Code: CodeInvalid, Msg: "nil module"}
 	}
 	if err := ir.Verify(m); err != nil {
 		return nil, err
 	}
 	defer func() {
 		if r := recover(); r != nil {
-			res, err = nil, &Error{Msg: fmt.Sprintf("internal error: %v", r)}
+			res, err = nil, &Error{Code: CodeInternal, Msg: fmt.Sprintf("internal error: %v", r)}
 		}
 	}()
-	e := &emitter{m: m, ts: m.Types, opt: opt, names: newNamer(),
+	res = &Result{}
+	var refused []*Error
+	for _, en := range m.Entries {
+		if opt.EntryPoint != "" && en.Name != opt.EntryPoint {
+			continue
+		}
+		ent, warns, eerr := emitEntry(m, opt, en)
+		if eerr != nil {
+			var we *Error
+			if errors.As(eerr, &we) && we.Code == CodeUnsupported {
+				refused = append(refused, we.Refusals()...)
+				continue
+			}
+			return nil, eerr
+		}
+		res.Entries = append(res.Entries, *ent)
+		res.Warnings = append(res.Warnings, warns...)
+	}
+	if len(refused) > 0 {
+		first := *refused[0]
+		first.all = refused
+		return nil, &first
+	}
+	if len(res.Entries) == 0 {
+		if opt.EntryPoint != "" {
+			return nil, &Error{Code: CodeInvalid, Msg: fmt.Sprintf("no entry point named %q", opt.EntryPoint)}
+		}
+		return nil, &Error{Code: CodeInvalid, Msg: "module has no entry points"}
+	}
+	return res, nil
+}
+
+// emitEntry writes the module of one entry point.
+func emitEntry(m *ir.Module, opt Options, en *ir.EntryPoint) (*Entry, []diag.Diagnostic, error) {
+	e := &emitter{m: m, ts: m.Types, opt: opt, names: newNamer(), only: en,
 		used: map[*ir.Global]bool{}, usedSpec: map[*ir.SpecConst]bool{},
 		gname: map[*ir.Global]string{}, fname: map[*ir.Func]string{},
 		atomicG: map[*ir.Global]bool{}, texUse: map[*ir.Global]texAccess{}, depthG: map[*ir.Global]bool{},
 		tnames: map[*ir.Type]string{}, snames: map[*ir.Type]string{}, members: map[*ir.Type][]string{},
 		helperSeen: map[string]string{}, constBits: map[uint32]string{}, inverses: map[int]bool{}, specN: map[*ir.SpecConst]string{}, outside: map[*ir.Global]bool{}}
 	return e.run()
-}
-
-func (e *emitter) pickEntry() *ir.EntryPoint {
-	var found *ir.EntryPoint
-	for _, en := range e.m.Entries {
-		if e.opt.EntryPoint != "" && en.Name != e.opt.EntryPoint {
-			continue
-		}
-		if found != nil {
-			e.fail("the module has several entry points; name one")
-			return nil
-		}
-		found = en
-	}
-	if found == nil {
-		if e.opt.EntryPoint != "" {
-			e.fail("no entry point named %q", e.opt.EntryPoint)
-		} else {
-			e.fail("module has no entry points")
-		}
-	}
-	return found
 }
 
 // reach lists the functions the entry points call (callees first) and marks the globals and
@@ -268,11 +325,8 @@ func PushSlot(m *ir.Module) (set, binding int, ok bool) {
 	return hi, top + 1, true
 }
 
-func (e *emitter) run() (*Result, error) {
-	en := e.pickEntry()
-	if e.err != nil {
-		return nil, e.err
-	}
+func (e *emitter) run() (*Entry, []diag.Diagnostic, error) {
+	en := e.only
 	e.en = en
 	e.funcs = reach(e.m, []*ir.EntryPoint{en}, e.used, e.usedSpecSet())
 	for _, s := range e.m.Specs {
@@ -291,29 +345,29 @@ func (e *emitter) run() (*Result, error) {
 	}
 	e.analyse()
 	if len(e.diags) > 0 {
-		sortDiags(e.diags)
-		return nil, &Error{Diagnostics: e.diags}
+		return nil, nil, e.refusals()
 	}
 	if e.err != nil {
-		return nil, e.err
+		return nil, nil, e.err
 	}
 	text := e.assemble()
 	if e.err == nil && len(text) > maxOutput {
 		e.fail("the output is larger than %d bytes", maxOutput)
 	}
 	if e.err != nil {
-		return nil, e.err
+		return nil, nil, e.err
 	}
 	if len(e.diags) > 0 {
-		sortDiags(e.diags)
-		return nil, &Error{Diagnostics: e.diags}
+		return nil, nil, e.refusals()
 	}
-	return &Result{Text: []byte(text), Entry: e.fname[en.Func], Warnings: e.warns, UsesF16: e.f16, UsesSubgroups: e.subgroups}, nil
+	return &Entry{Name: en.Name, Function: e.fname[en.Func], Stage: en.Stage, Text: []byte(text), UsesF16: e.f16, UsesSubgroups: e.subgroups}, e.warns, nil
 }
 
 func (e *emitter) usedSpecSet() map[*ir.SpecConst]bool { return e.usedSpec }
 
-func sortDiags(d []core.Diagnostic) {
+// refusals turns the collected refusals into one error, in source order.
+func (e *emitter) refusals() *Error {
+	d := e.diags
 	sort.SliceStable(d, func(i, j int) bool {
 		a, b := d[i].Span, d[j].Span
 		if a.Line != b.Line {
@@ -321,6 +375,13 @@ func sortDiags(d []core.Diagnostic) {
 		}
 		return a.Column < b.Column
 	})
+	all := make([]*Error, len(d))
+	for i, x := range d {
+		all[i] = &Error{Code: CodeUnsupported, Pos: ir.Pos{File: x.Span.File, Line: x.Span.Line, Col: x.Span.Column}, Msg: x.Message}
+	}
+	first := *all[0]
+	first.all = all
+	return &first
 }
 
 // assemble writes the module: directives, structures, resources, overrides, helpers and functions.

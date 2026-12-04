@@ -49,14 +49,14 @@ func largeModule(tb testing.TB, funcs, perFunc int) *ir.Module {
 // BenchmarkEmitLarge emits about 100k instructions of arithmetic and calls as WGSL.
 func BenchmarkEmitLarge(b *testing.B) {
 	m := largeModule(b, 500, 200)
-	res, err := wgsl.Emit(m, wgsl.Options{})
+	res, err := wgslEmit(m, wgsl.Options{})
 	if err != nil || len(res.Text) == 0 {
 		b.Fatal("emit", err)
 	}
 	b.SetBytes(int64(len(res.Text)))
 	b.ReportAllocs()
 	for b.Loop() {
-		if _, err := wgsl.Emit(m, wgsl.Options{}); err != nil {
+		if _, err := wgslEmit(m, wgsl.Options{}); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -84,7 +84,7 @@ func BenchmarkEmitModules(b *testing.B) {
 		for _, m := range ms {
 			// the refusal cases are part of the mix: refusing is work too
 			for _, e := range m.Entries {
-				if _, err := wgsl.Emit(m, wgsl.Options{EntryPoint: e.Name}); err != nil && !errors.Is(err, wgsl.ErrUnsupported) {
+				if _, err := wgslEmit(m, wgsl.Options{EntryPoint: e.Name}); err != nil && !errors.Is(err, wgsl.ErrUnsupported) {
 					b.Fatal(err)
 				}
 			}

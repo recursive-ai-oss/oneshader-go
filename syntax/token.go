@@ -5,7 +5,7 @@
 // expressions of modern HLSL, leaving Bad nodes where it recovered from an error.
 package syntax
 
-import "recursiveai.org/go/oneshader/internal/core"
+import "recursiveai.org/go/oneshader/diag"
 
 // Kind is the lexical class of a token.
 type Kind uint8
@@ -132,11 +132,11 @@ type Token struct {
 	Kind  Kind
 	Flags Flags
 	Text  string
-	Span  core.Span
+	Span  diag.Span
 }
 
 // HasSpace reports whether the token had leading whitespace.
 func (t Token) HasSpace() bool { return t.Flags&LeadingSpace != 0 }
 
 // Span is a place in a source file; see the root package's Span for the units.
-type Span = core.Span
+type Span = diag.Span

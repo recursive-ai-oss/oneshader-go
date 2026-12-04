@@ -4,7 +4,7 @@ import (
 	"strconv"
 	"strings"
 
-	"recursiveai.org/go/oneshader/internal/core"
+	"recursiveai.org/go/oneshader/diag"
 	"recursiveai.org/go/oneshader/syntax"
 )
 
@@ -17,7 +17,7 @@ type condEval struct {
 	toks []syntax.Token
 	i    int
 	pp   *pre
-	at   core.Span
+	at   diag.Span
 	err  bool
 }
 
@@ -36,7 +36,7 @@ func (pp *pre) evalCondition(f *fileCtx, hash syntax.Token, toks []syntax.Token)
 				j++
 			}
 			if j >= len(toks) || toks[j].Kind != syntax.Identifier || paren && (j+1 >= len(toks) || toks[j+1].Kind != syntax.RParen) {
-				pp.report(core.Error, core.BadDefined, "defined needs a macro name: defined(NAME) or defined NAME", t.Span)
+				pp.report(diag.Error, diag.CodeBadDefined, "defined needs a macro name: defined(NAME) or defined NAME", t.Span)
 				failed = true
 				break
 			}
@@ -85,7 +85,7 @@ func (e *condEval) fail(msg string) {
 	if e.i < len(e.toks) {
 		sp = e.toks[e.i].Span
 	}
-	e.pp.report(core.Error, core.BadCondition, msg+"; fix the condition", sp)
+	e.pp.report(diag.Error, diag.CodeBadCondition, msg+"; fix the condition", sp)
 }
 
 func (e *condEval) peek() syntax.Kind {
@@ -231,7 +231,7 @@ func (e *condEval) apply(k syntax.Kind, a, b cval, skip bool, op syntax.Token) c
 	case syntax.Slash, syntax.Percent:
 		if b.v == 0 {
 			if !skip {
-				e.pp.report(core.Error, core.DivisionByZero, "division by zero in the #if expression; check the divisor", op.Span)
+				e.pp.report(diag.Error, diag.CodeDivisionByZero, "division by zero in the #if expression; check the divisor", op.Span)
 				e.err = true
 			}
 			return cval{}

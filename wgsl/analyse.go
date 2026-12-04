@@ -1,7 +1,7 @@
 package wgsl
 
 import (
-	"recursiveai.org/go/oneshader/internal/core"
+	"recursiveai.org/go/oneshader/diag"
 	"recursiveai.org/go/oneshader/ir"
 )
 
@@ -220,7 +220,7 @@ func (e *emitter) analyse() {
 		e.diags = kept
 	}
 	if firstPrecise != nil {
-		e.warns = append(e.warns, core.Diagnostic{Severity: core.Warning, Code: core.WGSLPrecise, Span: spanOf(firstPrecise.Pos),
+		e.warns = append(e.warns, diag.Diagnostic{Severity: diag.Warning, Code: diag.CodeWGSLPrecise, Span: spanOf(firstPrecise.Pos),
 			Message: "WGSL has no precise qualifier: the arithmetic compiles, but an implementation may fuse a multiply and an add, so results can differ in the last bits from the other targets"})
 	}
 	// a storage buffer written by a vertex shader is not allowed in WGSL

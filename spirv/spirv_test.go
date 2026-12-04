@@ -77,18 +77,18 @@ func TestModules(t *testing.T) {
 				t.Fatalf("print/parse round trip differs")
 			}
 			for _, ver := range []spirv.Version{spirv.V13, spirv.V14, spirv.V15, spirv.V16} {
-				bin, err := spirv.Emit(m, spirv.Options{Version: ver, DebugNames: true})
+				bin, err := spvEmit(m, spirv.Options{Version: ver})
 				if err != nil {
 					t.Fatalf("emit: %v", err)
 				}
 				validate(t, bin, ver)
 			}
-			bin, err := spirv.Emit(m, spirv.Options{})
+			bin, err := spvEmit(m, spirv.Options{DropNames: true})
 			if err != nil {
 				t.Fatalf("emit: %v", err)
 			}
 			validate(t, bin, spirv.V15)
-			again, err := spirv.Emit(m2, spirv.Options{})
+			again, err := spvEmit(m2, spirv.Options{DropNames: true})
 			if err != nil || !bytes.Equal(bin, again) {
 				t.Fatalf("emission is not deterministic across a print/parse round trip (err %v)", err)
 			}

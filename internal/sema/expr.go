@@ -3,7 +3,7 @@ package sema
 import (
 	"math"
 
-	"recursiveai.org/go/oneshader/internal/core"
+	"recursiveai.org/go/oneshader/diag"
 	"recursiveai.org/go/oneshader/layout"
 	"recursiveai.org/go/oneshader/syntax"
 )
@@ -92,7 +92,7 @@ func (fc *fnCtx) expr1(e syntax.Expr) operand {
 			return operand{t: t}
 		}
 		if !castable(v.t, t) {
-			c.errorf(core.SemTypeMismatch, x.Span(), "cannot cast '%s' to '%s'", v.t.String(), t.String())
+			c.errorf(diag.CodeTypeMismatch, x.Span(), "cannot cast '%s' to '%s'", v.t.String(), t.String())
 			return operand{t: t}
 		}
 		return operand{t: t, cv: foldCast(v.cv, t)}
@@ -110,11 +110,11 @@ func (fc *fnCtx) expr1(e syntax.Expr) operand {
 		for _, el := range x.Elems {
 			fc.expr(el)
 		}
-		c.errorf(core.SemTypeMismatch, x.Span(), "an initializer list can only initialize a variable; write a constructor call such as float4(...) or declare a variable")
+		c.errorf(diag.CodeTypeMismatch, x.Span(), "an initializer list can only initialize a variable; write a constructor call such as float4(...) or declare a variable")
 		return errOp()
 	case *syntax.ThisExpr:
 		if fc.this == nil {
-			c.errorf(core.SemUndeclared, x.Span(), "'this' can only be used inside a struct method")
+			c.errorf(diag.CodeUndeclared, x.Span(), "'this' can only be used inside a struct method")
 			return errOp()
 		}
 		return operand{t: fc.this.Type, lv: true}
@@ -195,7 +195,7 @@ func (fc *fnCtx) nameExpr(x *syntax.NameExpr) operand {
 			if v := fc.qualifiedBuiltin(q); v != nil {
 				return *v
 			}
-			c.errorf(core.SemUndeclared, x.Span(), "'%s' is not declared", q.String())
+			c.errorf(diag.CodeUndeclared, x.Span(), "'%s' is not declared", q.String())
 			return errOp()
 		}
 	}
@@ -203,13 +203,13 @@ func (fc *fnCtx) nameExpr(x *syntax.NameExpr) operand {
 	case *Var:
 		return fc.varOperand(x, s)
 	case *FuncSet:
-		c.errorf(core.SemUndeclared, x.Span(), "'%s' is a function; call it with arguments, for example %s(...)", q.String(), q.String())
+		c.errorf(diag.CodeUndeclared, x.Span(), "'%s' is a function; call it with arguments, for example %s(...)", q.String(), q.String())
 		return errOp()
 	case *TypeSym:
-		c.errorf(core.SemUndeclared, x.Span(), "'%s' is a type, not a value", q.String())
+		c.errorf(diag.CodeUndeclared, x.Span(), "'%s' is a type, not a value", q.String())
 		return errOp()
 	case *Namespace:
-		c.errorf(core.SemUndeclared, x.Span(), "'%s' is a namespace, not a value", q.String())
+		c.errorf(diag.CodeUndeclared, x.Span(), "'%s' is a namespace, not a value", q.String())
 		return errOp()
 	}
 	return errOp()
@@ -292,7 +292,7 @@ func (fc *fnCtx) undeclaredName(id syntax.Ident, isCall bool) {
 	if s := suggest(id.Text, cand); s != "" {
 		msg = "'" + id.Text + "' is not declared. Did you mean '" + s + "'?"
 	}
-	fc.c.errorf(core.SemUndeclared, id.Span, "%s", msg)
+	fc.c.errorf(diag.CodeUndeclared, id.Span, "%s", msg)
 }
 
 // ---- conversions ----
@@ -307,14 +307,14 @@ func (fc *fnCtx) convertTo(e syntax.Expr, op operand, target layout.Type) bool {
 			fc.body.Conv[e] = target
 			return true
 		}
-		c.errorf(core.SemBadDescriptorHeap, e.Span(), "a descriptor heap element must be assigned to a texture, buffer or sampler variable, for example Texture2D t = ResourceDescriptorHeap[i];")
+		c.errorf(diag.CodeBadDescriptorHeap, e.Span(), "a descriptor heap element must be assigned to a texture, buffer or sampler variable, for example Texture2D t = ResourceDescriptorHeap[i];")
 		return false
 	}
 	if op.bad() || isErr(target) {
 		return true
 	}
 	if _, ok := op.t.(*layout.DescriptorHeapType); ok {
-		c.errorf(core.SemBadDescriptorHeap, e.Span(), "a descriptor heap cannot be used as a value; index it and assign the element to a resource variable, for example Texture2D t = ResourceDescriptorHeap[i];")
+		c.errorf(diag.CodeBadDescriptorHeap, e.Span(), "a descriptor heap cannot be used as a value; index it and assign the element to a resource variable, for example Texture2D t = ResourceDescriptorHeap[i];")
 		return false
 	}
 	if op.heap {
@@ -323,16 +323,16 @@ func (fc *fnCtx) convertTo(e syntax.Expr, op operand, target layout.Type) bool {
 			fc.body.Conv[e] = target
 			return true
 		}
-		c.errorf(core.SemBadDescriptorHeap, e.Span(), "a descriptor heap element must be assigned to a texture, buffer or sampler variable, for example Texture2D t = ResourceDescriptorHeap[i];")
+		c.errorf(diag.CodeBadDescriptorHeap, e.Span(), "a descriptor heap element must be assigned to a texture, buffer or sampler variable, for example Texture2D t = ResourceDescriptorHeap[i];")
 		return false
 	}
 	_, trunc, ok := convCost(op.t, target)
 	if !ok {
-		c.errorf(core.SemTypeMismatch, e.Span(), "cannot convert '%s' to '%s'", op.t.String(), target.String())
+		c.errorf(diag.CodeTypeMismatch, e.Span(), "cannot convert '%s' to '%s'", op.t.String(), target.String())
 		return false
 	}
 	if trunc {
-		c.warnf(core.SemImplicitTruncation, e.Span(), "implicit truncation of '%s' to '%s' drops components; cast explicitly, for example (%s)value, if that is intended", op.t.String(), target.String(), target.String())
+		c.warnf(diag.CodeImplicitTruncation, e.Span(), "implicit truncation of '%s' to '%s' drops components; cast explicitly, for example (%s)value, if that is intended", op.t.String(), target.String(), target.String())
 	}
 	if !layout.Equal(op.t, target) {
 		fc.body.Conv[e] = target
@@ -454,7 +454,7 @@ func (fc *fnCtx) initList(il *syntax.InitListExpr, target layout.Type) {
 		for _, el := range il.Elems {
 			fc.expr(el)
 		}
-		c.errorf(core.SemTypeMismatch, il.Span(), "cannot initialize '%s' with an initializer list", target.String())
+		c.errorf(diag.CodeTypeMismatch, il.Span(), "cannot initialize '%s' with an initializer list", target.String())
 		return
 	}
 	// Positional when every element is a brace list or the count matches the children.
@@ -488,9 +488,9 @@ func (fc *fnCtx) initList(il *syntax.InitListExpr, target layout.Type) {
 	}
 	need := leaves(target, 0)
 	if have > need {
-		c.errorf(core.SemTypeMismatch, il.Span(), "too many initializers: '%s' takes %d values and %d are given", target.String(), need, have)
+		c.errorf(diag.CodeTypeMismatch, il.Span(), "too many initializers: '%s' takes %d values and %d are given", target.String(), need, have)
 	} else if have < need {
-		c.errorf(core.SemTypeMismatch, il.Span(), "too few initializers: '%s' takes %d values and %d are given", target.String(), need, have)
+		c.errorf(diag.CodeTypeMismatch, il.Span(), "too few initializers: '%s' takes %d values and %d are given", target.String(), need, have)
 	}
 }
 
@@ -516,23 +516,23 @@ func (fc *fnCtx) constIntExpr(e syntax.Expr, what string) (int64, bool) {
 		return 0, false
 	}
 	if op.cv == nil {
-		fc.c.errorf(core.SemNotConstant, e.Span(), "%s must be a compile-time constant; use a literal, a constant, or an expression made of them", what)
+		fc.c.errorf(diag.CodeNotConstant, e.Span(), "%s must be a compile-time constant; use a literal, a constant, or an expression made of them", what)
 		return 0, false
 	}
 	if op.cv.Spec {
-		fc.c.errorf(core.SemNotConstant, e.Span(), "%s cannot depend on a specialization constant, because its value is only chosen when the pipeline is created; use a literal or a static const", what)
+		fc.c.errorf(diag.CodeNotConstant, e.Span(), "%s cannot depend on a specialization constant, because its value is only chosen when the pipeline is created; use a literal or a static const", what)
 		return 0, false
 	}
 	switch op.cv.Kind {
 	case layout.Float:
 		if _, isInt := op.t.(*layout.ScalarType); isInt && !op.t.(*layout.ScalarType).IsInteger() {
-			fc.c.errorf(core.SemNotConstant, e.Span(), "%s must be an integer constant, not a floating-point value", what)
+			fc.c.errorf(diag.CodeNotConstant, e.Span(), "%s must be an integer constant, not a floating-point value", what)
 			return 0, false
 		}
 		return int64(op.cv.Float), true
 	}
 	if !isIntegerLike(op.t, true) && !isEnumType(op.t) {
-		fc.c.errorf(core.SemNotConstant, e.Span(), "%s must be an integer constant", what)
+		fc.c.errorf(diag.CodeNotConstant, e.Span(), "%s must be an integer constant", what)
 		return 0, false
 	}
 	return op.cv.Int, true

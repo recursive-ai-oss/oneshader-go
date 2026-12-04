@@ -51,7 +51,7 @@ func TestDoWhileBreakIf(t *testing.T) {
 		if c.name != "do_while" {
 			continue
 		}
-		res, err := wgsl.Emit(c.build(newTB(t)), wgsl.Options{})
+		res, err := wgslEmit(c.build(newTB(t)), wgsl.Options{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -196,15 +196,15 @@ func TestRefusals(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			m := c.build(newTB(t))
-			_, err := wgsl.Emit(m, wgsl.Options{})
+			_, err := wgslEmit(m, wgsl.Options{})
 			var we *wgsl.Error
 			if !errors.Is(err, wgsl.ErrUnsupported) || !errors.As(err, &we) {
 				t.Fatalf("want a refusal, got %v", err)
 			}
-			if len(we.Diagnostics) != len(c.lines) {
-				t.Fatalf("diagnostics %v, want lines %v", we.Diagnostics, c.lines)
+			if len(wgslRefusals(we)) != len(c.lines) {
+				t.Fatalf("diagnostics %v, want lines %v", wgslRefusals(we), c.lines)
 			}
-			for i, d := range we.Diagnostics {
+			for i, d := range wgslRefusals(we) {
 				if d.Code != "OSH5202" || d.Span.Line != c.lines[i] || d.Message == "" {
 					t.Errorf("diagnostic %d = %+v, want OSH5202 at line %d", i, d, c.lines[i])
 				}
@@ -226,7 +226,7 @@ func TestPreciseWarnsOnce(t *testing.T) {
 	x.b.Store(x.b.Chain(out, x.i(0), x.i(0)), c)
 	x.b.Ret(nil)
 	x.m.AddEntry("main", ir.StageCompute, f)
-	res, err := wgsl.Emit(x.done(), wgsl.Options{})
+	res, err := wgslEmit(x.done(), wgsl.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,7 +263,7 @@ func TestNameCollisions(t *testing.T) {
 	x.b.Store(x.b.Chain(c, x.i(0), x.i(0)), x.b.Load(l))
 	x.b.Ret(nil)
 	x.m.AddEntry("main", ir.StageCompute, f)
-	res, err := wgsl.Emit(x.done(), wgsl.Options{})
+	res, err := wgslEmit(x.done(), wgsl.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -290,7 +290,7 @@ func TestFloatLiterals(t *testing.T) {
 	}
 	x.b.Ret(nil)
 	x.m.AddEntry("main", ir.StageCompute, f)
-	res, err := wgsl.Emit(x.done(), wgsl.Options{})
+	res, err := wgslEmit(x.done(), wgsl.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -323,7 +323,7 @@ func TestFloatLiteralRoundTrip(t *testing.T) {
 	}
 	x.b.Ret(nil)
 	x.m.AddEntry("main", ir.StageCompute, f)
-	res, err := wgsl.Emit(x.done(), wgsl.Options{})
+	res, err := wgslEmit(x.done(), wgsl.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

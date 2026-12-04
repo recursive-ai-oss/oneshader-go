@@ -4,17 +4,17 @@ import (
 	"strconv"
 	"strings"
 
-	"recursiveai.org/go/oneshader/internal/core"
+	"recursiveai.org/go/oneshader/diag"
 	"recursiveai.org/go/oneshader/syntax"
 )
 
 // defineTokens handles the tokens after "#define": name, optional parameter list, replacement list.
-func (pp *pre) defineTokens(toks []syntax.Token, at core.Span) {
-	bad := func(msg string, sp core.Span) {
+func (pp *pre) defineTokens(toks []syntax.Token, at diag.Span) {
+	bad := func(msg string, sp diag.Span) {
 		if !sp.IsKnown() {
 			sp = at
 		}
-		pp.report(core.Error, core.BadMacroName, msg, sp)
+		pp.report(diag.Error, diag.CodeBadMacroName, msg, sp)
 	}
 	if len(toks) == 0 || toks[0].Kind != syntax.Identifier {
 		sp := at
@@ -85,7 +85,7 @@ func (pp *pre) defineTokens(toks []syntax.Token, at core.Span) {
 					break
 				}
 			}
-			pp.report(core.Error, core.StringifyNeedsParameter,
+			pp.report(diag.Error, diag.CodeStringifyNeedsParameter,
 				"'#' in a function-like macro must be followed by a parameter name; write \\# if you meant the character", t.Span)
 			return
 		case t.Kind == syntax.HashHash && i > 0 && i+1 < len(rest):
@@ -99,7 +99,7 @@ func (pp *pre) defineTokens(toks []syntax.Token, at core.Span) {
 	}
 	if old, ok := pp.macros[m.name]; ok && old.builtin == 0 && !sameMacro(old, m) {
 		sp := toks[0].Span
-		pp.report(core.Warning, core.MacroRedefined, "macro "+m.name+" is redefined with a different body; the new definition wins", sp)
+		pp.report(diag.Warning, diag.CodeMacroRedefined, "macro "+m.name+" is redefined with a different body; the new definition wins", sp)
 	}
 	pp.macros[m.name] = m
 }
@@ -212,10 +212,10 @@ func (r *reader) tooDeep() bool {
 	return r.baseDepth+1 > max || r.nframes+1 > max*maxFramesPerLevel
 }
 
-func (pp *pre) step(sp core.Span) bool {
+func (pp *pre) step(sp diag.Span) bool {
 	pp.steps++
 	if pp.steps > pp.lim.MaxExpansionSteps {
-		pp.stop(core.PreprocessorLimit, "macro expansion did more than "+strconv.Itoa(pp.lim.MaxExpansionSteps)+
+		pp.stop(diag.CodePreprocessorLimit, "macro expansion did more than "+strconv.Itoa(pp.lim.MaxExpansionSteps)+
 			" steps; look for a macro that expands into itself repeatedly, or raise Limits.MaxExpansionSteps", sp)
 		return false
 	}
@@ -244,7 +244,7 @@ func (r *reader) next() syntax.Token {
 			return pp.builtin(m, t)
 		}
 		if r.tooDeep() {
-			pp.stop(core.MacroNesting, "macro expansion nests more than "+strconv.Itoa(pp.lim.MaxMacroNesting)+
+			pp.stop(diag.CodeMacroNesting, "macro expansion nests more than "+strconv.Itoa(pp.lim.MaxMacroNesting)+
 				" levels deep; look for macros that call each other in a long chain, or raise Limits.MaxMacroNesting", t.Span)
 			return syntax.Token{Kind: syntax.EndOfFile, Span: t.Span}
 		}
@@ -329,7 +329,7 @@ func (r *reader) collectArgs(m *macro, name syntax.Token) ([][]syntax.Token, boo
 		}
 		switch t.Kind {
 		case syntax.EndOfFile:
-			pp.report(core.Error, core.UnterminatedMacroCall,
+			pp.report(diag.Error, diag.CodeUnterminatedMacroCall,
 				"the call to macro "+m.name+" is missing its ')'; close the argument list", name.Span)
 			return nil, false
 		case syntax.LParen:
@@ -412,7 +412,7 @@ func (r *reader) checkArgs(m *macro, args [][]syntax.Token, name syntax.Token) (
 		args = append(args, nil)
 	}
 	if len(args) != n {
-		r.pp.report(core.Error, core.MacroArgumentCount, "macro "+m.name+" takes "+strconv.Itoa(n)+
+		r.pp.report(diag.Error, diag.CodeMacroArgumentCount, "macro "+m.name+" takes "+strconv.Itoa(n)+
 			" argument"+plural(n)+" but the call gives "+strconv.Itoa(len(args))+"; fix the call", name.Span)
 		return nil, false
 	}
@@ -524,7 +524,7 @@ func (pp *pre) paste(a, b, use syntax.Token) (syntax.Token, bool) {
 	rest := lx.Next()
 	if rest.Kind != syntax.EndOfFile || t.Kind == syntax.EndOfFile || t.Kind == syntax.InvalidNumber ||
 		t.Kind == syntax.Unknown || t.Kind == syntax.UnterminatedString || t.Kind == syntax.UnterminatedChar {
-		pp.report(core.Error, core.BadPaste, "pasting '"+a.Text+"' and '"+b.Text+
+		pp.report(diag.Error, diag.CodeBadPaste, "pasting '"+a.Text+"' and '"+b.Text+
 			"' with ## does not make one valid token; check the macro", use.Span)
 		return syntax.Token{}, false
 	}
@@ -557,12 +557,12 @@ func (pp *pre) expandSlice(toks []syntax.Token, depth int, inherit []*macro) []s
 // tooBig stops the compile when one macro expansion held in memory passes a quarter of MaxOutputTokens.
 // The tokens that go to the output are streamed; replacement lists and expanded arguments are not, so a
 // macro that multiplies its argument would otherwise fill memory before the output limit was reached.
-func (pp *pre) tooBig(n int, sp core.Span) bool {
+func (pp *pre) tooBig(n int, sp diag.Span) bool {
 	max := pp.lim.MaxOutputTokens / 4
 	if n <= max {
 		return false
 	}
-	pp.stop(core.PreprocessorLimit, "one macro expansion grew past "+strconv.Itoa(max)+
+	pp.stop(diag.CodePreprocessorLimit, "one macro expansion grew past "+strconv.Itoa(max)+
 		" tokens; look for a macro that repeats its argument, or raise Limits.MaxOutputTokens", sp)
 	return true
 }

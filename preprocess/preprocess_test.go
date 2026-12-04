@@ -8,22 +8,22 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"recursiveai.org/go/oneshader/internal/core"
+	"recursiveai.org/go/oneshader/diag"
 )
 
-func ppRun(t *testing.T, src string, opts *Options) (string, []core.Diagnostic) {
+func ppRun(t *testing.T, src string, opts *Options) (string, []diag.Diagnostic) {
 	t.Helper()
-	bag := core.NewBag(0)
+	bag := diag.NewBag(0)
 	r := Preprocess("t.hlsl", []byte(src), opts, bag)
 	return strings.TrimSpace(ToText(r.Tokens)), bag.Items
 }
 
-func ppCodes(ds []core.Diagnostic) string {
+func ppCodes(ds []diag.Diagnostic) diag.Code {
 	var c []string
 	for _, d := range ds {
-		c = append(c, d.Code)
+		c = append(c, string(d.Code))
 	}
-	return strings.Join(c, ",")
+	return diag.Code(strings.Join(c, ","))
 }
 
 func TestPreprocessMacros(t *testing.T) {
@@ -70,21 +70,24 @@ func TestPreprocessConditionals(t *testing.T) {
 }
 
 func TestPreprocessDiagnostics(t *testing.T) {
-	cases := []struct{ name, src, code string }{
-		{"error directive", "#error stop here", core.ErrorDirective},
-		{"unterminated if", "#if 1\nx", core.UnterminatedConditional},
-		{"stray endif", "#endif", core.StrayDirective},
-		{"else after else", "#if 1\n#else\n#else\n#endif", core.ElseAfterElse},
-		{"unknown directive", "#frobnicate", core.UnknownDirective},
-		{"division by zero", "#if 1/0\n#endif", core.DivisionByZero},
-		{"missing include", "#include \"nope.h\"", core.IncludeNotFound},
-		{"argument count", "#define F(a,b) a\nF(1)", core.MacroArgumentCount},
-		{"unterminated call", "#define F(a) a\nF(1", core.UnterminatedMacroCall},
+	cases := []struct {
+		name, src string
+		code      diag.Code
+	}{
+		{"error directive", "#error stop here", diag.CodeErrorDirective},
+		{"unterminated if", "#if 1\nx", diag.CodeUnterminatedConditional},
+		{"stray endif", "#endif", diag.CodeStrayDirective},
+		{"else after else", "#if 1\n#else\n#else\n#endif", diag.CodeElseAfterElse},
+		{"unknown directive", "#frobnicate", diag.CodeUnknownDirective},
+		{"division by zero", "#if 1/0\n#endif", diag.CodeDivisionByZero},
+		{"missing include", "#include \"nope.h\"", diag.CodeIncludeNotFound},
+		{"argument count", "#define F(a,b) a\nF(1)", diag.CodeMacroArgumentCount},
+		{"unterminated call", "#define F(a) a\nF(1", diag.CodeUnterminatedMacroCall},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			_, ds := ppRun(t, c.src, nil)
-			if !strings.Contains(ppCodes(ds), c.code) {
+			if !strings.Contains(string(ppCodes(ds)), string(c.code)) {
 				t.Fatalf("diagnostics %q, want %s", ppCodes(ds), c.code)
 			}
 		})
@@ -92,7 +95,7 @@ func TestPreprocessDiagnostics(t *testing.T) {
 }
 
 func TestPreprocessPositions(t *testing.T) {
-	bag := core.NewBag(0)
+	bag := diag.NewBag(0)
 	r := Preprocess("p.hlsl", []byte("#define M a b\n  x M\n"), nil, bag)
 	// x at 2:3; both tokens of M's expansion carry the position of the use, 2:5.
 	var got []string
@@ -124,7 +127,7 @@ func TestPreprocessIncludes(t *testing.T) {
 		"main.hlsl": {Data: []byte("")},
 	}
 	opts := &Options{Resolver: FSResolver(fsys, "lib")}
-	bag := core.NewBag(0)
+	bag := diag.NewBag(0)
 	r := Preprocess("main.hlsl", []byte("#include \"b.h\"\n#include <a.h>\nA\n"), opts, bag)
 	if len(bag.Items) != 0 {
 		t.Fatalf("diagnostics: %v", bag.Items)
@@ -143,7 +146,7 @@ func TestPreprocessIncludes(t *testing.T) {
 }
 
 func TestPreprocessPragmaReachesParser(t *testing.T) {
-	bag := core.NewBag(0)
+	bag := diag.NewBag(0)
 	r := Preprocess("t.hlsl", []byte("#pragma pack_matrix(row_major)\nint x;\n"), nil, bag)
 	if len(r.Tokens) == 0 || r.Tokens[0].Kind.String() != "Pragma" && !strings.Contains(r.Tokens[0].Text, "pack_matrix") {
 		t.Fatalf("pragma not passed through: %+v", r.Tokens[0])
@@ -158,7 +161,7 @@ func TestLimitIncludeDepth(t *testing.T) {
 		return IncludeFile{Path: "self.h", Data: []byte("#include \"self.h\"\n")}, nil
 	})
 	_, ds := ppRun(t, "#include \"self.h\"", &Options{Resolver: self, Limits: Limits{MaxIncludeDepth: 5}})
-	if !strings.Contains(ppCodes(ds), core.IncludeDepth) {
+	if !strings.Contains(string(ppCodes(ds)), string(diag.CodeIncludeDepth)) {
 		t.Fatalf("got %q", ppCodes(ds))
 	}
 }
@@ -169,7 +172,7 @@ func TestLimitIncludeCount(t *testing.T) {
 	})
 	src := strings.Repeat("#include \"x.h\"\n", 50)
 	_, ds := ppRun(t, src, &Options{Resolver: r, Limits: Limits{MaxIncludeCount: 10}})
-	if !strings.Contains(ppCodes(ds), core.PreprocessorLimit) {
+	if !strings.Contains(string(ppCodes(ds)), string(diag.CodePreprocessorLimit)) {
 		t.Fatalf("got %q", ppCodes(ds))
 	}
 	// A negative count allows none.
@@ -187,9 +190,9 @@ func TestLimitExpansionBomb(t *testing.T) {
 		fmt.Fprintf(&b, "#define L%d L%d L%d\n", i, i-1, i-1)
 	}
 	b.WriteString("L40\n")
-	bag := core.NewBag(0)
+	bag := diag.NewBag(0)
 	r := Preprocess("bomb.hlsl", []byte(b.String()), &Options{Limits: Limits{MaxExpansionSteps: 10000, MaxOutputTokens: 10000}}, bag)
-	if !r.Stopped || !strings.Contains(ppCodes(bag.Items), core.PreprocessorLimit) {
+	if !r.Stopped || !strings.Contains(string(ppCodes(bag.Items)), string(diag.CodePreprocessorLimit)) {
 		t.Fatalf("stopped=%v codes=%q", r.Stopped, ppCodes(bag.Items))
 	}
 	if len(r.Tokens) > 10001 {
@@ -202,17 +205,17 @@ func TestLimitMacroNesting(t *testing.T) {
 	n := 200
 	src := "#define F(x) x\n" + strings.Repeat("F(", n) + "1" + strings.Repeat(")", n)
 	_, ds := ppRun(t, src, &Options{Limits: Limits{MaxMacroNesting: 16}})
-	if !strings.Contains(ppCodes(ds), core.MacroNesting) {
+	if !strings.Contains(string(ppCodes(ds)), string(diag.CodeMacroNesting)) {
 		t.Fatalf("got %q", ppCodes(ds))
 	}
 }
 
 func TestLimitErrorCap(t *testing.T) {
 	src := strings.Repeat("#bogus\n", 500)
-	bag := core.NewBag(5)
+	bag := diag.NewBag(5)
 	Preprocess("t.hlsl", []byte(src), nil, bag)
 	ds := bag.Items
-	if len(ds) > 7 || !strings.Contains(ppCodes(ds), core.TooManyErrors) {
+	if len(ds) > 7 || !strings.Contains(string(ppCodes(ds)), string(diag.CodeTooManyErrors)) {
 		t.Fatalf("%d diagnostics, %q", len(ds), ppCodes(ds))
 	}
 }
@@ -244,7 +247,7 @@ func TestLimitIncludeDepthNegativeAllowsNone(t *testing.T) {
 		return IncludeFile{Path: req.Name, Data: []byte("int x;\n")}, nil
 	})
 	_, ds := ppRun(t, "#include \"a.h\"\n", &Options{Resolver: any, Limits: Limits{MaxIncludeDepth: -1}})
-	if ppCodes(ds) != core.IncludeDepth {
+	if ppCodes(ds) != diag.CodeIncludeDepth {
 		t.Fatalf("negative depth: got %q", ppCodes(ds))
 	}
 	_, ds = ppRun(t, "#include \"a.h\"\n", &Options{Resolver: any})
@@ -256,7 +259,7 @@ func TestLimitIncludeDepthNegativeAllowsNone(t *testing.T) {
 func TestResolverReturningNothingIsNotFound(t *testing.T) {
 	none := ResolverFunc(func(req IncludeRequest) (IncludeFile, error) { return IncludeFile{}, nil })
 	_, ds := ppRun(t, "#include \"x.h\"\nint a;\n", &Options{Resolver: none})
-	if ppCodes(ds) != core.IncludeNotFound {
+	if ppCodes(ds) != diag.CodeIncludeNotFound {
 		t.Fatalf("got %q", ppCodes(ds))
 	}
 }
@@ -270,9 +273,9 @@ func TestLimitRescanChainDeeperThanNesting(t *testing.T) {
 		fmt.Fprintf(&b, "#define A%d A%d A%d\n", i, i-1, i-1)
 	}
 	b.WriteString("A1000\n")
-	bag := core.NewBag(0)
+	bag := diag.NewBag(0)
 	r := Preprocess("t.hlsl", []byte(b.String()), nil, bag)
-	if !r.Stopped || ppCodes(bag.Items) != core.PreprocessorLimit {
+	if !r.Stopped || ppCodes(bag.Items) != diag.CodePreprocessorLimit {
 		t.Fatalf("stopped=%v codes=%q", r.Stopped, ppCodes(bag.Items))
 	}
 }
@@ -282,9 +285,9 @@ func TestLimitRescanChainDeeperThanNesting(t *testing.T) {
 func TestLimitNestedCallsHundredThousandDeep(t *testing.T) {
 	n := 100000
 	src := "#define F(x) x\nint a = " + strings.Repeat("F(", n) + "1" + strings.Repeat(")", n) + ";\n"
-	bag := core.NewBag(0)
+	bag := diag.NewBag(0)
 	r := Preprocess("t.hlsl", []byte(src), nil, bag)
-	if !r.Stopped || ppCodes(bag.Items) != core.MacroNesting {
+	if !r.Stopped || ppCodes(bag.Items) != diag.CodeMacroNesting {
 		t.Fatalf("stopped=%v codes=%q", r.Stopped, ppCodes(bag.Items))
 	}
 }
@@ -295,10 +298,10 @@ func TestLimitQuadrupleStopsEarly(t *testing.T) {
 	src := "#define F(x) x x x x\nint a[] = { " + strings.Repeat("F(", 20) + "1" + strings.Repeat(")", 20) + " };\n"
 	var m0, m1 runtime.MemStats
 	runtime.ReadMemStats(&m0)
-	bag := core.NewBag(0)
+	bag := diag.NewBag(0)
 	r := Preprocess("t.hlsl", []byte(src), nil, bag)
 	runtime.ReadMemStats(&m1)
-	if !r.Stopped || ppCodes(bag.Items) != core.PreprocessorLimit {
+	if !r.Stopped || ppCodes(bag.Items) != diag.CodePreprocessorLimit {
 		t.Fatalf("stopped=%v codes=%q", r.Stopped, ppCodes(bag.Items))
 	}
 	if got := (m1.TotalAlloc - m0.TotalAlloc) >> 20; got > 700 {

@@ -3,7 +3,7 @@ package sema
 import (
 	"strings"
 
-	"recursiveai.org/go/oneshader/internal/core"
+	"recursiveai.org/go/oneshader/diag"
 	"recursiveai.org/go/oneshader/layout"
 	"recursiveai.org/go/oneshader/syntax"
 )
@@ -43,7 +43,7 @@ func (c *checker) unknownAttr(a *syntax.Attribute, where string) {
 	if knownPlainAttrs[n] || knownVkAttrs[n] {
 		return
 	}
-	c.warnf(core.SemBadAttribute, a.Span(), "unknown attribute '%s' is ignored; check the spelling", n)
+	c.warnf(diag.CodeBadAttribute, a.Span(), "unknown attribute '%s' is ignored; check the spelling", n)
 }
 
 // attrInt evaluates argument i of an attribute as an integer constant, checking the argument count.
@@ -51,9 +51,9 @@ func (fc *fnCtx) attrInt(a *syntax.Attribute, i, minArgs, maxArgs int) (int64, b
 	c := fc.c
 	if len(a.Args) < minArgs || len(a.Args) > maxArgs {
 		if minArgs == maxArgs {
-			c.errorf(core.SemBadAttribute, a.Span(), "[%s] takes %d argument%s, not %d", attrName(a), minArgs, plural(minArgs), len(a.Args))
+			c.errorf(diag.CodeBadAttribute, a.Span(), "[%s] takes %d argument%s, not %d", attrName(a), minArgs, plural(minArgs), len(a.Args))
 		} else {
-			c.errorf(core.SemBadAttribute, a.Span(), "[%s] takes %d to %d arguments, not %d", attrName(a), minArgs, maxArgs, len(a.Args))
+			c.errorf(diag.CodeBadAttribute, a.Span(), "[%s] takes %d to %d arguments, not %d", attrName(a), minArgs, maxArgs, len(a.Args))
 		}
 		return 0, false
 	}
@@ -115,13 +115,13 @@ func init() {
 func (c *checker) vertexFormatAttr(fc *fnCtx, a *syntax.Attribute, t layout.Type) string {
 	name, ok := attrString(a)
 	if !ok {
-		c.errorf(core.SemBadAttribute, a.Span(), "[oneshader::format] takes one string such as \"unorm8x4\"")
+		c.errorf(diag.CodeBadAttribute, a.Span(), "[oneshader::format] takes one string such as \"unorm8x4\"")
 		return ""
 	}
 	name = asciiLower(name)
 	vf, known := vertexFormats[name]
 	if !known {
-		c.errorf(core.SemBadAttribute, a.Span(), "'%s' is not a vertex format; use names such as unorm8x4, float32x3, uint16x2 or sint32", name)
+		c.errorf(diag.CodeBadAttribute, a.Span(), "'%s' is not a vertex format; use names such as unorm8x4, float32x3, uint16x2 or sint32", name)
 		return ""
 	}
 	if isErr(t) {
@@ -139,7 +139,7 @@ func (c *checker) vertexFormatAttr(fc *fnCtx, a *syntax.Attribute, t layout.Type
 		class = "sint"
 	}
 	if class != vf.class || n != vf.comps {
-		c.errorf(core.SemBadAttribute, a.Span(), "format '%s' supplies %d %s component%s, but the field is '%s'; declare the field as a %s%s", name, vf.comps, vf.class, plural(vf.comps), t.String(), map[string]string{"float": "float", "uint": "uint", "sint": "int"}[vf.class], vecSuffix(vf.comps))
+		c.errorf(diag.CodeBadAttribute, a.Span(), "format '%s' supplies %d %s component%s, but the field is '%s'; declare the field as a %s%s", name, vf.comps, vf.class, plural(vf.comps), t.String(), map[string]string{"float": "float", "uint": "uint", "sint": "int"}[vf.class], vecSuffix(vf.comps))
 	}
 	return name
 }
@@ -161,7 +161,7 @@ func (c *checker) declareCBuffer(sc *scope, d *syntax.CBufferDecl) {
 	fc := c.initCtx(sc)
 	for _, a := range d.Attrs {
 		if attrName(a) == "vk::push_constant" {
-			c.errorf(core.SemBadPushConstant, a.Span(), "[[vk::push_constant]] goes on a struct-typed global variable (or ConstantBuffer<T>), not on a cbuffer; declare a struct and a variable of it")
+			c.errorf(diag.CodeBadPushConstant, a.Span(), "[[vk::push_constant]] goes on a struct-typed global variable (or ConstantBuffer<T>), not on a cbuffer; declare a struct and a variable of it")
 			continue
 		}
 		if attrName(a) == "vk::binding" {
@@ -183,9 +183,9 @@ func (c *checker) declareCBuffer(sc *scope, d *syntax.CBufferDecl) {
 	var fields []layout.Field
 	type memberInfo struct {
 		name   string
-		span   core.Span
+		span   diag.Span
 		pk     *syntax.PackOffsetAnnotation
-		packSp core.Span
+		packSp diag.Span
 	}
 	var infos []memberInfo
 	for _, m := range d.Members {
@@ -201,16 +201,16 @@ func (c *checker) declareCBuffer(sc *scope, d *syntax.CBufferDecl) {
 			t := c.applyDims(sc, base, dc.Dims, c.initBody, dc.Name.Span)
 			name := dc.Name.Text
 			if t.Kind() == layout.KindVoid {
-				c.errorf(core.SemBadVariable, dc.Name.Span, "'%s' cannot have type void", name)
+				c.errorf(diag.CodeBadVariable, dc.Name.Span, "'%s' cannot have type void", name)
 				continue
 			}
 			if containsResource(t) {
-				c.errorf(core.SemBadVariable, dc.Name.Span, "'%s' cannot live in a cbuffer: textures, samplers and buffers are declared outside it", name)
+				c.errorf(diag.CodeBadVariable, dc.Name.Span, "'%s' cannot live in a cbuffer: textures, samplers and buffers are declared outside it", name)
 				continue
 			}
 			vr := &Var{Name: name, Type: t, Kind: VarCBufferItem, Mods: v.Mods, Span: dc.Name.Span, Decl: dc, CBuffer: cb}
 			if prev := sc.local(name); prev != nil {
-				c.errorf(core.SemRedefinition, dc.Name.Span, "'%s' is already declared in this scope", name)
+				c.errorf(diag.CodeRedefinition, dc.Name.Span, "'%s' is already declared in this scope", name)
 				continue
 			}
 			sc.declare(name, vr)
@@ -244,7 +244,7 @@ func (c *checker) declareCBuffer(sc *scope, d *syntax.CBufferDecl) {
 			off := *f.Offset
 			if _, isVec := f.Type.(*layout.VectorType); isVec || numComponents(f.Type) == 1 {
 				if off%16+l.Size > 16 {
-					c.errorf(core.SemBadLayout, infos[i].packSp, "packoffset(c%d.%c) puts '%s' across a 16-byte register boundary; a %d-byte value must fit inside one register", off/16, "xyzw"[(off%16)/4], f.Name, l.Size)
+					c.errorf(diag.CodeBadLayout, infos[i].packSp, "packoffset(c%d.%c) puts '%s' across a 16-byte register boundary; a %d-byte value must fit inside one register", off/16, "xyzw"[(off%16)/4], f.Name, l.Size)
 				}
 			}
 		}
@@ -260,7 +260,7 @@ func (c *checker) declareCBuffer(sc *scope, d *syntax.CBufferDecl) {
 				}
 			}
 		}
-		c.errorf(core.SemBadLayout, sp, "%s", err.Error())
+		c.errorf(diag.CodeBadLayout, sp, "%s", err.Error())
 	} else {
 		cb.Layout = lay
 	}
@@ -276,7 +276,7 @@ func asLayoutError(err error, target **layout.Error) bool {
 }
 
 // fieldAnnotations2 reads the annotations of a cbuffer member: packoffset and vk::offset are allowed.
-func (c *checker) fieldAnnotations2(sc *scope, v *syntax.VarDecl, dc *syntax.Declarator, f *layout.Field, pk **syntax.PackOffsetAnnotation, packSp *core.Span) {
+func (c *checker) fieldAnnotations2(sc *scope, v *syntax.VarDecl, dc *syntax.Declarator, f *layout.Field, pk **syntax.PackOffsetAnnotation, packSp *diag.Span) {
 	switch {
 	case v.Mods&syntax.ModRowMajor != 0:
 		f.Packing = layout.PackRowMajor
@@ -312,11 +312,11 @@ func (c *checker) checkRegister(r *syntax.RegisterAnnotation, want byte) bool {
 	switch r.Class {
 	case "t", "u", "b", "s":
 	default:
-		c.errorf(core.SemBadResource, r.Span(), "register class '%s' is not one of t (texture and buffer views), u (read-write views), b (constant buffers) or s (samplers); write for example register(t0)", r.Class)
+		c.errorf(diag.CodeBadResource, r.Span(), "register class '%s' is not one of t (texture and buffer views), u (read-write views), b (constant buffers) or s (samplers); write for example register(t0)", r.Class)
 		return false
 	}
 	if r.Index > maxBindingNumber || r.Space > maxBindingNumber || r.Index < 0 || r.Space < 0 {
-		c.errorf(core.SemBadResource, r.Span(), "register numbers and spaces must be between 0 and %d", maxBindingNumber)
+		c.errorf(diag.CodeBadResource, r.Span(), "register numbers and spaces must be between 0 and %d", maxBindingNumber)
 		return false
 	}
 	return true
@@ -324,7 +324,7 @@ func (c *checker) checkRegister(r *syntax.RegisterAnnotation, want byte) bool {
 
 func (c *checker) checkBindingAttr(fc *fnCtx, a *syntax.Attribute) (*VkBinding, bool) {
 	if len(a.Args) < 1 || len(a.Args) > 2 {
-		c.errorf(core.SemBadAttribute, a.Span(), "[[vk::binding]] takes a binding number and optionally a set number: [[vk::binding(1, 0)]]")
+		c.errorf(diag.CodeBadAttribute, a.Span(), "[[vk::binding]] takes a binding number and optionally a set number: [[vk::binding(1, 0)]]")
 		return nil, false
 	}
 	b := &VkBinding{}
@@ -336,7 +336,7 @@ func (c *checker) checkBindingAttr(fc *fnCtx, a *syntax.Attribute) (*VkBinding, 
 			continue
 		}
 		if v < 0 || v > maxBindingNumber {
-			c.errorf(core.SemBadResource, a.Args[i].Span(), "binding and set numbers must be between 0 and %d, not %d", maxBindingNumber, v)
+			c.errorf(diag.CodeBadResource, a.Args[i].Span(), "binding and set numbers must be between 0 and %d, not %d", maxBindingNumber, v)
 			ok = false
 			continue
 		}
@@ -383,11 +383,11 @@ func (c *checker) declareGlobalVar(sc *scope, v *syntax.VarDecl) {
 			vr.Kind = VarResource
 		}
 		if t.Kind() == layout.KindVoid {
-			c.errorf(core.SemBadVariable, dc.Name.Span, "'%s' cannot have type void", name)
+			c.errorf(diag.CodeBadVariable, dc.Name.Span, "'%s' cannot have type void", name)
 			continue
 		}
 		if vr.Kind == VarGlobal && containsResource(t) {
-			c.errorf(core.SemBadVariable, dc.Name.Span, "'%s' contains a texture, sampler or buffer, which cannot live in a struct; declare the resources as separate globals", name)
+			c.errorf(diag.CodeBadVariable, dc.Name.Span, "'%s' contains a texture, sampler or buffer, which cannot live in a struct; declare the resources as separate globals", name)
 		}
 		var specSeen bool
 		var specID int
@@ -400,14 +400,14 @@ func (c *checker) declareGlobalVar(sc *scope, v *syntax.VarDecl) {
 			case "vk::counter_binding":
 				if n, ok := fc.attrInt(a, 0, 1, 1); ok {
 					if n < 0 || n > maxBindingNumber {
-						c.errorf(core.SemBadResource, a.Args[0].Span(), "binding numbers must be between 0 and %d", maxBindingNumber)
+						c.errorf(diag.CodeBadResource, a.Args[0].Span(), "binding numbers must be between 0 and %d", maxBindingNumber)
 					} else {
 						vr.CounterBinding = &VkBinding{Binding: int(n)}
 					}
 				}
 			case "vk::image_format":
 				if s, ok := attrString(a); !ok || !imageFormats[s] {
-					c.errorf(core.SemBadAttribute, a.Span(), "[[vk::image_format]] takes a format name such as \"rgba8\" or \"r32f\"")
+					c.errorf(diag.CodeBadAttribute, a.Span(), "[[vk::image_format]] takes a format name such as \"rgba8\" or \"r32f\"")
 				} else {
 					vr.ImageFormat = s
 				}
@@ -418,7 +418,7 @@ func (c *checker) declareGlobalVar(sc *scope, v *syntax.VarDecl) {
 					specSeen = true
 					specID = int(n)
 					if n < 0 || n > maxSpecID {
-						c.errorf(core.SemBadSpecConstant, a.Span(), "a specialization constant id must be between 0 and %d, not %d", maxSpecID, n)
+						c.errorf(diag.CodeBadSpecConstant, a.Span(), "a specialization constant id must be between 0 and %d, not %d", maxSpecID, n)
 						specSeen = false
 					}
 				}
@@ -435,14 +435,14 @@ func (c *checker) declareGlobalVar(sc *scope, v *syntax.VarDecl) {
 					vr.Register = x
 				}
 			case *syntax.PackOffsetAnnotation:
-				c.errorf(core.SemBadLayout, x.Span(), "packoffset is only allowed on members of a cbuffer")
+				c.errorf(diag.CodeBadLayout, x.Span(), "packoffset is only allowed on members of a cbuffer")
 			case *syntax.SemanticAnnotation:
 				vr.Semantic = x.Name
 			}
 		}
 		if prev := sc.local(name); prev != nil {
 			if _, isFS := prev.(*FuncSet); isFS || true {
-				c.errorf(core.SemRedefinition, dc.Name.Span, "'%s' is already declared in this scope", name)
+				c.errorf(diag.CodeRedefinition, dc.Name.Span, "'%s' is already declared in this scope", name)
 				continue
 			}
 		}
@@ -469,7 +469,7 @@ func hasAttr(as []*syntax.Attribute, name string) bool {
 }
 
 func (c *checker) specConstant(fc *fnCtx, vr *Var, v *syntax.VarDecl, dc *syntax.Declarator, idOK bool, id int) {
-	bad := func(sp core.Span, f string, a ...any) { c.errorf(core.SemBadSpecConstant, sp, f, a...) }
+	bad := func(sp diag.Span, f string, a ...any) { c.errorf(diag.CodeBadSpecConstant, sp, f, a...) }
 	t := vr.Type
 	if v.Mods&syntax.ModStatic != 0 {
 		bad(dc.Name.Span, "a specialization constant cannot be static; write [[vk::constant_id(N)]] const %s %s = ...;", t.String(), vr.Name)
@@ -527,16 +527,16 @@ func (c *checker) pushConstant(vr *Var) {
 	}
 	if _, ok := t.(*layout.Struct); !ok {
 		if !isErr(t) {
-			c.errorf(core.SemBadPushConstant, vr.Span, "a push constant block must be a struct, not '%s'; wrap the values in a struct", vr.Type.String())
+			c.errorf(diag.CodeBadPushConstant, vr.Span, "a push constant block must be a struct, not '%s'; wrap the values in a struct", vr.Type.String())
 		}
 		return
 	}
 	l, err := layout.Compute(t, layout.RulesStorage, layout.Options{Enable16BitTypes: c.opts.Enable16BitTypes, DefaultMatrixPacking: c.packing})
 	if err != nil {
-		c.errorf(core.SemBadPushConstant, vr.Span, "%s", err.Error())
+		c.errorf(diag.CodeBadPushConstant, vr.Span, "%s", err.Error())
 		return
 	}
 	if l.Size > 128 {
-		c.warnf(core.SemPushConstantSize, vr.Span, "the push constant block '%s' is %d bytes; Vulkan guarantees only 128, so it may not fit on every device", vr.Name, l.Size)
+		c.warnf(diag.CodePushConstantSize, vr.Span, "the push constant block '%s' is %d bytes; Vulkan guarantees only 128, so it may not fit on every device", vr.Name, l.Size)
 	}
 }

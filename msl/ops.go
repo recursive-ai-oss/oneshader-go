@@ -341,7 +341,7 @@ func (f *fn) accessPath(t *ir.Type, idx []int64) string {
 	for _, i := range idx {
 		switch t.Kind {
 		case ir.KStruct:
-			sb.WriteString("." + memberName(t.Fields[i].Name, int(i), f.u.e.opt.StripNames))
+			sb.WriteString("." + memberName(t.Fields[i].Name, int(i), f.u.e.opt.DropNames))
 			t = t.Fields[i].Type
 		case ir.KVector:
 			if i < 4 {

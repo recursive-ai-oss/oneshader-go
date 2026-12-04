@@ -56,14 +56,14 @@ func itoa(i int) string {
 
 func BenchmarkEmitLarge(b *testing.B) {
 	m := largeModule(b, 500, 200) // about 100k instructions
-	bin, err := spirv.Emit(m, spirv.Options{})
+	bin, err := spvEmit(m, spirv.Options{})
 	if err != nil {
 		b.Fatal(err)
 	}
 	b.SetBytes(int64(len(bin)))
 	b.ReportAllocs()
 	for b.Loop() {
-		if _, err := spirv.Emit(m, spirv.Options{}); err != nil {
+		if _, err := spvEmit(m, spirv.Options{}); err != nil {
 			b.Fatal(err)
 		}
 	}

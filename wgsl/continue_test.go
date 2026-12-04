@@ -14,7 +14,7 @@ func TestContinueDoesNotSkipDeclarations(t *testing.T) {
 		if c.name != "loop_break_in_switch" {
 			continue
 		}
-		res, err := wgsl.Emit(c.build(newTB(t)), wgsl.Options{})
+		res, err := wgslEmit(c.build(newTB(t)), wgsl.Options{})
 		if err != nil {
 			t.Fatal(err)
 		}

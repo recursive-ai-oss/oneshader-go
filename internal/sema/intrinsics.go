@@ -3,7 +3,7 @@ package sema
 import (
 	"sort"
 
-	"recursiveai.org/go/oneshader/internal/core"
+	"recursiveai.org/go/oneshader/diag"
 	"recursiveai.org/go/oneshader/layout"
 	"recursiveai.org/go/oneshader/syntax"
 )
@@ -277,7 +277,7 @@ func waveSame(fc *fnCtx, x *syntax.CallExpr, a []operand) (layout.Type, layout.T
 }
 
 func unsupportedWave(fc *fnCtx, x *syntax.CallExpr, a []operand) (layout.Type, layout.Type, bool) {
-	fc.c.errorf(core.SemUnsupported, x.Span(), "'%s' is not supported: partitioned subgroup operations exist in Vulkan only as a vendor extension; use the WaveActive* and WavePrefix* operations instead", calleeName(x))
+	fc.c.errorf(diag.CodeUnsupported, x.Span(), "'%s' is not supported: partitioned subgroup operations exist in Vulkan only as a vendor extension; use the WaveActive* and WavePrefix* operations instead", calleeName(x))
 	return tErr, nil, true
 }
 
@@ -299,7 +299,7 @@ func intArgs(a []operand) bool {
 
 func (fc *fnCtx) noteNarrow(x *syntax.CallExpr, narrowed bool) {
 	if narrowed {
-		fc.c.warnf(core.SemDoubleNarrowed, x.Span(), "'%s' computes in 32-bit float, so the double argument is narrowed to float; use a float argument to silence this", calleeName(x))
+		fc.c.warnf(diag.CodeDoubleNarrowed, x.Span(), "'%s' computes in 32-bit float, so the double argument is narrowed to float; use a float argument to silence this", calleeName(x))
 	}
 }
 
@@ -489,11 +489,11 @@ func atomicOp(fc *fnCtx, x *syntax.CallExpr, a []operand) (layout.Type, layout.T
 	}
 	s, isScalar := dest.t.(*layout.ScalarType)
 	if !isScalar || !(s.IsInteger() && s.ScalarKind() != layout.Int16 && s.ScalarKind() != layout.UInt16) {
-		c.errorf(core.SemBadAtomic, x.Args[0].Span(), "%s needs an int or uint destination, not '%s'; float atomics are not available on every target, so use integer data and convert with asfloat/asuint", name, dest.t.String())
+		c.errorf(diag.CodeBadAtomic, x.Args[0].Span(), "%s needs an int or uint destination, not '%s'; float atomics are not available on every target, so use integer data and convert with asfloat/asuint", name, dest.t.String())
 		return tErr, nil, true
 	}
 	if !dest.lv {
-		c.errorf(core.SemBadAtomic, x.Args[0].Span(), "%s needs a variable to operate on: a groupshared variable or an element of an RWBuffer, RWStructuredBuffer or RWTexture", name)
+		c.errorf(diag.CodeBadAtomic, x.Args[0].Span(), "%s needs a variable to operate on: a groupshared variable or an element of an RWBuffer, RWStructuredBuffer or RWTexture", name)
 		return tErr, nil, true
 	}
 	for i := 1; i < len(a); i++ {
@@ -504,7 +504,7 @@ func atomicOp(fc *fnCtx, x *syntax.CallExpr, a []operand) (layout.Type, layout.T
 		}
 		if isOut {
 			if !a[i].lv {
-				c.errorf(core.SemNotAssignable, x.Args[i].Span(), "the last argument of %s receives the original value and must be a variable", name)
+				c.errorf(diag.CodeNotAssignable, x.Args[i].Span(), "the last argument of %s receives the original value and must be a variable", name)
 			}
 			continue
 		}
@@ -528,18 +528,18 @@ func (fc *fnCtx) intrinsicCall(x *syntax.CallExpr, name string, args []operand) 
 		if in.max != in.min {
 			want += " to " + itoa(in.max)
 		}
-		c.errorf(core.SemArgumentCount, x.Span(), "'%s' takes %s argument%s but %d were given", name, want, plural(in.max), len(args))
+		c.errorf(diag.CodeArgumentCount, x.Span(), "'%s' takes %s argument%s but %d were given", name, want, plural(in.max), len(args))
 		return errOp(), true
 	}
 	for i, a := range args {
 		if a.heap {
-			c.errorf(core.SemBadDescriptorHeap, x.Args[i].Span(), "a descriptor heap element must be assigned to a resource variable before it is used")
+			c.errorf(diag.CodeBadDescriptorHeap, x.Args[i].Span(), "a descriptor heap element must be assigned to a resource variable before it is used")
 			return errOp(), true
 		}
 	}
 	ret, argT, ok := in.fn(fc, x, args)
 	if !ok {
-		c.errorf(core.SemNoOverload, x.Span(), "no overload of '%s' accepts (%s)", name, argTypeList(args))
+		c.errorf(diag.CodeNoOverload, x.Span(), "no overload of '%s' accepts (%s)", name, argTypeList(args))
 		return errOp(), true
 	}
 	if argT != nil {

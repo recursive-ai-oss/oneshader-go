@@ -5,7 +5,7 @@ import (
 	"sort"
 	"strings"
 
-	"recursiveai.org/go/oneshader/internal/core"
+	"recursiveai.org/go/oneshader/diag"
 	"recursiveai.org/go/oneshader/internal/lower"
 	"recursiveai.org/go/oneshader/ir"
 	"recursiveai.org/go/oneshader/msl"
@@ -36,8 +36,8 @@ func (c *config) debugFileName(name string) string {
 }
 
 // emitMSL writes the MSL blobs and records the Metal slots in the reflection.
-func emitMSL(res *Result, c *config, bag *core.Bag, lr *lower.Result) {
-	opt := msl.Options{StripNames: c.dropNames, DebugLines: c.debug != DebugNone}
+func emitMSL(res *Result, c *config, bag *diag.Bag, lr *lower.Result) {
+	opt := msl.Options{DropNames: c.dropNames, DebugLines: c.debug != DebugNone}
 	if opt.DebugLines {
 		opt.FileName = c.debugFileName
 	}
@@ -45,10 +45,10 @@ func emitMSL(res *Result, c *config, bag *core.Bag, lr *lower.Result) {
 	if err != nil {
 		me, ok := err.(*msl.Error)
 		if !ok {
-			bag.Add(Diagnostic{Severity: SeverityError, Code: core.SemInternal, Message: err.Error(), Span: Span{File: c.name, Line: 1, Column: 1}})
+			bag.Add(Diagnostic{Severity: SeverityError, Code: diag.CodeInternal, Message: err.Error(), Span: Span{File: c.name, Line: 1, Column: 1}})
 			return
 		}
-		list := me.All
+		list := me.Refusals()
 		if len(list) == 0 {
 			list = []*msl.Error{me}
 		}

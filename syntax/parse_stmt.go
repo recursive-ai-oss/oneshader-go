@@ -1,6 +1,6 @@
 package syntax
 
-import "recursiveai.org/go/oneshader/internal/core"
+import "recursiveai.org/go/oneshader/diag"
 
 // parseBlock parses "{ statements }"; the current token is the '{'.
 func (p *parser) parseBlock(attrs []*Attribute) *BlockStmt {
@@ -114,7 +114,7 @@ func (p *parser) parseStmt() Stmt {
 			s.node = p.finish(start)
 			return s
 		case "else", "case", "default":
-			p.errAt(core.SyntaxUnexpectedToken, "unexpected '"+t.Text+"'; "+stmtHint(t.Text), t.Span, p.pos)
+			p.errAt(diag.CodeSyntaxUnexpectedToken, "unexpected '"+t.Text+"'; "+stmtHint(t.Text), t.Span, p.pos)
 			p.pos++
 			return &BadStmt{p.finish(start)}
 		}
@@ -240,7 +240,7 @@ func (p *parser) parseSwitch(start Span, attrs []*Attribute) Stmt {
 			sec.Labels = append(sec.Labels, l)
 		}
 		if len(sec.Labels) == 0 {
-			p.errAt(core.SyntaxUnexpectedToken, "unexpected '"+tokenText(p.tok())+"' in a switch; statements go after a case or default label", p.tok().Span, p.pos)
+			p.errAt(diag.CodeSyntaxUnexpectedToken, "unexpected '"+tokenText(p.tok())+"' in a switch; statements go after a case or default label", p.tok().Span, p.pos)
 		}
 		for !p.at(RBrace) && !p.eof() && !p.atWord("case") && !p.atWord("default") {
 			before := p.pos

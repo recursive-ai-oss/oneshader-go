@@ -21,7 +21,7 @@ func Example() {
 	b.Store(b.Chain(g, m.Int(0), m.Int(0)), m.Float(1))
 	b.Ret(nil)
 	m.AddEntry("main", ir.StageCompute, f).WorkgroupSize = [3]int{1, 1, 1}
-	res, err := wgsl.Emit(m, wgsl.Options{})
+	res, err := wgslEmit(m, wgsl.Options{})
 	if err != nil {
 		panic(err)
 	}

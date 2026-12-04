@@ -53,10 +53,12 @@ func validateSPIRV(t testing.TB, m *ir.Module) {
 	if val == "" {
 		return
 	}
-	cmd := exec.Command(val, "--target-env", "vulkan1.2", "-")
-	cmd.Stdin = bytes.NewReader(bin)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("spirv-val: %v\n%s\n%s", err, out, ir.Print(m))
+	for _, e := range bin.Entries {
+		cmd := exec.Command(val, "--target-env", "vulkan1.2", "-")
+		cmd.Stdin = bytes.NewReader(e.Code)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("spirv-val: %v\n%s\n%s", err, out, ir.Print(m))
+		}
 	}
 }
 

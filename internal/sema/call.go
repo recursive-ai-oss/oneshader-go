@@ -3,7 +3,7 @@ package sema
 import (
 	"strings"
 
-	"recursiveai.org/go/oneshader/internal/core"
+	"recursiveai.org/go/oneshader/diag"
 	"recursiveai.org/go/oneshader/layout"
 	"recursiveai.org/go/oneshader/syntax"
 )
@@ -32,7 +32,7 @@ func (fc *fnCtx) call(x *syntax.CallExpr) operand {
 	case *syntax.MemberExpr:
 		return fc.callMethod(x, cal, args)
 	}
-	fc.c.errorf(core.SemBadOperator, x.Callee.Span(), "this expression cannot be called; call a function or a method by name")
+	fc.c.errorf(diag.CodeBadOperator, x.Callee.Span(), "this expression cannot be called; call a function or a method by name")
 	return errOp()
 }
 
@@ -72,7 +72,7 @@ func (fc *fnCtx) callName(x *syntax.CallExpr, ne *syntax.NameExpr, args []operan
 					}
 				}
 			}
-			c.errorf(core.SemBadOperator, last.Span, "'%s' is a variable, not a function", last.Text)
+			c.errorf(diag.CodeBadOperator, last.Span, "'%s' is a variable, not a function", last.Text)
 			return errOp()
 		}
 		if op, handled := fc.intrinsicCall(x, last.Text, args); handled {
@@ -96,11 +96,11 @@ func (fc *fnCtx) callName(x *syntax.CallExpr, ne *syntax.NameExpr, args []operan
 					f, ret := fc.resolveUser(x.Span(), last.Text, set.Funcs, x.TemplateArgs, x.Args, args, nil)
 					return fc.finishUserCall(x, f, ret, nil)
 				}
-				c.errorf(core.SemUndeclared, last.Span, "'%s' has no member function '%s'", st.Name, last.Text)
+				c.errorf(diag.CodeUndeclared, last.Span, "'%s' has no member function '%s'", st.Name, last.Text)
 				return errOp()
 			}
 		}
-		c.errorf(core.SemBadMember, last.Span, "'%s' has no function '%s'", t.String(), last.Text)
+		c.errorf(diag.CodeBadMember, last.Span, "'%s' has no function '%s'", t.String(), last.Text)
 		return errOp()
 	}
 	sym := c.lookupQualified(fc.sc, q, false)
@@ -113,10 +113,10 @@ func (fc *fnCtx) callName(x *syntax.CallExpr, ne *syntax.NameExpr, args []operan
 			return fc.constructValue(x, s.Type, x.Args, args)
 		}
 	case nil:
-		c.errorf(core.SemUndeclared, last.Span, "'%s' is not declared", q.String())
+		c.errorf(diag.CodeUndeclared, last.Span, "'%s' is not declared", q.String())
 		return errOp()
 	}
-	c.errorf(core.SemBadOperator, last.Span, "'%s' is not a function", q.String())
+	c.errorf(diag.CodeBadOperator, last.Span, "'%s' is not a function", q.String())
 	return errOp()
 }
 
@@ -204,14 +204,14 @@ func (fc *fnCtx) callMethod(x *syntax.CallExpr, me *syntax.MemberExpr, args []op
 		if s := suggest(name, cand); s != "" {
 			msg += ". Did you mean '" + s + "'?"
 		}
-		c.errorf(core.SemBadMember, me.Member.Span, "%s", msg)
+		c.errorf(diag.CodeBadMember, me.Member.Span, "%s", msg)
 		return errOp()
 	case *layout.ResourceType:
 		return fc.resourceMethod(x, me, t, recv, args)
 	case *layout.CooperativeMatrixType:
 		return fc.coopMethod(x, me, t, recv, args)
 	}
-	c.errorf(core.SemBadMember, me.Member.Span, "'%s' has no method '%s'", recv.t.String(), name)
+	c.errorf(diag.CodeBadMember, me.Member.Span, "'%s' has no method '%s'", recv.t.String(), name)
 	return errOp()
 }
 
@@ -223,7 +223,7 @@ type argScore struct {
 
 // resolveUser picks the overload of cands that fits the call, reporting argument-count, no-match and
 // ambiguity errors, converts the arguments, and returns the function and its result type.
-func (fc *fnCtx) resolveUser(sp core.Span, name string, cands []*Func, targs []*syntax.TemplateArg, argExprs []syntax.Expr, args []operand, _ any) (*Func, layout.Type) {
+func (fc *fnCtx) resolveUser(sp diag.Span, name string, cands []*Func, targs []*syntax.TemplateArg, argExprs []syntax.Expr, args []operand, _ any) (*Func, layout.Type) {
 	c := fc.c
 	if anyBad(args) {
 		// Still resolve when there is one candidate so the result type is known.
@@ -282,10 +282,10 @@ func (fc *fnCtx) resolveUser(sp core.Span, name string, cands []*Func, targs []*
 			if len(expected) > 0 {
 				want = strings.Join(dedupStrings(expected), " or ") + " argument(s)"
 			}
-			c.errorf(core.SemArgumentCount, sp, "'%s' is called with %d argument%s but takes %s", name, len(args), plural(len(args)), want)
+			c.errorf(diag.CodeArgumentCount, sp, "'%s' is called with %d argument%s but takes %s", name, len(args), plural(len(args)), want)
 			return nil, tErr
 		}
-		c.errorf(core.SemNoOverload, sp, "no overload of '%s' accepts (%s); the candidates are:%s", name, argTypeList(args), candidateList(cands))
+		c.errorf(diag.CodeNoOverload, sp, "no overload of '%s' accepts (%s); the candidates are:%s", name, argTypeList(args), candidateList(cands))
 		return nil, tErr
 	}
 	// Dominance: drop candidates that another candidate beats.
@@ -307,7 +307,7 @@ func (fc *fnCtx) resolveUser(sp core.Span, name string, cands []*Func, targs []*
 		for _, i := range best {
 			names = append(names, funcSignature(vs[i].f))
 		}
-		c.errorf(core.SemAmbiguousCall, sp, "the call to '%s' is ambiguous between %s; add a cast to one argument to pick one", name, strings.Join(names, " and "))
+		c.errorf(diag.CodeAmbiguousCall, sp, "the call to '%s' is ambiguous between %s; add a cast to one argument to pick one", name, strings.Join(names, " and "))
 		return nil, tErr
 	}
 	pick := vs[best[0]].f
@@ -514,7 +514,7 @@ func (c *checker) bindTemplateScope(parent *scope, params []*syntax.TemplatePara
 
 // deduceTemplate binds a function template's parameters from explicit arguments and call arguments and
 // returns the instance, or nil when the template does not fit.
-func (fc *fnCtx) deduceTemplate(f *Func, targs []*syntax.TemplateArg, args []operand, sp core.Span) *Func {
+func (fc *fnCtx) deduceTemplate(f *Func, targs []*syntax.TemplateArg, args []operand, sp diag.Span) *Func {
 	c := fc.c
 	tm := f.tmpl
 	n := len(tm.params)
@@ -653,17 +653,17 @@ func (c *checker) curDepth() int {
 
 // instantiateFunc creates (or finds) the instance of a function template for the given arguments and
 // queues its body.
-func (c *checker) instantiateFunc(f *Func, types []layout.Type, vals []int64, haveVal []bool, sp core.Span) *Func {
+func (c *checker) instantiateFunc(f *Func, types []layout.Type, vals []int64, haveVal []bool, sp diag.Span) *Func {
 	key := c.instKey(f, types, vals, haveVal)
 	if inst, ok := c.instCache[key].(*Func); ok {
 		return inst
 	}
 	if c.curDepth()+1 > c.opts.MaxInstantiationDepth {
-		c.errorf(core.SemLimit, sp, "template instantiation of '%s' is nested more than %d levels deep; check for unbounded recursion such as f<N + 1> calling itself", f.Name, c.opts.MaxInstantiationDepth)
+		c.errorf(diag.CodeLimit, sp, "template instantiation of '%s' is nested more than %d levels deep; check for unbounded recursion such as f<N + 1> calling itself", f.Name, c.opts.MaxInstantiationDepth)
 		return nil
 	}
 	if c.instCount++; c.instCount > c.opts.MaxTemplateInstantiations {
-		c.errorf(core.SemLimit, sp, "more than %d distinct template instantiations (Limits.MaxTemplateInstantiations); use fewer distinct template arguments", c.opts.MaxTemplateInstantiations)
+		c.errorf(diag.CodeLimit, sp, "more than %d distinct template instantiations (Limits.MaxTemplateInstantiations); use fewer distinct template arguments", c.opts.MaxTemplateInstantiations)
 		return nil
 	}
 	tm := f.tmpl
@@ -699,11 +699,11 @@ func (c *checker) describeArgs(types []layout.Type, vals []int64, haveVal []bool
 }
 
 // instantiateStruct creates (or finds) the struct type for a struct template and its arguments.
-func (c *checker) instantiateStruct(sc *scope, tm *structTemplate, targs []*syntax.TemplateArg, sp core.Span, body *Body) layout.Type {
+func (c *checker) instantiateStruct(sc *scope, tm *structTemplate, targs []*syntax.TemplateArg, sp diag.Span, body *Body) layout.Type {
 	params := tm.decl.TemplateParams
 	n := len(params)
 	if len(targs) > n {
-		c.errorf(core.SemBadType, sp, "'%s' takes at most %d template argument%s", tm.name, n, plural(n))
+		c.errorf(diag.CodeBadType, sp, "'%s' takes at most %d template argument%s", tm.name, n, plural(n))
 		return tErr
 	}
 	types := make([]layout.Type, n)
@@ -730,14 +730,14 @@ func (c *checker) instantiateStruct(sc *scope, tm *structTemplate, targs []*synt
 		switch {
 		case p.IsType && types[i] == nil:
 			if p.DefaultType == nil {
-				c.errorf(core.SemBadType, sp, "'%s' needs a template argument for '%s'", tm.name, nameOf(p))
+				c.errorf(diag.CodeBadType, sp, "'%s' needs a template argument for '%s'", tm.name, nameOf(p))
 				return tErr
 			}
 			bs := c.bindTemplateScope(tm.scope, params, types, vals, haveVal)
 			types[i] = c.resolveTypeExpr(bs, p.DefaultType, scratch)
 		case !p.IsType && !haveVal[i]:
 			if p.DefaultValue == nil {
-				c.errorf(core.SemBadType, sp, "'%s' needs a template argument for '%s'", tm.name, nameOf(p))
+				c.errorf(diag.CodeBadType, sp, "'%s' needs a template argument for '%s'", tm.name, nameOf(p))
 				return tErr
 			}
 			bs := c.bindTemplateScope(tm.scope, params, types, vals, haveVal)
@@ -763,11 +763,11 @@ func (c *checker) instantiateStruct(sc *scope, tm *structTemplate, targs []*synt
 		return t
 	}
 	if c.curDepth()+1 > c.opts.MaxInstantiationDepth {
-		c.errorf(core.SemLimit, sp, "template instantiation of '%s' is nested more than %d levels deep", tm.name, c.opts.MaxInstantiationDepth)
+		c.errorf(diag.CodeLimit, sp, "template instantiation of '%s' is nested more than %d levels deep", tm.name, c.opts.MaxInstantiationDepth)
 		return tErr
 	}
 	if c.instCount++; c.instCount > c.opts.MaxTemplateInstantiations {
-		c.errorf(core.SemLimit, sp, "more than %d distinct template instantiations (Limits.MaxTemplateInstantiations); use fewer distinct template arguments", c.opts.MaxTemplateInstantiations)
+		c.errorf(diag.CodeLimit, sp, "more than %d distinct template instantiations (Limits.MaxTemplateInstantiations); use fewer distinct template arguments", c.opts.MaxTemplateInstantiations)
 		return tErr
 	}
 	name := tm.name + "<" + c.describeArgs(types, vals, haveVal) + ">"

@@ -91,7 +91,7 @@ func TestDoWhileContinueKeepsTestInBody(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := wgsl.Emit(m, wgsl.Options{})
+	res, err := wgslEmit(m, wgsl.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

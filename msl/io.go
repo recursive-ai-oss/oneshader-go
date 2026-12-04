@@ -477,14 +477,14 @@ func (u *unit) emit() (ent *Entry, err *Error) {
 	u.fnName[en.Func] = entryName
 	for _, f := range order[:len(order)-1] {
 		base := f.Name
-		if u.e.opt.StripNames {
+		if u.e.opt.DropNames {
 			base = "f"
 		}
 		u.fnName[f] = u.nm.fresh(base, "f")
 	}
 	for _, g := range ei.globals {
 		base := g.Name
-		if u.e.opt.StripNames {
+		if u.e.opt.DropNames {
 			base = "g"
 		}
 		u.gnames[g] = u.nm.fresh(base, "g")

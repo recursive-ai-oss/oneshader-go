@@ -5,19 +5,20 @@ import (
 	"fmt"
 	"strings"
 
+	"recursiveai.org/go/oneshader/diag"
 	"recursiveai.org/go/oneshader/ir"
 )
 
 // Diagnostic codes of this back end.
 const (
 	// CodeInvalid is a module the verifier rejects or a limit of this back end (output size, nesting).
-	CodeInvalid = "OSH5101"
+	CodeInvalid diag.Code = "OSH5101"
 	// CodeUnsupported is a construct Metal cannot express.
-	CodeUnsupported = "OSH5102"
+	CodeUnsupported diag.Code = "OSH5102"
 	// CodeResourceLimit is a function that needs more buffers, textures or samplers than Metal allows.
-	CodeResourceLimit = "OSH5105"
+	CodeResourceLimit diag.Code = "OSH5105"
 	// CodeInternal is a defect in this back end.
-	CodeInternal = "OSH0399"
+	CodeInternal = diag.CodeInternal
 )
 
 // Metal's per-function argument table limits.
@@ -38,25 +39,33 @@ const (
 // ErrUnsupported is matched (errors.Is) by errors for IR constructs Metal cannot express.
 var ErrUnsupported = errors.New("msl: unsupported construct")
 
-// Error is a failure to emit. Func names the function being emitted, if any; Pos is the HLSL position
-// of the construct when the IR carries one.
+// Error is a failure to emit, in the one shape every back end uses. Func names the function being
+// emitted, if any; Pos is the HLSL position of the construct when the IR carries one. An error with Code
+// CodeUnsupported matches ErrUnsupported.
 type Error struct {
-	Code string
+	Code diag.Code
 	Func string
 	Pos  ir.Pos
 	Msg  string
-	// All lists every refusal found, in order, when there was more than one; All[0] is this error's
-	// first failure. Nil for a single failure.
-	All []*Error
+	all  []*Error
 }
 
-// Error implements error: it describes what went wrong.
+// Refusals returns every failure found, in order: the error itself when it is the only one.
+func (e *Error) Refusals() []*Error {
+	if len(e.all) > 0 {
+		return e.all
+	}
+	return []*Error{e}
+}
+
+// Error implements error: "msl: file:line:col: OSHnnnn: @func: message", leaving out what is unknown.
 func (e *Error) Error() string {
 	var sb strings.Builder
+	sb.WriteString("msl: ")
 	if e.Pos.Line != 0 {
 		sb.WriteString(e.Pos.String() + ": ")
 	}
-	sb.WriteString(e.Code + ": ")
+	sb.WriteString(string(e.Code) + ": ")
 	if e.Func != "" {
 		sb.WriteString("@" + e.Func + ": ")
 	}
@@ -71,9 +80,9 @@ func (e *Error) Is(t error) bool { return t == ErrUnsupported && e.Code == CodeU
 type Options struct {
 	// EntryPoint names the only entry point to emit; "" emits all of them. An unknown name is an error.
 	EntryPoint string
-	// StripNames replaces the names of structs, members, variables and helper functions with generated
+	// DropNames replaces the names of structs, members, variables and helper functions with generated
 	// ones. Entry point names and resource names the host needs are unaffected.
-	StripNames bool
+	DropNames bool
 	// FileName maps the file names of positions to the ones #line directives show; nil keeps them.
 	FileName func(string) string
 	// DebugLines adds #line directives (with the file name the IR carries) before the first statement of
@@ -222,7 +231,7 @@ func Emit(m *ir.Module, opt Options) (res *Result, err error) {
 	}
 	if len(all) > 0 {
 		first := *all[0]
-		first.All = all
+		first.all = all
 		return nil, &first
 	}
 	return res, nil
@@ -304,7 +313,7 @@ func (e *emitter) nameSpecs() {
 	used := map[string]bool{}
 	for _, s := range e.m.Specs {
 		base := identOf(s.Name, "Spec"+fmt.Sprint(s.ID))
-		if e.opt.StripNames {
+		if e.opt.DropNames {
 			base = fmt.Sprintf("Spec%d", s.ID)
 		}
 		if isReserved(base) {
@@ -322,11 +331,7 @@ func (e *emitter) nameSpecs() {
 // appendNew adds the failures of err to all, leaving out ones already there (a helper function shared by
 // several entry points is emitted once per entry point).
 func appendNew(all []*Error, err *Error) []*Error {
-	list := err.All
-	if len(list) == 0 {
-		list = []*Error{err}
-	}
-	for _, e := range list {
+	for _, e := range err.Refusals() {
 		dup := false
 		for _, o := range all {
 			if o.Code == e.Code && o.Msg == e.Msg {

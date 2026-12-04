@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 
-	"recursiveai.org/go/oneshader/internal/core"
+	"recursiveai.org/go/oneshader/diag"
 	"recursiveai.org/go/oneshader/internal/sema"
 	"recursiveai.org/go/oneshader/preprocess"
 	"recursiveai.org/go/oneshader/syntax"
@@ -73,7 +73,7 @@ func (e *DiagnosticsError) Is(target error) bool {
 	}
 	for _, d := range e.Diagnostics {
 		switch d.Code {
-		case CodeIncludeDepth, CodeMacroNesting, CodePreprocessorLimit, CodeSyntaxTooDeep, CodeTooManyErrors:
+		case diag.CodeIncludeDepth, diag.CodeMacroNesting, diag.CodePreprocessorLimit, diag.CodeSyntaxTooDeep, diag.CodeTooManyErrors:
 			return true
 		}
 	}
@@ -111,7 +111,7 @@ func CompileContext(ctx context.Context, src []byte, opts ...Option) (*Result, e
 func CompileFS(fsys fs.FS, name string, opts ...Option) (*Result, error) {
 	src, err := fs.ReadFile(fsys, name)
 	if err != nil {
-		d := Diagnostic{Severity: SeverityError, Code: CodeFileNotReadable,
+		d := Diagnostic{Severity: SeverityError, Code: diag.CodeFileNotReadable,
 			Message: "cannot read " + name + ": " + err.Error()}
 		return &Result{Diagnostics: []Diagnostic{d}, Files: []string{name}}, &DiagnosticsError{Diagnostics: []Diagnostic{d}}
 	}
@@ -146,7 +146,7 @@ func CompileFSContext(ctx context.Context, fsys fs.FS, name string, opts ...Opti
 func CompileFile(path string, opts ...Option) (*Result, error) {
 	src, err := os.ReadFile(path)
 	if err != nil {
-		d := Diagnostic{Severity: SeverityError, Code: CodeFileNotReadable,
+		d := Diagnostic{Severity: SeverityError, Code: diag.CodeFileNotReadable,
 			Message: "cannot read " + path + ": " + err.Error()}
 		return &Result{Diagnostics: []Diagnostic{d}, Files: []string{path}}, &DiagnosticsError{Diagnostics: []Diagnostic{d}}
 	}
@@ -187,7 +187,7 @@ func compile(ctx context.Context, src []byte, c *config) (res *Result, err error
 	}
 	defer func() {
 		if r := recover(); r != nil {
-			d := Diagnostic{Severity: SeverityError, Code: CodeInternalError, Span: Span{File: c.name, Line: 1, Column: 1},
+			d := Diagnostic{Severity: SeverityError, Code: diag.CodeInternalError, Span: Span{File: c.name, Line: 1, Column: 1},
 				Message: fmt.Sprintf("internal error: %v; this is a bug in the compiler, please report the shader that caused it", r)}
 			res = &Result{Diagnostics: []Diagnostic{d}}
 			err = &DiagnosticsError{Diagnostics: []Diagnostic{d}}
@@ -202,13 +202,13 @@ func compile(ctx context.Context, src []byte, c *config) (res *Result, err error
 }
 
 func unreadable(path string, err error) (*Result, error) {
-	d := Diagnostic{Severity: SeverityError, Code: CodeFileNotReadable, Message: "cannot read " + path + ": " + err.Error()}
+	d := Diagnostic{Severity: SeverityError, Code: diag.CodeFileNotReadable, Message: "cannot read " + path + ": " + err.Error()}
 	return &Result{Diagnostics: []Diagnostic{d}, Files: []string{path}}, &DiagnosticsError{Diagnostics: []Diagnostic{d}}
 }
 
 func compileRun(ctx context.Context, src []byte, c *config) (*Result, error) {
 	lim := c.limits.WithDefaults()
-	bag := core.NewBag(lim.MaxErrors)
+	bag := diag.NewBag(lim.MaxErrors)
 	if done := ctx.Done(); done != nil {
 		bag.Stop = func() bool {
 			select {
@@ -222,17 +222,20 @@ func compileRun(ctx context.Context, src []byte, c *config) (*Result, error) {
 	res := &Result{}
 	for _, t := range c.targets {
 		if !t.valid() {
-			bag.Add(Diagnostic{Severity: SeverityError, Code: CodeTargetNotAvailable,
+			bag.Add(Diagnostic{Severity: SeverityError, Code: diag.CodeTargetNotAvailable,
 				Message: "target " + strconv.Itoa(int(t)) + " is not one of TargetSPIRV, TargetMSL, TargetWGSL, TargetIR or TargetDXIL",
 				Span:    Span{File: c.name, Line: 1, Column: 1}})
 		} else if t != TargetSPIRV && t != TargetMSL && t != TargetWGSL && t != TargetIR && t != TargetDXIL {
-			bag.Add(Diagnostic{Severity: SeverityError, Code: CodeNotImplemented,
+			bag.Add(Diagnostic{Severity: SeverityError, Code: diag.CodeNotImplemented,
 				Message: t.String() + " output is not available yet; leave WithTargets out to check the source only",
 				Span:    Span{File: c.name, Line: 1, Column: 1}})
 		}
 	}
 	popts := preprocess.Options{Defines: c.defines, HLSLVersion: c.hlslVersion, TargetProfile: c.profile,
-		SPIRV: c.spirv, SPIRVMinor: c.spirvMinor, Limits: c.limits}
+		SPIRV: c.spirv, SPIRVMinor: c.spirvMinor,
+		Limits: preprocess.Limits{MaxIncludeDepth: c.limits.MaxIncludeDepth, MaxIncludeCount: c.limits.MaxIncludeCount,
+			MaxExpansionSteps: c.limits.MaxExpansionSteps, MaxOutputTokens: c.limits.MaxOutputTokens,
+			MaxMacroNesting: c.limits.MaxMacroNesting, MaxErrors: c.limits.MaxErrors}}
 	switch {
 	case c.resolver != nil:
 		popts.Resolver = c.resolver

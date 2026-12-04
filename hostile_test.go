@@ -2,6 +2,7 @@ package oneshader
 
 import (
 	"fmt"
+	"recursiveai.org/go/oneshader/diag"
 	"runtime"
 	"strings"
 	"testing"
@@ -52,7 +53,7 @@ func TestCompileManyTemplateInstances(t *testing.T) {
 
 func TestCompileEmptyCharacterLiteral(t *testing.T) {
 	res := hostileCompile(t, "int a;\nint c = '';\nint b;\n", time.Minute)
-	if res.Success() || res.Diagnostics[0].Code != CodeEmptyChar || res.Diagnostics[0].Span.Line != 2 || res.Diagnostics[0].Span.Column != 9 {
+	if res.Success() || res.Diagnostics[0].Code != diag.CodeEmptyChar || res.Diagnostics[0].Span.Line != 2 || res.Diagnostics[0].Span.Column != 9 {
 		t.Fatalf("got %v", res.Diagnostics)
 	}
 }

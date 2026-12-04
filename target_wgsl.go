@@ -3,30 +3,31 @@ package oneshader
 import (
 	"errors"
 
-	"recursiveai.org/go/oneshader/internal/core"
+	"recursiveai.org/go/oneshader/diag"
 	"recursiveai.org/go/oneshader/ir"
 	"recursiveai.org/go/oneshader/wgsl"
 )
 
-// emitWGSL adds the WGSL module of one entry point to res. A construct WebGPU cannot express is reported
-// as OSH5202 errors (one per construct, at its source line) and the entry point gets no blob; the other
-// targets are unaffected. It reports whether a module was produced.
-func emitWGSL(res *Result, c *config, bag *core.Bag, m *ir.Module, entry string, st Stage) bool {
-	out, err := wgsl.Emit(m, wgsl.Options{EntryPoint: entry, DropNames: !c.keepNames()})
+// emitWGSL adds the WGSL modules of the entry points to res. A construct WebGPU cannot express is reported
+// as OSH5202 errors (one per construct, at its source line) and no entry point gets a blob; the other
+// targets are unaffected.
+func emitWGSL(res *Result, c *config, bag *diag.Bag, m *ir.Module) {
+	out, err := wgsl.Emit(m, wgsl.Options{DropNames: c.dropNames})
 	if err != nil {
 		var we *wgsl.Error
-		if errors.As(err, &we) && len(we.Diagnostics) > 0 {
-			for _, d := range we.Diagnostics {
+		if errors.As(err, &we) && we.Code == wgsl.CodeUnsupported {
+			for _, x := range we.Refusals() {
+				d := Diagnostic{Severity: SeverityError, Code: x.Code, Message: x.Msg, Span: Span{File: x.Pos.File, Line: x.Pos.Line, Column: x.Pos.Col}}
 				if d.Span.File == "" {
 					d.Span.File = c.name
 				}
 				bag.Add(d)
 			}
-			return false
+			return
 		}
-		bag.Add(Diagnostic{Severity: SeverityError, Code: core.SemInternal, Message: "internal error: " + err.Error(),
+		bag.Add(Diagnostic{Severity: SeverityError, Code: diag.CodeInternal, Message: "internal error: " + err.Error(),
 			Span: Span{File: c.name, Line: 1, Column: 1}})
-		return false
+		return
 	}
 	for _, d := range out.Warnings {
 		if d.Span.File == "" {
@@ -34,6 +35,7 @@ func emitWGSL(res *Result, c *config, bag *core.Bag, m *ir.Module, entry string,
 		}
 		bag.Add(d)
 	}
-	res.Blobs = append(res.Blobs, Blob{Entry: entry, Stage: st, Target: TargetWGSL, Data: out.Text})
-	return true
+	for _, e := range out.Entries {
+		res.Blobs = append(res.Blobs, Blob{Entry: e.Name, Stage: stageOf(e.Stage), Target: TargetWGSL, Data: e.Text})
+	}
 }

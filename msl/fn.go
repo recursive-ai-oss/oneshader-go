@@ -98,7 +98,7 @@ func (f *fn) linePos(p ir.Pos) {
 }
 
 func (f *fn) newName(hint string) string {
-	if f.u.e.opt.StripNames || hint == "" {
+	if f.u.e.opt.DropNames || hint == "" {
 		return f.u.nm.fresh("v", "v")
 	}
 	return f.u.nm.fresh(hint, "v")
@@ -127,7 +127,7 @@ func (f *fn) pname(p *ir.Param) string {
 		return n
 	}
 	base := p.Name
-	if f.u.e.opt.StripNames {
+	if f.u.e.opt.DropNames {
 		base = "p"
 	}
 	n := f.u.nm.fresh(base, "p")
@@ -226,7 +226,7 @@ func (f *fn) chain(base ptrv, idx []ir.Value, pos ir.Pos) ptrv {
 				return p
 			}
 			fl := p.t.Fields[k]
-			p.x += "." + memberName(fl.Name, k, f.u.e.opt.StripNames)
+			p.x += "." + memberName(fl.Name, k, f.u.e.opt.DropNames)
 			if p.mem {
 				p.rm, p.ms = fl.RowMajor, fl.MatrixStride
 			}
@@ -391,7 +391,7 @@ func (f *fn) loadMem(dst, src string, t *ir.Type, rm bool, ms int) {
 		f.ln("}")
 	case ir.KStruct:
 		for i, fl := range t.Fields {
-			mn := memberName(fl.Name, i, u.e.opt.StripNames)
+			mn := memberName(fl.Name, i, u.e.opt.DropNames)
 			f.loadMem(dst+"."+mn, src+"."+mn, fl.Type, fl.RowMajor, fl.MatrixStride)
 		}
 	default:
@@ -463,7 +463,7 @@ func (f *fn) storeMem(dst, src string, t *ir.Type, rm bool, ms int) {
 		f.ln("}")
 	case ir.KStruct:
 		for i, fl := range t.Fields {
-			mn := memberName(fl.Name, i, u.e.opt.StripNames)
+			mn := memberName(fl.Name, i, u.e.opt.DropNames)
 			f.storeMem(dst+"."+mn, src+"."+mn, fl.Type, fl.RowMajor, fl.MatrixStride)
 		}
 	default:

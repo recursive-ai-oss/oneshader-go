@@ -12,15 +12,61 @@ import (
 	"strconv"
 	"strings"
 
+	"recursiveai.org/go/oneshader/diag"
 	"recursiveai.org/go/oneshader/internal/core"
 	"recursiveai.org/go/oneshader/syntax"
 )
 
 // Bag collects diagnostics.
-type Bag = core.Bag
+type Bag = diag.Bag
 
-// Limits bounds what untrusted source can make the preprocessor do.
-type Limits = core.Limits
+// Limits bounds what untrusted source can make the preprocessor do. A zero field means its default, and
+// limits cannot be switched off. A negative field also means the default, except MaxIncludeCount and
+// MaxIncludeDepth where a negative value allows no include.
+type Limits struct {
+	// MaxIncludeDepth is the deepest chain of nested #include directives (default 64). The main file is
+	// depth 0; an include that would make the chain longer is OSH0122.
+	MaxIncludeDepth int
+	// MaxIncludeCount is the most files one run may open through #include, counting repeats (default
+	// 4096). Exceeding it is OSH0128.
+	MaxIncludeCount int
+	// MaxExpansionSteps bounds the tokens the macro expander handles in one run (default 5,000,000).
+	// Exceeding it is OSH0128.
+	MaxExpansionSteps int
+	// MaxOutputTokens bounds the tokens the run returns (default 2,000,000). Exceeding it is OSH0128.
+	MaxOutputTokens int
+	// MaxMacroNesting bounds how deeply macro expansions nest (default 128). Exceeding it is OSH0127.
+	MaxMacroNesting int
+	// MaxErrors is the error cap of the Bag the run creates when none is passed (default 100).
+	MaxErrors int
+}
+
+// withDefaults returns l with every unset field replaced by its default; in the result the include limits
+// are never negative (0 then means no includes).
+func (l Limits) withDefaults() Limits {
+	def := func(v *int, d int) {
+		if *v <= 0 {
+			*v = d
+		}
+	}
+	switch {
+	case l.MaxIncludeCount == 0:
+		l.MaxIncludeCount = core.DefaultMaxIncludeCount
+	case l.MaxIncludeCount < 0:
+		l.MaxIncludeCount = 0
+	}
+	switch {
+	case l.MaxIncludeDepth == 0:
+		l.MaxIncludeDepth = core.DefaultMaxIncludeDepth
+	case l.MaxIncludeDepth < 0:
+		l.MaxIncludeDepth = 0
+	}
+	def(&l.MaxExpansionSteps, core.DefaultMaxExpansionSteps)
+	def(&l.MaxOutputTokens, core.DefaultMaxOutputTokens)
+	def(&l.MaxMacroNesting, core.DefaultMaxMacroNesting)
+	def(&l.MaxErrors, core.DefaultMaxErrors)
+	return l
+}
 
 // Define is a macro defined before the first line of the source, as a -D option does.
 type Define struct {
@@ -82,7 +128,7 @@ type bodyTok struct {
 }
 
 type cond struct {
-	span       core.Span
+	span       diag.Span
 	active     bool // this group's text is live (and so is every enclosing group)
 	parentLive bool
 	taken      bool
@@ -122,9 +168,9 @@ func Preprocess(file string, src []byte, opts *Options, bag *Bag) *Result {
 		o = *opts
 	}
 	if bag == nil {
-		bag = core.NewBag(o.Limits.MaxErrors)
+		bag = diag.NewBag(o.Limits.MaxErrors)
 	}
-	pp := &pre{opts: o, lim: o.Limits.WithDefaults(), bag: bag, macros: map[string]*macro{},
+	pp := &pre{opts: o, lim: o.Limits.withDefaults(), bag: bag, macros: map[string]*macro{},
 		seen: map[string]bool{file: true}, onceSet: map[string]bool{}, order: []string{file},
 		sources: map[string][]byte{file: src}}
 	pp.predefine()
@@ -133,14 +179,14 @@ func Preprocess(file string, src []byte, opts *Options, bag *Bag) *Result {
 	return &Result{Tokens: pp.out, Files: pp.order, Sources: pp.sources, Stopped: pp.stopped}
 }
 
-func (pp *pre) report(sev core.Severity, code, msg string, sp core.Span) {
-	pp.bag.Add(core.Diagnostic{Severity: sev, Code: code, Message: msg, Span: sp})
+func (pp *pre) report(sev diag.Severity, code diag.Code, msg string, sp diag.Span) {
+	pp.bag.Add(diag.Diagnostic{Severity: sev, Code: code, Message: msg, Span: sp})
 }
 
-func (pp *pre) stop(code, msg string, sp core.Span) {
+func (pp *pre) stop(code diag.Code, msg string, sp diag.Span) {
 	if !pp.stopped {
 		pp.stopped = true
-		pp.report(core.Error, code, msg, sp)
+		pp.report(diag.Error, code, msg, sp)
 	}
 }
 
@@ -219,7 +265,7 @@ func (pp *pre) defineText(name, value string) {
 		}
 		toks = append(toks, t)
 	}
-	pp.defineTokens(toks, core.Span{})
+	pp.defineTokens(toks, diag.Span{})
 }
 
 // run is the main loop: read expanded tokens until the main file ends.
@@ -238,7 +284,7 @@ func (pp *pre) run() {
 			return
 		}
 		if len(pp.out) >= pp.lim.MaxOutputTokens {
-			pp.stop(core.PreprocessorLimit, "the output has more than "+strconv.Itoa(pp.lim.MaxOutputTokens)+
+			pp.stop(diag.CodePreprocessorLimit, "the output has more than "+strconv.Itoa(pp.lim.MaxOutputTokens)+
 				" tokens; raise Limits.MaxOutputTokens or shrink the macro expansions", t.Span)
 			break
 		}
@@ -290,7 +336,7 @@ func (pp *pre) rawNext() syntax.Token {
 // endFile closes the current file: unterminated conditionals are errors, and an included file is popped.
 func (pp *pre) endFile(f *fileCtx, eof syntax.Token) {
 	for _, c := range f.conds {
-		pp.report(core.Error, core.UnterminatedConditional,
+		pp.report(diag.Error, diag.CodeUnterminatedConditional,
 			"this #if is never closed; add #endif before the end of the file", c.span)
 	}
 	f.conds = nil
@@ -363,7 +409,7 @@ func (pp *pre) directive(f *fileCtx, hash syntax.Token) (syntax.Token, bool) {
 	case "undef":
 		toks := readLine(f)
 		if len(toks) == 0 || toks[0].Kind != syntax.Identifier {
-			pp.report(core.Error, core.BadMacroName, "#undef needs a macro name", hash.Span)
+			pp.report(diag.Error, diag.CodeBadMacroName, "#undef needs a macro name", hash.Span)
 		} else {
 			delete(pp.macros, toks[0].Text)
 		}
@@ -376,7 +422,7 @@ func (pp *pre) directive(f *fileCtx, hash syntax.Token) (syntax.Token, bool) {
 	case "ifdef", "ifndef":
 		toks := readLine(f)
 		if len(toks) == 0 || toks[0].Kind != syntax.Identifier {
-			pp.report(core.Error, core.BadMacroName, "#"+name+" needs a macro name", hash.Span)
+			pp.report(diag.Error, diag.CodeBadMacroName, "#"+name+" needs a macro name", hash.Span)
 			f.conds = append(f.conds, cond{span: hash.Span, parentLive: true, taken: false})
 			break
 		}
@@ -400,9 +446,9 @@ func (pp *pre) directive(f *fileCtx, hash syntax.Token) (syntax.Token, bool) {
 			msg += ": " + joinTokens(toks)
 		}
 		if name == "error" {
-			pp.report(core.Error, core.ErrorDirective, msg, hash.Span)
+			pp.report(diag.Error, diag.CodeErrorDirective, msg, hash.Span)
 		} else {
-			pp.report(core.Warning, core.WarningDirective, msg, hash.Span)
+			pp.report(diag.Warning, diag.CodeWarningDirective, msg, hash.Span)
 		}
 	case "pragma":
 		toks := readLine(f)
@@ -418,19 +464,19 @@ func (pp *pre) directive(f *fileCtx, hash syntax.Token) (syntax.Token, bool) {
 		if shown == "" {
 			shown = nameTok.Text
 		}
-		pp.report(core.Error, core.UnknownDirective, "unknown directive #"+shown+"; check the spelling", hash.Span)
+		pp.report(diag.Error, diag.CodeUnknownDirective, "unknown directive #"+shown+"; check the spelling", hash.Span)
 	}
 	return syntax.Token{}, false
 }
 
 func (pp *pre) doElif(f *fileCtx, hash syntax.Token, toks []syntax.Token) {
 	if len(f.conds) == 0 {
-		pp.report(core.Error, core.StrayDirective, "#elif without a matching #if; remove it or add the #if", hash.Span)
+		pp.report(diag.Error, diag.CodeStrayDirective, "#elif without a matching #if; remove it or add the #if", hash.Span)
 		return
 	}
 	c := &f.conds[len(f.conds)-1]
 	if c.seenElse {
-		pp.report(core.Error, core.ElseAfterElse, "#elif after #else; put #elif before the #else", hash.Span)
+		pp.report(diag.Error, diag.CodeElseAfterElse, "#elif after #else; put #elif before the #else", hash.Span)
 		c.active = false
 		return
 	}
@@ -445,12 +491,12 @@ func (pp *pre) doElif(f *fileCtx, hash syntax.Token, toks []syntax.Token) {
 
 func (pp *pre) doElse(f *fileCtx, hash syntax.Token, extra []syntax.Token) {
 	if len(f.conds) == 0 {
-		pp.report(core.Error, core.StrayDirective, "#else without a matching #if; remove it or add the #if", hash.Span)
+		pp.report(diag.Error, diag.CodeStrayDirective, "#else without a matching #if; remove it or add the #if", hash.Span)
 		return
 	}
 	c := &f.conds[len(f.conds)-1]
 	if c.seenElse {
-		pp.report(core.Error, core.ElseAfterElse, "a second #else for the same #if; remove one of them", hash.Span)
+		pp.report(diag.Error, diag.CodeElseAfterElse, "a second #else for the same #if; remove one of them", hash.Span)
 		c.active = false
 		return
 	}
@@ -458,37 +504,37 @@ func (pp *pre) doElse(f *fileCtx, hash syntax.Token, extra []syntax.Token) {
 	c.active = c.parentLive && !c.taken
 	c.taken = true
 	if len(extra) > 0 {
-		pp.report(core.Warning, core.ExtraTokens, "text after #else is ignored; put it in a comment", extra[0].Span)
+		pp.report(diag.Warning, diag.CodeExtraTokens, "text after #else is ignored; put it in a comment", extra[0].Span)
 	}
 }
 
 func (pp *pre) doEndif(f *fileCtx, hash syntax.Token, extra []syntax.Token) {
 	if len(f.conds) == 0 {
-		pp.report(core.Error, core.StrayDirective, "#endif without a matching #if; remove it or add the #if", hash.Span)
+		pp.report(diag.Error, diag.CodeStrayDirective, "#endif without a matching #if; remove it or add the #if", hash.Span)
 		return
 	}
 	f.conds = f.conds[:len(f.conds)-1]
 	if len(extra) > 0 {
-		pp.report(core.Warning, core.ExtraTokens, "text after #endif is ignored; put it in a comment", extra[0].Span)
+		pp.report(diag.Warning, diag.CodeExtraTokens, "text after #endif is ignored; put it in a comment", extra[0].Span)
 	}
 }
 
 func (pp *pre) doLine(f *fileCtx, hash syntax.Token, toks []syntax.Token) {
 	toks = pp.expandSlice(toks, 0, nil)
 	if len(toks) == 0 || toks[0].Kind != syntax.IntLiteral {
-		pp.report(core.Error, core.BadLine, "#line needs a line number, as in #line 100 or #line 100 \"file.hlsl\"", hash.Span)
+		pp.report(diag.Error, diag.CodeBadLine, "#line needs a line number, as in #line 100 or #line 100 \"file.hlsl\"", hash.Span)
 		return
 	}
 	n, err := strconv.ParseInt(strings.TrimRight(toks[0].Text, "uUlL"), 10, 32)
 	if err != nil || n < 0 {
-		pp.report(core.Error, core.BadLine, "the line number in #line is not a valid number", hash.Span)
+		pp.report(diag.Error, diag.CodeBadLine, "the line number in #line is not a valid number", hash.Span)
 		return
 	}
 	// The directive's own line is hash.Span.Line; the next line gets number n.
 	f.lineDelta = int(n) - (hash.Span.Line + 1)
 	if len(toks) > 1 {
 		if toks[1].Kind != syntax.StringLiteral {
-			pp.report(core.Error, core.BadLine, "the second operand of #line must be a quoted file name", hash.Span)
+			pp.report(diag.Error, diag.CodeBadLine, "the second operand of #line must be a quoted file name", hash.Span)
 			return
 		}
 		s := toks[1].Text
@@ -520,28 +566,28 @@ func (pp *pre) doInclude(f *fileCtx, hash syntax.Token, toks []syntax.Token) {
 				b.WriteString(t.Text)
 			}
 			if !closed {
-				pp.report(core.Error, core.BadInclude, "#include <...> is missing its closing '>'", hash.Span)
+				pp.report(diag.Error, diag.CodeBadInclude, "#include <...> is missing its closing '>'", hash.Span)
 				return
 			}
 			name, angled = b.String(), true
 		default:
-			pp.report(core.Error, core.BadInclude,
+			pp.report(diag.Error, diag.CodeBadInclude,
 				"#include needs a file name in quotes or angle brackets, as in #include \"file.hlsli\"", hash.Span)
 			return
 		}
 	}
 	if f.depth+1 > pp.lim.MaxIncludeDepth {
-		pp.report(core.Error, core.IncludeDepth, "#include nests more than "+strconv.Itoa(pp.lim.MaxIncludeDepth)+
+		pp.report(diag.Error, diag.CodeIncludeDepth, "#include nests more than "+strconv.Itoa(pp.lim.MaxIncludeDepth)+
 			" files deep; look for an include cycle or raise Limits.MaxIncludeDepth", hash.Span)
 		return
 	}
 	if pp.opened >= pp.lim.MaxIncludeCount {
-		pp.stop(core.PreprocessorLimit, "more than "+strconv.Itoa(pp.lim.MaxIncludeCount)+
+		pp.stop(diag.CodePreprocessorLimit, "more than "+strconv.Itoa(pp.lim.MaxIncludeCount)+
 			" files were included; raise Limits.MaxIncludeCount or reduce the includes", hash.Span)
 		return
 	}
 	if pp.opts.Resolver == nil {
-		pp.report(core.Error, core.IncludeNotFound, "cannot find include file \""+name+
+		pp.report(diag.Error, diag.CodeIncludeNotFound, "cannot find include file \""+name+
 			"\"; no include directories or resolver were given", hash.Span)
 		return
 	}
@@ -553,15 +599,15 @@ func (pp *pre) doInclude(f *fileCtx, hash syntax.Token, toks []syntax.Token) {
 				msg += " (searched: " + strings.Join(nf.Searched, ", ") + ")"
 			}
 			msg += "; check the spelling or add its folder to the include directories"
-			pp.report(core.Error, core.IncludeNotFound, msg, hash.Span)
+			pp.report(diag.Error, diag.CodeIncludeNotFound, msg, hash.Span)
 		} else {
-			pp.report(core.Error, core.FileNotReadable, "cannot read include file \""+name+"\": "+err.Error(), hash.Span)
+			pp.report(diag.Error, diag.CodeFileNotReadable, "cannot read include file \""+name+"\": "+err.Error(), hash.Span)
 		}
 		return
 	}
 	if file.Path == "" && file.Data == nil {
 		// A resolver that returns nothing and no error has not found the file.
-		pp.report(core.Error, core.IncludeNotFound, "cannot find include file \""+name+
+		pp.report(diag.Error, diag.CodeIncludeNotFound, "cannot find include file \""+name+
 			"\"; the include resolver returned no file and no error", hash.Span)
 		return
 	}

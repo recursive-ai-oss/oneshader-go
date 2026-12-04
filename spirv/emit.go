@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"recursiveai.org/go/oneshader/diag"
 	"recursiveai.org/go/oneshader/ir"
 )
 
@@ -22,15 +23,17 @@ const (
 	V16 Version = 0x00010600
 )
 
-// Options control Emit. The zero value emits every entry point as SPIR-V 1.5 without debug names.
+// Options control Emit. The zero value emits every entry point as SPIR-V 1.5 with debug names and no source
+// information.
 type Options struct {
 	// Version is the SPIR-V version (default V15). From 1.4 on, an entry point's interface lists every
 	// global it uses, not just its inputs and outputs.
 	Version Version
 	// EntryPoint names the only entry point to emit; "" emits all of them. Unknown names are an error.
 	EntryPoint string
-	// DebugNames adds OpName and OpMemberName for globals, functions, parameters and struct members.
-	DebugNames bool
+	// DropNames leaves out OpName and OpMemberName for globals, functions, parameters and struct members.
+	// The zero value keeps them.
+	DropNames bool
 	// Debug selects the source information: none, lines (OpString, OpSource, OpLine) or full (adds the
 	// NonSemantic.Shader.DebugInfo.100 description of functions, parameters and locals).
 	Debug DebugLevel
@@ -41,23 +44,55 @@ type Options struct {
 	Sources []Source
 }
 
+// Entry is one emitted entry point: a complete SPIR-V module that holds that entry point and the code it
+// reaches.
+type Entry struct {
+	// Name is the HLSL name of the entry point.
+	Name string
+	// Stage is its pipeline stage.
+	Stage ir.Stage
+	// Code is the module in little-endian words.
+	Code []byte
+}
+
+// Result is the output of Emit.
+type Result struct {
+	// Entries are in module order.
+	Entries []Entry
+}
+
 // ErrUnsupported is matched (errors.Is) by errors for IR constructs this back end cannot express.
 var ErrUnsupported = errors.New("spirv: unsupported construct")
 
-// Error is a failure to emit. Func names the function being emitted, if any.
+// Codes of the errors Emit returns.
+const (
+	// CodeInvalid is a module the verifier rejects, an option out of range or a limit of this back end.
+	CodeInvalid diag.Code = "OSH5001"
+	// CodeUnsupported is a construct SPIR-V cannot express (or this back end does not yet).
+	CodeUnsupported = diag.CodeLowerUnsupported
+	// CodeInternal is a defect in this back end.
+	CodeInternal = diag.CodeInternal
+)
+
+// Error is a failure to emit, in the one shape every back end uses. Func names the function being emitted,
+// if any; Pos is the HLSL position of the construct when the IR carries one. An error with Code
+// CodeUnsupported matches ErrUnsupported.
 type Error struct {
-	Func        string
-	Pos         ir.Pos
-	Msg         string
-	Unsupported bool
+	Code diag.Code
+	Func string
+	Pos  ir.Pos
+	Msg  string
+	all  []*Error
 }
 
-// Error implements error: it describes what went wrong.
+// Error implements error: "spirv: file:line:col: OSHnnnn: @func: message", leaving out what is unknown.
 func (e *Error) Error() string {
 	var sb strings.Builder
+	sb.WriteString("spirv: ")
 	if e.Pos.Line != 0 {
 		sb.WriteString(e.Pos.String() + ": ")
 	}
+	sb.WriteString(string(e.Code) + ": ")
 	if e.Func != "" {
 		sb.WriteString("@" + e.Func + ": ")
 	}
@@ -66,7 +101,15 @@ func (e *Error) Error() string {
 }
 
 // Is reports ErrUnsupported for refusals.
-func (e *Error) Is(t error) bool { return t == ErrUnsupported && e.Unsupported }
+func (e *Error) Is(t error) bool { return t == ErrUnsupported && e.Code == CodeUnsupported }
+
+// Refusals returns every failure found, in order: the error itself when it is the only one.
+func (e *Error) Refusals() []*Error {
+	if len(e.all) > 0 {
+		return e.all
+	}
+	return []*Error{e}
+}
 
 // maxIDs is the Vulkan limit on SPIR-V result ids.
 const maxIDs = 4194303
@@ -81,6 +124,7 @@ type emitter struct {
 	m         *ir.Module
 	ts        *ir.Types
 	opt       Options
+	only      *ir.EntryPoint // the entry point this module holds
 	ver       uint32
 	err       error
 
@@ -112,14 +156,14 @@ func (e *emitter) fail(pos ir.Pos, format string, a ...any) {
 		if e.fs != nil {
 			fn = e.fs.f.Name
 		}
-		e.err = &Error{Func: fn, Pos: pos, Msg: fmt.Sprintf(format, a...)}
+		e.err = &Error{Code: CodeInvalid, Func: fn, Pos: pos, Msg: fmt.Sprintf(format, a...)}
 	}
 }
 
 func (e *emitter) unsupported(pos ir.Pos, format string, a ...any) {
 	if e.err == nil {
 		e.fail(pos, format, a...)
-		e.err.(*Error).Unsupported = true
+		e.err.(*Error).Code = CodeUnsupported
 	}
 }
 
@@ -157,12 +201,11 @@ func strWords(s string) []uint32 {
 	return w
 }
 
-// Emit compiles the module's entry points to SPIR-V and returns the binary in little-endian words.
-// The module is verified first; a verification failure is returned as the *ir.VerifyError.
+// Emit compiles the module's entry points to SPIR-V, one module per entry point. The module is verified first; a verification failure is returned as the *ir.VerifyError.
 // A construct the back end cannot express fails with an *Error that matches ErrUnsupported.
-func Emit(m *ir.Module, opt Options) ([]byte, error) {
+func Emit(m *ir.Module, opt Options) (*Result, error) {
 	if m == nil {
-		return nil, &Error{Msg: "nil module"}
+		return nil, &Error{Code: CodeInvalid, Msg: "nil module"}
 	}
 	if err := ir.Verify(m); err != nil {
 		return nil, err
@@ -171,9 +214,31 @@ func Emit(m *ir.Module, opt Options) ([]byte, error) {
 		opt.Version = V15
 	}
 	if opt.Version < V13 || opt.Version > V16 || opt.Version&0xff != 0 {
-		return nil, &Error{Msg: fmt.Sprintf("unsupported SPIR-V version %#x (1.3 to 1.6)", uint32(opt.Version))}
+		return nil, &Error{Code: CodeInvalid, Msg: fmt.Sprintf("unsupported SPIR-V version %#x (1.3 to 1.6)", uint32(opt.Version))}
 	}
-	e := &emitter{m: m, ts: m.Types, opt: opt, ver: uint32(opt.Version),
+	var res Result
+	for _, en := range m.Entries {
+		if opt.EntryPoint != "" && en.Name != opt.EntryPoint {
+			continue
+		}
+		code, err := emitEntry(m, opt, en)
+		if err != nil {
+			return nil, err
+		}
+		res.Entries = append(res.Entries, Entry{Name: en.Name, Stage: en.Stage, Code: code})
+	}
+	if len(res.Entries) == 0 {
+		if opt.EntryPoint != "" {
+			return nil, &Error{Code: CodeInvalid, Msg: fmt.Sprintf("no entry point named %q", opt.EntryPoint)}
+		}
+		return nil, &Error{Code: CodeInvalid, Msg: "module has no entry points"}
+	}
+	return &res, nil
+}
+
+// emitEntry writes the module of one entry point.
+func emitEntry(m *ir.Module, opt Options, en *ir.EntryPoint) ([]byte, error) {
+	e := &emitter{m: m, ts: m.Types, opt: opt, ver: uint32(opt.Version), only: en,
 		caps: map[uint32]bool{capShader: true}, exts: map[string]bool{},
 		tyID: map[*ir.Type]uint32{}, blockTy: map[*ir.Type]uint32{}, ptrTy: map[ptrKey]uint32{}, simgTy: map[uint32]uint32{},
 		fnTy: map[string]uint32{}, constID: map[string]uint32{}, globalID: map[*ir.Global]uint32{}, specID: map[*ir.SpecConst]uint32{}}
@@ -235,20 +300,7 @@ func (e *emitter) reach(entries []*ir.EntryPoint) (funcs []*ir.Func, globals map
 }
 
 func (e *emitter) run() []byte {
-	var entries []*ir.EntryPoint
-	for _, en := range e.m.Entries {
-		if e.opt.EntryPoint == "" || en.Name == e.opt.EntryPoint {
-			entries = append(entries, en)
-		}
-	}
-	if len(entries) == 0 {
-		if e.opt.EntryPoint != "" {
-			e.fail(ir.Pos{}, "no entry point named %q", e.opt.EntryPoint)
-		} else {
-			e.fail(ir.Pos{}, "module has no entry points")
-		}
-		return nil
-	}
+	entries := []*ir.EntryPoint{e.only}
 	funcs, used := e.reach(entries)
 	for _, f := range funcs {
 		for _, b := range f.Blocks {
@@ -343,7 +395,7 @@ func (e *emitter) assemble() []byte {
 }
 
 func (e *emitter) name(id uint32, s string) {
-	if e.opt.DebugNames && s != "" {
+	if !e.opt.DropNames && s != "" {
 		put(&e.debug, opName, append([]uint32{id}, strWords(s)...)...)
 	}
 }

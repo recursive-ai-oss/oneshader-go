@@ -4,7 +4,7 @@ import (
 	"math"
 	"strconv"
 
-	"recursiveai.org/go/oneshader/internal/core"
+	"recursiveai.org/go/oneshader/diag"
 	"recursiveai.org/go/oneshader/layout"
 	"recursiveai.org/go/oneshader/syntax"
 )
@@ -104,7 +104,7 @@ func (fc *fnCtx) binary(x *syntax.BinaryExpr) operand {
 		return errOp()
 	}
 	if l.heap || r.heap {
-		c.errorf(core.SemBadOperator, x.Span(), "a descriptor heap element cannot be used in '%s'; assign it to a resource variable first", x.Op)
+		c.errorf(diag.CodeBadOperator, x.Span(), "a descriptor heap element cannot be used in '%s'; assign it to a resource variable first", x.Op)
 		return errOp()
 	}
 	if st, ok := l.t.(*layout.Struct); ok {
@@ -114,11 +114,11 @@ func (fc *fnCtx) binary(x *syntax.BinaryExpr) operand {
 	}
 	res, opT, ok, trunc := binaryResult(x.Op, l.t, r.t)
 	if !ok {
-		c.errorf(core.SemBadOperator, x.Span(), "operator '%s' cannot be applied to '%s' and '%s'%s", x.Op, l.t.String(), r.t.String(), opHint(x.Op, l.t, r.t))
+		c.errorf(diag.CodeBadOperator, x.Span(), "operator '%s' cannot be applied to '%s' and '%s'%s", x.Op, l.t.String(), r.t.String(), opHint(x.Op, l.t, r.t))
 		return errOp()
 	}
 	if trunc {
-		c.warnf(core.SemImplicitTruncation, x.Span(), "implicit truncation: the longer vector in '%s' is cut to the size of the shorter", x.Op)
+		c.warnf(diag.CodeImplicitTruncation, x.Span(), "implicit truncation: the longer vector in '%s' is cut to the size of the shorter", x.Op)
 	}
 	out := operand{t: res}
 	if l.cv != nil && r.cv != nil {
@@ -323,7 +323,7 @@ func (fc *fnCtx) unary(x *syntax.UnaryExpr) operand {
 					return res
 				}
 			}
-			c.errorf(core.SemBadOperator, x.Span(), "operator '%s' cannot be applied to '%s'", x.Op, v.t.String())
+			c.errorf(diag.CodeBadOperator, x.Span(), "operator '%s' cannot be applied to '%s'", x.Op, v.t.String())
 			return errOp()
 		}
 		t := v.t
@@ -346,7 +346,7 @@ func (fc *fnCtx) unary(x *syntax.UnaryExpr) operand {
 	case "!":
 		k, _, r, cc := shapeOf(v.t)
 		if k == shNone {
-			c.errorf(core.SemBadOperator, x.Span(), "operator '!' cannot be applied to '%s'; it needs a bool or a number", v.t.String())
+			c.errorf(diag.CodeBadOperator, x.Span(), "operator '!' cannot be applied to '%s'; it needs a bool or a number", v.t.String())
 			return errOp()
 		}
 		out := operand{t: makeShape(k, tBool, r, cc)}
@@ -356,7 +356,7 @@ func (fc *fnCtx) unary(x *syntax.UnaryExpr) operand {
 		return out
 	case "~":
 		if !isIntegerLike(v.t, true) {
-			c.errorf(core.SemBadOperator, x.Span(), "operator '~' needs an integer operand, not '%s'; convert with asint/asuint or a cast", v.t.String())
+			c.errorf(diag.CodeBadOperator, x.Span(), "operator '~' needs an integer operand, not '%s'; convert with asint/asuint or a cast", v.t.String())
 			return errOp()
 		}
 		out := operand{t: v.t}
@@ -368,11 +368,11 @@ func (fc *fnCtx) unary(x *syntax.UnaryExpr) operand {
 	// ++ and --
 	k, e, _, _ := shapeOf(v.t)
 	if k == shNone || e.ScalarKind() == layout.Bool {
-		c.errorf(core.SemBadOperator, x.Span(), "operator '%s' needs a numeric variable, not '%s'", incName(x.Op), v.t.String())
+		c.errorf(diag.CodeBadOperator, x.Span(), "operator '%s' needs a numeric variable, not '%s'", incName(x.Op), v.t.String())
 		return errOp()
 	}
 	if !v.lv {
-		c.errorf(core.SemNotAssignable, x.X.Span(), "'%s' needs a variable to modify; this expression cannot be assigned to", incName(x.Op))
+		c.errorf(diag.CodeNotAssignable, x.X.Span(), "'%s' needs a variable to modify; this expression cannot be assigned to", incName(x.Op))
 		return errOp()
 	}
 	return operand{t: v.t}
@@ -399,7 +399,7 @@ func (fc *fnCtx) assign(x *syntax.AssignExpr) operand {
 		} else if isConstTarget(fc, x.Target) {
 			why = "it is const"
 		}
-		c.errorf(core.SemNotAssignable, x.Target.Span(), "cannot assign: %s", why)
+		c.errorf(diag.CodeNotAssignable, x.Target.Span(), "cannot assign: %s", why)
 		return operand{t: t.t}
 	}
 	if x.Op == "=" {
@@ -421,7 +421,7 @@ func (fc *fnCtx) assign(x *syntax.AssignExpr) operand {
 	}
 	_, _, ok, _ := binaryResult(bop, t.t, v.t)
 	if !ok {
-		c.errorf(core.SemBadOperator, x.Span(), "operator '%s' cannot be applied to '%s' and '%s'%s", x.Op, t.t.String(), v.t.String(), opHint(bop, t.t, v.t))
+		c.errorf(diag.CodeBadOperator, x.Span(), "operator '%s' cannot be applied to '%s' and '%s'%s", x.Op, t.t.String(), v.t.String(), opHint(bop, t.t, v.t))
 		return operand{t: t.t}
 	}
 	return operand{t: t.t}
@@ -457,7 +457,7 @@ func (fc *fnCtx) cond(x *syntax.CondExpr) operand {
 	b := fc.expr(x.Else)
 	if !cd.bad() {
 		if k, _, _, _ := shapeOf(cd.t); k == shNone {
-			c.errorf(core.SemTypeMismatch, x.Cond.Span(), "the condition of '?:' must be a bool or a number, not '%s'", cd.t.String())
+			c.errorf(diag.CodeTypeMismatch, x.Cond.Span(), "the condition of '?:' must be a bool or a number, not '%s'", cd.t.String())
 		}
 	}
 	if a.bad() || b.bad() {
@@ -478,7 +478,7 @@ func (fc *fnCtx) cond(x *syntax.CondExpr) operand {
 			} else if _, _, ok3 := convCost(a.t, b.t); ok3 {
 				t = b.t
 			} else {
-				c.errorf(core.SemTypeMismatch, x.Span(), "the two branches of '?:' have types '%s' and '%s', which have no common type", a.t.String(), b.t.String())
+				c.errorf(diag.CodeTypeMismatch, x.Span(), "the two branches of '?:' have types '%s' and '%s', which have no common type", a.t.String(), b.t.String())
 				return errOp()
 			}
 		} else {
@@ -519,7 +519,7 @@ func (fc *fnCtx) sizeof(x *syntax.SizeofExpr) operand {
 	}
 	l, err := layout.Compute(t, layout.RulesStorage, layout.Options{Enable16BitTypes: c.opts.Enable16BitTypes, DefaultMatrixPacking: c.packing})
 	if err != nil {
-		c.errorf(core.SemBadType, x.Span(), "sizeof is not defined for '%s'", t.String())
+		c.errorf(diag.CodeBadType, x.Span(), "sizeof is not defined for '%s'", t.String())
 		return operand{t: tUInt}
 	}
 	size := l.Size
@@ -635,7 +635,7 @@ func (fc *fnCtx) member(x *syntax.MemberExpr) operand {
 	}
 	name := x.Member.Text
 	bad := func(format string, a ...any) operand {
-		c.errorf(core.SemBadMember, x.Member.Span, format, a...)
+		c.errorf(diag.CodeBadMember, x.Member.Span, format, a...)
 		return errOp()
 	}
 	switch t := base.t.(type) {
@@ -691,7 +691,7 @@ func (fc *fnCtx) member(x *syntax.MemberExpr) operand {
 				}
 				return op
 			case *FuncSet:
-				c.errorf(core.SemBadMember, x.Member.Span, "'%s' is a method of '%s'; call it with arguments, for example %s.%s(...)", name, t.Name, "obj", name)
+				c.errorf(diag.CodeBadMember, x.Member.Span, "'%s' is a method of '%s'; call it with arguments, for example %s.%s(...)", name, t.Name, "obj", name)
 				return errOp()
 			}
 		}
@@ -767,7 +767,7 @@ func (fc *fnCtx) index(x *syntax.IndexExpr) operand {
 		}
 		k, e, _, _ := shapeOf(idx.t)
 		if k == shNone || (!vector && k != shScalar) || e.ScalarKind() == layout.Bool {
-			c.errorf(core.SemTypeMismatch, x.Index.Span(), "an index must be an integer, not '%s'", idx.t.String())
+			c.errorf(diag.CodeTypeMismatch, x.Index.Span(), "an index must be an integer, not '%s'", idx.t.String())
 		}
 	}
 	switch t := base.t.(type) {
@@ -796,7 +796,7 @@ func (fc *fnCtx) index(x *syntax.IndexExpr) operand {
 		case t.Resource == layout.ConstantBuffer:
 			return operand{t: t.Element}
 		}
-		c.errorf(core.SemBadOperator, x.Span(), "'%s' cannot be indexed with []; use Load(byteOffset)", t.String())
+		c.errorf(diag.CodeBadOperator, x.Span(), "'%s' cannot be indexed with []; use Load(byteOffset)", t.String())
 		return errOp()
 	}
 	if st, ok := base.t.(*layout.Struct); ok {
@@ -804,7 +804,7 @@ func (fc *fnCtx) index(x *syntax.IndexExpr) operand {
 			return res
 		}
 	}
-	c.errorf(core.SemBadOperator, x.Span(), "'%s' cannot be indexed with []", base.t.String())
+	c.errorf(diag.CodeBadOperator, x.Span(), "'%s' cannot be indexed with []", base.t.String())
 	return errOp()
 }
 
@@ -840,7 +840,7 @@ func (fc *fnCtx) constructValue(at syntax.Node, t layout.Type, argExprs []syntax
 		for i, a := range args {
 			n := numComponents(a.t)
 			if n == 0 {
-				c.errorf(core.SemTypeMismatch, argExprs[i].Span(), "cannot convert '%s' to a component of '%s'", a.t.String(), t.String())
+				c.errorf(diag.CodeTypeMismatch, argExprs[i].Span(), "cannot convert '%s' to a component of '%s'", a.t.String(), t.String())
 				return operand{t: t}
 			}
 			have += n
@@ -848,16 +848,16 @@ func (fc *fnCtx) constructValue(at syntax.Node, t layout.Type, argExprs []syntax
 		_, isScalar := t.(*layout.ScalarType)
 		switch {
 		case len(args) == 0:
-			c.errorf(core.SemArgumentCount, at.Span(), "'%s' constructor needs arguments: %d value%s", t.String(), need, plural(need))
+			c.errorf(diag.CodeArgumentCount, at.Span(), "'%s' constructor needs arguments: %d value%s", t.String(), need, plural(need))
 		case isScalar && len(args) != 1:
-			c.errorf(core.SemArgumentCount, at.Span(), "'%s' takes 1 argument, %d were given", t.String(), len(args))
+			c.errorf(diag.CodeArgumentCount, at.Span(), "'%s' takes 1 argument, %d were given", t.String(), len(args))
 		case len(args) == 1 && numComponents(args[0].t) == 1:
 			// splat
 		case len(args) == 1 && numComponents(args[0].t) >= need && isScalar:
 		case len(args) == 1 && numComponents(args[0].t) > 1 && numComponents(args[0].t) < need:
-			c.errorf(core.SemArgumentCount, at.Span(), "'%s' needs %d values and %d were given", t.String(), need, have)
+			c.errorf(diag.CodeArgumentCount, at.Span(), "'%s' needs %d values and %d were given", t.String(), need, have)
 		case have != need && !(len(args) == 1 && have >= need):
-			c.errorf(core.SemArgumentCount, at.Span(), "'%s' needs %d values and %d were given", t.String(), need, have)
+			c.errorf(diag.CodeArgumentCount, at.Span(), "'%s' needs %d values and %d were given", t.String(), need, have)
 		}
 		var cv *ConstValue
 		if len(args) == 1 && args[0].cv != nil && isScalar {
@@ -877,7 +877,7 @@ func (fc *fnCtx) constructValue(at syntax.Node, t layout.Type, argExprs []syntax
 		}
 		nf := len(tt.Fields)
 		if len(args) > nf {
-			c.errorf(core.SemArgumentCount, at.Span(), "'%s' has %d members and %d values were given", tt.Name, nf, len(args))
+			c.errorf(diag.CodeArgumentCount, at.Span(), "'%s' has %d members and %d values were given", tt.Name, nf, len(args))
 			return operand{t: t}
 		}
 		for i, a := range args {
@@ -887,7 +887,7 @@ func (fc *fnCtx) constructValue(at syntax.Node, t layout.Type, argExprs []syntax
 	case *layout.ArrayType:
 		return operand{t: t}
 	}
-	c.errorf(core.SemBadType, at.Span(), "'%s' cannot be constructed", t.String())
+	c.errorf(diag.CodeBadType, at.Span(), "'%s' cannot be constructed", t.String())
 	return operand{t: t}
 }
 

@@ -184,7 +184,7 @@ func (e *emitter) mkType(t *ir.Type, block bool) uint32 {
 		}
 		e.name(id, t.Name)
 		for i, f := range t.Fields {
-			if e.opt.DebugNames && f.Name != "" {
+			if !e.opt.DropNames && f.Name != "" {
 				put(&e.debug, opMemberName, append([]uint32{id, uint32(i)}, strWords(f.Name)...)...)
 			}
 			if !t.Layout {

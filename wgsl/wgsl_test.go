@@ -77,13 +77,13 @@ func TestModules(t *testing.T) {
 			var all strings.Builder
 			_, isRefused := refused[c.name]
 			for _, en := range m.Entries {
-				res, err := wgsl.Emit(m, wgsl.Options{EntryPoint: en.Name})
+				res, err := wgslEmit(m, wgsl.Options{EntryPoint: en.Name})
 				if want, ok := refused[c.name]; ok {
 					var we *wgsl.Error
-					if !errors.Is(err, wgsl.ErrUnsupported) || !errors.As(err, &we) || len(we.Diagnostics) != want {
+					if !errors.Is(err, wgsl.ErrUnsupported) || !errors.As(err, &we) || len(wgslRefusals(we)) != want {
 						t.Fatalf("want %d refusals, got %v", want, err)
 					}
-					for _, d := range we.Diagnostics {
+					for _, d := range wgslRefusals(we) {
 						if d.Code != "OSH5202" {
 							t.Fatalf("diagnostic %v", d)
 						}
@@ -97,8 +97,8 @@ func TestModules(t *testing.T) {
 				naga(t, c.name+"_"+en.Name, text)
 				// deterministic, also across a print/parse round trip
 				// (the text form keeps no parameter names, so compare without names)
-				first, _ := wgsl.Emit(m, wgsl.Options{EntryPoint: en.Name, DropNames: true})
-				again, err := wgsl.Emit(m2, wgsl.Options{EntryPoint: en.Name, DropNames: true})
+				first, _ := wgslEmit(m, wgsl.Options{EntryPoint: en.Name, DropNames: true})
+				again, err := wgslEmit(m2, wgsl.Options{EntryPoint: en.Name, DropNames: true})
 				if err != nil || first == nil || string(again.Text) != string(first.Text) {
 					if again != nil {
 						t.Logf("first:\n%s\nsecond:\n%s", first.Text, again.Text)

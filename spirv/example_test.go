@@ -22,7 +22,7 @@ func Example() {
 	b.Store(b.Chain(g, m.Int(0), m.Int(0)), m.Float(1))
 	b.Ret(nil)
 	m.AddEntry("main", ir.StageCompute, f).WorkgroupSize = [3]int{1, 1, 1}
-	bin, err := spirv.Emit(m, spirv.Options{})
+	bin, err := spvEmit(m, spirv.Options{})
 	if err != nil {
 		panic(err)
 	}

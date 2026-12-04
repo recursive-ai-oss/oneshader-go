@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -52,7 +53,7 @@ func twoEntries(t testing.TB) *ir.Module {
 func TestHeaderAndVersions(t *testing.T) {
 	m := twoEntries(t)
 	for _, v := range []spirv.Version{spirv.V13, spirv.V14, spirv.V15, spirv.V16} {
-		bin, err := spirv.Emit(m, spirv.Options{Version: v})
+		bin, err := spvEmitOf(m, spirv.Options{Version: v}, "a")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -87,20 +88,37 @@ func TestEntryPointSelection(t *testing.T) {
 		}
 		return n
 	}
-	if count(all, 15) != 2 || count(only, 15) != 1 {
-		t.Errorf("OpEntryPoint counts: all %d, only %d", count(all, 15), count(only, 15))
+	// An empty EntryPoint emits every entry point, each in a module of its own.
+	if len(all.Entries) != 2 || all.Entries[0].Name != "a" || all.Entries[1].Name != "b" || len(only.Entries) != 1 {
+		t.Fatalf("entries: all %d, only %d", len(all.Entries), len(only.Entries))
 	}
-	if len(only) >= len(all) {
-		t.Errorf("one entry point should be smaller than two")
+	for _, e := range all.Entries {
+		if count(e.Code, 15) != 1 {
+			t.Errorf("%s: OpEntryPoint count %d, want 1", e.Name, count(e.Code, 15))
+		}
+		validate(t, e.Code, spirv.V15)
 	}
-	if !bytes.Contains(only, []byte("b\x00")) || bytes.Contains(only, []byte("a\x00\x00\x00")) && false {
+	if !bytes.Equal(only.Entries[0].Code, all.Entries[1].Code) || only.Entries[0].Name != "b" {
+		t.Errorf("selecting b gives a different module than b among all")
+	}
+	if !bytes.Contains(only.Entries[0].Code, []byte("b\x00")) {
 		t.Errorf("selected module lacks entry name")
 	}
 	if _, err := spirv.Emit(m, spirv.Options{EntryPoint: "nope"}); err == nil || !strings.Contains(err.Error(), "nope") {
 		t.Errorf("unknown entry point: %v", err)
 	}
-	validate(t, all, spirv.V15)
-	validate(t, only, spirv.V15)
+}
+
+func TestDropNamesChangesOnlyNames(t *testing.T) {
+	m := twoEntries(t)
+	plain, _ := spvEmitOf(m, spirv.Options{DropNames: true}, "a")
+	named, err := spvEmitOf(m, spirv.Options{}, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(named) <= len(plain) || bytes.Contains(plain, []byte("out_t")) || !bytes.Contains(named, []byte("out_t")) {
+		t.Errorf("names: dropped %d bytes, kept %d", len(plain), len(named))
+	}
 }
 
 func TestInterfaceListGrowsWithVersion(t *testing.T) {
@@ -116,7 +134,7 @@ func TestInterfaceListGrowsWithVersion(t *testing.T) {
 	x.m.AddEntry("main", ir.StageCompute, f).WorkgroupSize = [3]int{1, 1, 1}
 	m := x.done()
 	iface := func(v spirv.Version) int {
-		bin, err := spirv.Emit(m, spirv.Options{Version: v})
+		bin, err := spvEmit(m, spirv.Options{Version: v})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -133,18 +151,6 @@ func TestInterfaceListGrowsWithVersion(t *testing.T) {
 	}
 	if a, b := iface(spirv.V13), iface(spirv.V14); a != 1 || b != 2 {
 		t.Errorf("interface sizes: 1.3 has %d (want 1), 1.4 has %d (want 2)", a, b)
-	}
-}
-
-func TestDebugNamesChangeOnlyNames(t *testing.T) {
-	m := twoEntries(t)
-	plain, _ := spirv.Emit(m, spirv.Options{})
-	named, err := spirv.Emit(m, spirv.Options{DebugNames: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(named) <= len(plain) || bytes.Contains(plain, []byte("out_t")) || !bytes.Contains(named, []byte("out_t")) {
-		t.Errorf("debug names: plain %d bytes, named %d", len(plain), len(named))
 	}
 }
 
@@ -208,13 +214,31 @@ func TestAggregateCopyIsBounded(t *testing.T) {
 
 func TestLargeModuleValidates(t *testing.T) {
 	m := largeModule(t, 60, 120)
-	bin, err := spirv.Emit(m, spirv.Options{})
+	bin, err := spvEmit(m, spirv.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	validate(t, bin, spirv.V15)
-	again, _ := spirv.Emit(m, spirv.Options{})
+	again, _ := spvEmit(m, spirv.Options{})
 	if !bytes.Equal(bin, again) {
 		t.Fatal("not deterministic")
 	}
+}
+
+// spvEmit emits a module with one entry point and returns its code.
+func spvEmit(m *ir.Module, opt spirv.Options) ([]byte, error) {
+	res, err := spirv.Emit(m, opt)
+	if err != nil {
+		return nil, err
+	}
+	if len(res.Entries) != 1 {
+		return nil, fmt.Errorf("%d entry points, want 1", len(res.Entries))
+	}
+	return res.Entries[0].Code, nil
+}
+
+// spvEmitOf emits the named entry point of a module and returns its code.
+func spvEmitOf(m *ir.Module, opt spirv.Options, entry string) ([]byte, error) {
+	opt.EntryPoint = entry
+	return spvEmit(m, opt)
 }

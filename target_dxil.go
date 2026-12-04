@@ -1,8 +1,8 @@
 package oneshader
 
 import (
+	"recursiveai.org/go/oneshader/diag"
 	"recursiveai.org/go/oneshader/dxil"
-	"recursiveai.org/go/oneshader/internal/core"
 	"recursiveai.org/go/oneshader/internal/lower"
 )
 
@@ -14,7 +14,7 @@ var dxilMinShaderModel int
 // Resources keep their Vulkan set and binding as the register space and register (DXC's -fvk-*-shift
 // defaults reversed), the push-constant block is a constant buffer in register space 0xFFFFFFE0, and every
 // storage buffer is a raw (byte-address) buffer, so the byte layout equals the SPIR-V one.
-func emitDXIL(res *Result, c *config, bag *core.Bag, lr *lower.Result) {
+func emitDXIL(res *Result, c *config, bag *diag.Bag, lr *lower.Result) {
 	if len(lr.Module.Entries) == 0 {
 		return // a library of functions: nothing to emit, as for the other targets
 	}
@@ -22,7 +22,7 @@ func emitDXIL(res *Result, c *config, bag *core.Bag, lr *lower.Result) {
 	if err != nil {
 		me, ok := err.(*dxil.Error)
 		if !ok {
-			bag.Add(Diagnostic{Severity: SeverityError, Code: core.SemInternal, Message: err.Error(), Span: Span{File: c.name, Line: 1, Column: 1}})
+			bag.Add(Diagnostic{Severity: SeverityError, Code: diag.CodeInternal, Message: err.Error(), Span: Span{File: c.name, Line: 1, Column: 1}})
 			return
 		}
 		list := me.All
@@ -30,7 +30,7 @@ func emitDXIL(res *Result, c *config, bag *core.Bag, lr *lower.Result) {
 			list = []*dxil.Error{me}
 		}
 		for _, x := range list {
-			d := Diagnostic{Severity: SeverityError, Code: x.Code, Message: x.Msg, Span: Span{File: c.name, Line: 1, Column: 1}}
+			d := Diagnostic{Severity: SeverityError, Code: diag.Code(x.Code), Message: x.Msg, Span: Span{File: c.name, Line: 1, Column: 1}}
 			if x.Func != "" {
 				d.Message = "in " + x.Func + ": " + x.Msg
 			}

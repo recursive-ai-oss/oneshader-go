@@ -23,15 +23,15 @@ func FuzzEmit(f *testing.F) {
 		}
 		for _, e := range m.Entries {
 			opt := wgsl.Options{EntryPoint: e.Name}
-			a, err := wgsl.Emit(m, opt)
+			a, err := wgslEmit(m, opt)
 			if err != nil {
 				var we *wgsl.Error
-				if !errors.As(err, &we) || len(we.Diagnostics) == 0 && strings.Contains(we.Msg, "internal error") {
+				if !errors.As(err, &we) || len(wgslRefusals(we)) == 0 && strings.Contains(we.Msg, "internal error") {
 					t.Fatalf("entry %s: %v", e.Name, err)
 				}
 				continue
 			}
-			b, err := wgsl.Emit(m, opt)
+			b, err := wgslEmit(m, opt)
 			if err != nil || !bytes.Equal(a.Text, b.Text) {
 				t.Fatalf("entry %s: second emit differs (%v)", e.Name, err)
 			}

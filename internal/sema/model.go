@@ -5,7 +5,7 @@
 package sema
 
 import (
-	"recursiveai.org/go/oneshader/internal/core"
+	"recursiveai.org/go/oneshader/diag"
 	"recursiveai.org/go/oneshader/layout"
 	"recursiveai.org/go/oneshader/syntax"
 )
@@ -20,10 +20,10 @@ type Options struct {
 	// MaxInstantiationDepth bounds nested template instantiation (default 64).
 	MaxInstantiationDepth int
 	// MaxTemplateInstantiations bounds the distinct template instantiations of one file (default
-	// core.DefaultMaxTemplateInstantiations).
+	// the default).
 	MaxTemplateInstantiations int
 	// MaxArrayBytes bounds the size in bytes of one array (all dimensions) or struct (default
-	// core.DefaultMaxArrayBytes).
+	// the default).
 	MaxArrayBytes int64
 	// WarnSharedWebGPU and WarnSharedMetal ask for warning OSH0369 when an entry point's groupshared
 	// memory is more than WebGPU (16384 bytes) or Metal (32768 bytes) guarantee.
@@ -70,7 +70,7 @@ type Var struct {
 	Type layout.Type
 	Kind VarKind
 	Mods syntax.Modifiers
-	Span core.Span
+	Span diag.Span
 	Decl *syntax.Declarator
 	Init syntax.Expr
 	// Const is the compile-time value of a constant with a constant initializer.
@@ -143,9 +143,9 @@ type Func struct {
 	declared bool
 	scope    *scope
 	tmpl     *funcTemplate
-	discards []core.Span
-	barriers []core.Span
-	nameSpan core.Span
+	discards []diag.Span
+	barriers []diag.Span
+	nameSpan diag.Span
 	called   bool
 }
 

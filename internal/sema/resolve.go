@@ -3,7 +3,7 @@ package sema
 import (
 	"strings"
 
-	"recursiveai.org/go/oneshader/internal/core"
+	"recursiveai.org/go/oneshader/diag"
 	"recursiveai.org/go/oneshader/layout"
 	"recursiveai.org/go/oneshader/syntax"
 )
@@ -155,16 +155,16 @@ func (c *checker) resolveNamedUncached(sc *scope, nt *syntax.NamedType, body *Bo
 	}
 	sym := c.lookupQualified(sc, q, true)
 	if sym == nil {
-		c.errorf(core.SemUndeclared, nt.Span(), "'%s' is not declared", q.String())
+		c.errorf(diag.CodeUndeclared, nt.Span(), "'%s' is not declared", q.String())
 		return tErr
 	}
 	// An enum's own name reached through a qualified path is a type; "E::A" is a value and not valid here.
 	return c.typeFromSym(sc, sym, nt, q.String(), nt.Span(), body)
 }
 
-func (c *checker) scalarOrDisabled(name string, sp core.Span, s *layout.ScalarType) layout.Type {
+func (c *checker) scalarOrDisabled(name string, sp diag.Span, s *layout.ScalarType) layout.Type {
 	if needs16(name) && !c.opts.Enable16BitTypes {
-		c.errorf(core.SemSixteenBitTypesOff, sp, "'%s' is a 16-bit type; turn on 16-bit types (Enable16BitTypes, or -enable-16bit-types on the command line) to use it", name)
+		c.errorf(diag.CodeSixteenBitTypesOff, sp, "'%s' is a 16-bit type; turn on 16-bit types (Enable16BitTypes, or -enable-16bit-types on the command line) to use it", name)
 	}
 	return s
 }
@@ -181,7 +181,7 @@ func (c *checker) undeclaredType(sc *scope, id syntax.Ident) {
 	if s := suggest(id.Text, cand); s != "" {
 		msg = "'" + id.Text + "' is not declared. Did you mean '" + s + "'?"
 	}
-	c.errorf(core.SemUndeclared, id.Span, "%s", msg)
+	c.errorf(diag.CodeUndeclared, id.Span, "%s", msg)
 }
 
 var builtinTypeNames = []string{"float", "float2", "float3", "float4", "int", "int2", "int3", "int4", "uint", "uint2", "uint3",
@@ -189,17 +189,17 @@ var builtinTypeNames = []string{"float", "float2", "float3", "float4", "int", "i
 	"RWTexture2D", "StructuredBuffer", "RWStructuredBuffer", "ByteAddressBuffer", "RWByteAddressBuffer", "SamplerState",
 	"SamplerComparisonState", "ConstantBuffer"}
 
-func (c *checker) typeFromSym(sc *scope, sym any, nt *syntax.NamedType, name string, sp core.Span, body *Body) layout.Type {
+func (c *checker) typeFromSym(sc *scope, sym any, nt *syntax.NamedType, name string, sp diag.Span, body *Body) layout.Type {
 	ts, ok := sym.(*TypeSym)
 	if !ok {
-		c.errorf(core.SemUndeclared, sp, "'%s' is not a type", name)
+		c.errorf(diag.CodeUndeclared, sp, "'%s' is not a type", name)
 		return tErr
 	}
 	if ts.Tmpl != nil {
 		return c.instantiateStruct(sc, ts.Tmpl, nt.Args, nt.Span(), body)
 	}
 	if len(nt.Args) > 0 {
-		c.errorf(core.SemBadType, nt.Span(), "'%s' is not a template and takes no type arguments", name)
+		c.errorf(diag.CodeBadType, nt.Span(), "'%s' is not a template and takes no type arguments", name)
 	}
 	return ts.Type
 }
@@ -215,7 +215,7 @@ func (c *checker) builtinType(sc *scope, nt *syntax.NamedType, n string, body *B
 		if s, ok := scalarByName(base); ok {
 			c.scalarOrDisabled(base, sp, s)
 			if s.ScalarKind() == layout.BFloat16 {
-				c.errorf(core.SemBadType, sp, "bfloat16_t cannot be used in vectors or matrices; use scalars or CooperativeMatrix")
+				c.errorf(diag.CodeBadType, sp, "bfloat16_t cannot be used in vectors or matrices; use scalars or CooperativeMatrix")
 				return tErr, true
 			}
 			if k == shVector {
@@ -246,7 +246,7 @@ func (c *checker) builtinType(sc *scope, nt *syntax.NamedType, n string, body *B
 	case "string":
 		return tErr, true
 	case "RaytracingAccelerationStructure", "InputPatch", "OutputPatch", "PointStream", "LineStream", "TriangleStream", "FeedbackTexture2D":
-		c.errorf(core.SemUnsupported, sp, "'%s' is not supported: only vertex, pixel and compute shaders can be compiled", n)
+		c.errorf(diag.CodeUnsupported, sp, "'%s' is not supported: only vertex, pixel and compute shaders can be compiled", n)
 		return tErr, true
 	}
 	if rk, ok := resourceKindByName(n); ok {
@@ -274,7 +274,7 @@ func (c *checker) templateArgType(sc *scope, a *syntax.TemplateArg, body *Body) 
 	if a.Type != nil {
 		return c.resolveTypeExpr(sc, a.Type, body)
 	}
-	c.errorf(core.SemBadType, a.Span(), "a type is expected here, not a value")
+	c.errorf(diag.CodeBadType, a.Span(), "a type is expected here, not a value")
 	return tErr
 }
 
@@ -292,12 +292,12 @@ func (c *checker) templateArgInt(sc *scope, a *syntax.TemplateArg, body *Body, w
 			}
 		}
 		if len(nt.Name.Parts) == 1 {
-			c.errorf(core.SemNotConstant, a.Span(), "'%s' is not a constant; %s must be an integer constant", nt.Name.String(), what)
+			c.errorf(diag.CodeNotConstant, a.Span(), "'%s' is not a constant; %s must be an integer constant", nt.Name.String(), what)
 			return 0, false
 		}
 		return fc.constIntExpr(fake, what)
 	}
-	c.errorf(core.SemNotConstant, a.Span(), "%s must be an integer constant", what)
+	c.errorf(diag.CodeNotConstant, a.Span(), "%s must be an integer constant", what)
 	return 0, false
 }
 
@@ -306,13 +306,13 @@ func (c *checker) vectorTemplate(sc *scope, nt *syntax.NamedType, body *Body) la
 		return layout.Vector(tFloat, 4)
 	}
 	if len(nt.Args) > 2 {
-		c.errorf(core.SemBadType, nt.Span(), "vector takes an element type and a size: vector<float, 4>")
+		c.errorf(diag.CodeBadType, nt.Span(), "vector takes an element type and a size: vector<float, 4>")
 		return tErr
 	}
 	et := c.templateArgType(sc, nt.Args[0], body)
 	s, ok := et.(*layout.ScalarType)
 	if !isErr(et) && !ok {
-		c.errorf(core.SemBadType, nt.Args[0].Span(), "'%s' cannot be a vector element: use a scalar type such as float or int", et.String())
+		c.errorf(diag.CodeBadType, nt.Args[0].Span(), "'%s' cannot be a vector element: use a scalar type such as float or int", et.String())
 		return tErr
 	}
 	n := int64(4)
@@ -323,7 +323,7 @@ func (c *checker) vectorTemplate(sc *scope, nt *syntax.NamedType, body *Body) la
 		}
 		n = v
 		if n < 1 || n > 4 {
-			c.errorf(core.SemBadType, nt.Args[1].Span(), "a vector has 1 to 4 components, not %d", n)
+			c.errorf(diag.CodeBadType, nt.Args[1].Span(), "a vector has 1 to 4 components, not %d", n)
 			return tErr
 		}
 	}
@@ -331,7 +331,7 @@ func (c *checker) vectorTemplate(sc *scope, nt *syntax.NamedType, body *Body) la
 		return tErr
 	}
 	if s.ScalarKind() == layout.BFloat16 {
-		c.errorf(core.SemBadType, nt.Span(), "bfloat16_t cannot be used in vectors; use scalars or CooperativeMatrix")
+		c.errorf(diag.CodeBadType, nt.Span(), "bfloat16_t cannot be used in vectors; use scalars or CooperativeMatrix")
 		return tErr
 	}
 	return layout.Vector(s, int(n))
@@ -342,13 +342,13 @@ func (c *checker) matrixTemplate(sc *scope, nt *syntax.NamedType, body *Body) la
 		return layout.Matrix(tFloat, 4, 4)
 	}
 	if len(nt.Args) > 3 {
-		c.errorf(core.SemBadType, nt.Span(), "matrix takes an element type and two sizes: matrix<float, 4, 4>")
+		c.errorf(diag.CodeBadType, nt.Span(), "matrix takes an element type and two sizes: matrix<float, 4, 4>")
 		return tErr
 	}
 	et := c.templateArgType(sc, nt.Args[0], body)
 	s, ok := et.(*layout.ScalarType)
 	if !isErr(et) && !ok {
-		c.errorf(core.SemBadType, nt.Args[0].Span(), "'%s' cannot be a matrix element: use a scalar type such as float", et.String())
+		c.errorf(diag.CodeBadType, nt.Args[0].Span(), "'%s' cannot be a matrix element: use a scalar type such as float", et.String())
 		return tErr
 	}
 	r, cc := int64(4), int64(4)
@@ -358,7 +358,7 @@ func (c *checker) matrixTemplate(sc *scope, nt *syntax.NamedType, body *Body) la
 			return tErr
 		}
 		if v < 1 || v > 4 {
-			c.errorf(core.SemBadType, nt.Args[i].Span(), "a matrix has 1 to 4 rows and columns, not %d", v)
+			c.errorf(diag.CodeBadType, nt.Args[i].Span(), "a matrix has 1 to 4 rows and columns, not %d", v)
 			return tErr
 		}
 		if i == 1 {
@@ -371,15 +371,15 @@ func (c *checker) matrixTemplate(sc *scope, nt *syntax.NamedType, body *Body) la
 		return tErr
 	}
 	if s.ScalarKind() == layout.BFloat16 {
-		c.errorf(core.SemBadType, nt.Span(), "bfloat16_t cannot be used in matrices; use scalars or CooperativeMatrix")
+		c.errorf(diag.CodeBadType, nt.Span(), "bfloat16_t cannot be used in matrices; use scalars or CooperativeMatrix")
 		return tErr
 	}
 	return layout.Matrix(s, int(r), int(cc))
 }
 
 func (c *checker) coopTemplate(sc *scope, nt *syntax.NamedType, body *Body) layout.Type {
-	bad := func(sp core.Span, f string, a ...any) layout.Type {
-		c.errorf(core.SemBadCooperativeMatrix, sp, f, a...)
+	bad := func(sp diag.Span, f string, a ...any) layout.Type {
+		c.errorf(diag.CodeBadCooperativeMatrix, sp, f, a...)
 		return tErr
 	}
 	if len(nt.Args) != 4 {
@@ -453,7 +453,7 @@ func (c *checker) resourceTemplate(sc *scope, nt *syntax.NamedType, rk layout.Re
 			return tErr
 		}
 	} else if rk == layout.ConstantBuffer || rk.IsStorageBuffer() && elem == nil {
-		c.errorf(core.SemBadType, sp, "%s needs an element type: %s<MyStruct>", rk.String(), rk.String())
+		c.errorf(diag.CodeBadType, sp, "%s needs an element type: %s<MyStruct>", rk.String(), rk.String())
 		return tErr
 	}
 	if rk == layout.Texture2DMS || rk == layout.Texture2DMSArray {
@@ -473,22 +473,22 @@ func (c *checker) resourceTemplate(sc *scope, nt *syntax.NamedType, rk layout.Re
 		switch e := elem.(type) {
 		case *layout.ScalarType:
 			if e.IsLiteral() || e.ScalarKind() == layout.BFloat16 && false {
-				c.errorf(core.SemBadType, argSpan, "'%s' cannot be a texel type", e.String())
+				c.errorf(diag.CodeBadType, argSpan, "'%s' cannot be a texel type", e.String())
 				return tErr
 			}
 		case *layout.VectorType:
 		default:
-			c.errorf(core.SemBadType, argSpan, "%s needs a scalar or vector element type such as float4, not '%s'", rk.String(), elem.String())
+			c.errorf(diag.CodeBadType, argSpan, "%s needs a scalar or vector element type such as float4, not '%s'", rk.String(), elem.String())
 			return tErr
 		}
 	case rk == layout.ConstantBuffer:
 		if _, ok := elem.(*layout.Struct); !ok {
-			c.errorf(core.SemBadType, argSpan, "ConstantBuffer needs a struct type, not '%s'; declare a struct that holds the values", elem.String())
+			c.errorf(diag.CodeBadType, argSpan, "ConstantBuffer needs a struct type, not '%s'; declare a struct that holds the values", elem.String())
 			return tErr
 		}
 	case rk.IsStorageBuffer():
 		if elem != nil && (containsResource(elem) || elem.Kind() == layout.KindVoid) {
-			c.errorf(core.SemBadType, argSpan, "%s cannot hold '%s': use a numeric type or a struct of numeric members", rk.String(), elem.String())
+			c.errorf(diag.CodeBadType, argSpan, "%s cannot hold '%s': use a numeric type or a struct of numeric members", rk.String(), elem.String())
 			return tErr
 		}
 	}
@@ -496,12 +496,12 @@ func (c *checker) resourceTemplate(sc *scope, nt *syntax.NamedType, rk layout.Re
 }
 
 // applyDims wraps base in the array dimensions of a declarator; a nil dimension is a runtime array.
-func (c *checker) applyDims(sc *scope, base layout.Type, dims []syntax.Expr, body *Body, at core.Span) layout.Type {
+func (c *checker) applyDims(sc *scope, base layout.Type, dims []syntax.Expr, body *Body, at diag.Span) layout.Type {
 	if len(dims) == 0 {
 		return base
 	}
 	if len(dims) > maxArrayDims {
-		c.errorf(core.SemLimit, at, "an array can have at most %d dimensions, this one has %d; flatten it into fewer dimensions", maxArrayDims, len(dims))
+		c.errorf(diag.CodeLimit, at, "an array can have at most %d dimensions, this one has %d; flatten it into fewer dimensions", maxArrayDims, len(dims))
 		return tErr
 	}
 	lens := make([]int, len(dims))
@@ -516,17 +516,17 @@ func (c *checker) applyDims(sc *scope, base layout.Type, dims []syntax.Expr, bod
 			return tErr
 		}
 		if v < 1 || v > maxArrayLength {
-			c.errorf(core.SemNotConstant, d.Span(), "an array size must be between 1 and %d, not %d", maxArrayLength, v)
+			c.errorf(diag.CodeNotConstant, d.Span(), "an array size must be between 1 and %d, not %d", maxArrayLength, v)
 			return tErr
 		}
 		lens[i] = int(v)
 		if total *= int(v); total > maxArrayElements {
-			c.errorf(core.SemLimit, d.Span(), "an array can have at most %d elements in all, these dimensions make more; use fewer or smaller dimensions", maxArrayElements)
+			c.errorf(diag.CodeLimit, d.Span(), "an array can have at most %d elements in all, these dimensions make more; use fewer or smaller dimensions", maxArrayElements)
 			return tErr
 		}
 	}
 	if sz, ok := c.sizeBytes(base); ok && sz > 0 && int64(total) > c.opts.MaxArrayBytes/sz {
-		c.errorf(core.SemLimit, at, "this array is more than %d bytes (Limits.MaxArrayBytes); use fewer or smaller dimensions", c.opts.MaxArrayBytes)
+		c.errorf(diag.CodeLimit, at, "this array is more than %d bytes (Limits.MaxArrayBytes); use fewer or smaller dimensions", c.opts.MaxArrayBytes)
 		return tErr
 	}
 	t := base

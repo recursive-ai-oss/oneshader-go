@@ -3,14 +3,15 @@ package syntax
 import (
 	"strconv"
 
+	"recursiveai.org/go/oneshader/diag"
 	"recursiveai.org/go/oneshader/internal/core"
 )
 
 // Bag collects diagnostics; see the root package's DiagnosticBag.
-type Bag = core.Bag
+type Bag = diag.Bag
 
 // Diagnostic is one compiler message; see the root package.
-type Diagnostic = core.Diagnostic
+type Diagnostic = diag.Diagnostic
 
 type undoRec struct {
 	idx int
@@ -42,7 +43,7 @@ type parser struct {
 // unchanged on return.
 func Parse(tokens []Token, bag *Bag, maxNesting int) *Unit {
 	if bag == nil {
-		bag = core.NewBag(0)
+		bag = diag.NewBag(0)
 	}
 	if maxNesting <= 0 {
 		maxNesting = core.DefaultMaxNesting
@@ -129,7 +130,7 @@ func (p *parser) finish(start Span) node {
 
 // ---- diagnostics and recovery ----
 
-func (p *parser) errAt(code, msg string, sp Span, tokIdx int) {
+func (p *parser) errAt(code diag.Code, msg string, sp Span, tokIdx int) {
 	if p.spec > 0 {
 		p.failed = true
 		return
@@ -138,7 +139,7 @@ func (p *parser) errAt(code, msg string, sp Span, tokIdx int) {
 		return
 	}
 	p.lastErr = tokIdx
-	p.bag.Add(Diagnostic{Severity: core.Error, Code: code, Message: msg, Span: sp})
+	p.bag.Add(Diagnostic{Severity: diag.Error, Code: code, Message: msg, Span: sp})
 }
 
 // prevEnd is the position just after the previous token.
@@ -161,7 +162,7 @@ func (p *parser) expected(what string) {
 	if p.pos > 0 && (t.Kind == EndOfFile || t.Flags&AtLineStart != 0) {
 		sp = p.prevEnd()
 	}
-	p.errAt(core.SyntaxExpected, "expected "+what+"; add it here", sp, p.pos)
+	p.errAt(diag.CodeSyntaxExpected, "expected "+what+"; add it here", sp, p.pos)
 }
 
 func (p *parser) expect(k Kind, what string) bool {
@@ -176,7 +177,7 @@ func (p *parser) expect(k Kind, what string) bool {
 func (p *parser) enter() bool {
 	p.depth++
 	if p.depth > p.maxNest {
-		p.errAt(core.SyntaxTooDeep, "this nests more than "+strconv.Itoa(p.maxNest)+
+		p.errAt(diag.CodeSyntaxTooDeep, "this nests more than "+strconv.Itoa(p.maxNest)+
 			" levels deep; flatten the code or split it into functions", p.toks[p.pos].Span, p.pos)
 		p.stopped = true
 		p.pos = len(p.toks) - 1
