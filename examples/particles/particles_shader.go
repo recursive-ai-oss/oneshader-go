@@ -105,15 +105,15 @@ const (
 
 // ParticlesBindings lists every resource of the shader in declaration order, with the stages that use each.
 var ParticlesBindings = []shader.Resource{
-	{Name: "Frame", Kind: shader.ConstantBuffer, Set: 0, Binding: 0, Count: 1, Stages: shader.StagesCompute},
-	{Name: "Particles", Kind: shader.StorageBuffer, Set: 0, Binding: 1, Count: 1, Stages: shader.StagesCompute},
+	{Name: "Frame", Kind: shader.ConstantBuffer, Count: 1, Stages: shader.StagesCompute, Slots: [shader.NumTargets]shader.Slot{shader.SPIRV: {Valid: true, Set: 0, Binding: 0}, shader.WGSL: {Valid: true, Set: 0, Binding: 0}}},
+	{Name: "Particles", Kind: shader.StorageBuffer, Count: 1, Stages: shader.StagesCompute, Slots: [shader.NumTargets]shader.Slot{shader.SPIRV: {Valid: true, Set: 0, Binding: 1}, shader.WGSL: {Valid: true, Set: 0, Binding: 1}}},
 }
 
 // ParticlesReflectionJSON is the shader's reflection as the JSON document Reflection.MarshalJSON writes; read it with json.Unmarshal into a oneshader.Reflection.
 var ParticlesReflectionJSON = genParticlesBlob0
 
 // ParticlesPushConstantsBlock says how the push-constant block Params is delivered on each target.
-var ParticlesPushConstantsBlock = shader.PushBlock{Name: "Params", Size: 8, Stages: shader.StagesCompute, HasWGSL: true, WGSLGroup: 0, WGSLBinding: 2}
+var ParticlesPushConstantsBlock = shader.PushBlock{Name: "Params", Size: 8, Stages: shader.StagesCompute, Slots: [shader.NumTargets]shader.Slot{shader.WGSL: {Valid: true, Set: 0, Binding: 2}}}
 
 // ParticlesStep is the compute entry point Step with its compiled code and interface.
 var ParticlesStep = &shader.Entry{
@@ -123,10 +123,10 @@ var ParticlesStep = &shader.Entry{
 	WGSLFunction: "Step",
 	Workgroup:    [3]uint32{64, 1, 1},
 	Used: []shader.Resource{
-		{Name: "Frame", Kind: shader.ConstantBuffer, Set: 0, Binding: 0, Count: 1, Stages: shader.StagesCompute},
-		{Name: "Particles", Kind: shader.StorageBuffer, Set: 0, Binding: 1, Count: 1, Stages: shader.StagesCompute},
+		{Name: "Frame", Kind: shader.ConstantBuffer, Count: 1, Stages: shader.StagesCompute, Slots: [shader.NumTargets]shader.Slot{shader.SPIRV: {Valid: true, Set: 0, Binding: 0}, shader.WGSL: {Valid: true, Set: 0, Binding: 0}}},
+		{Name: "Particles", Kind: shader.StorageBuffer, Count: 1, Stages: shader.StagesCompute, Slots: [shader.NumTargets]shader.Slot{shader.SPIRV: {Valid: true, Set: 0, Binding: 1}, shader.WGSL: {Valid: true, Set: 0, Binding: 1}}},
 	},
-	Push: &shader.PushBlock{Name: "Params", Size: 8, Stages: shader.StagesCompute, HasWGSL: true, WGSLGroup: 0, WGSLBinding: 2},
+	Push: &shader.PushBlock{Name: "Params", Size: 8, Stages: shader.StagesCompute, Slots: [shader.NumTargets]shader.Slot{shader.WGSL: {Valid: true, Set: 0, Binding: 2}}},
 }
 
 // ParticlesStepLayout describes the resources, push constants, vertex input and specialization constants of Step for pipeline layouts.

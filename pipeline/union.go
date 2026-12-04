@@ -158,7 +158,7 @@ func conflict(a Resource, ao string, b Resource, bo string, hint string) *Error 
 		a.Set, a.Binding, a.Name, describe(a), ao, b.Name, describe(b), bo, hint)
 }
 
-func isStorageBuf(k shader.Kind) bool {
+func isStorageBuf(k shader.ResourceKind) bool {
 	return k == shader.ReadOnlyStorageBuffer || k == shader.StorageBuffer
 }
 
@@ -262,7 +262,7 @@ func mergeMembers(q *PushBlock, p PushBlock, entry string) error {
 	return nil
 }
 
-func stageNames(s shader.Stages) []string {
+func stageNames(s shader.StageSet) []string {
 	var out []string
 	for _, st := range []shader.Stage{shader.Vertex, shader.Pixel, shader.Compute} {
 		if s.Has(st) {
@@ -273,4 +273,4 @@ func stageNames(s shader.Stages) []string {
 }
 
 // StageNames lists the stages of a set by name, in stage order.
-func StageNames(s shader.Stages) []string { return stageNames(s) }
+func StageNames(s shader.StageSet) []string { return stageNames(s) }

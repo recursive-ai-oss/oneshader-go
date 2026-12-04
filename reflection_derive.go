@@ -187,13 +187,10 @@ func deriveReflection(src string, c *config, lr *lower.Result) *Reflection {
 }
 
 func stageOf(s ir.Stage) Stage {
-	switch s {
-	case ir.StageVertex:
-		return StageVertex
-	case ir.StageFragment:
-		return StagePixel
+	if s > ir.StageCompute {
+		return StageCompute
 	}
-	return StageCompute
+	return Stage(s) // equal numbering, pinned by TestStageNumbering
 }
 
 func kindOfResource(k layout.ResourceKind) ResourceKind {

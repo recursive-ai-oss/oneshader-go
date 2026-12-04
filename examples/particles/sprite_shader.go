@@ -73,9 +73,9 @@ const (
 
 // SpriteBindings lists every resource of the shader in declaration order, with the stages that use each.
 var SpriteBindings = []shader.Resource{
-	{Name: "Frame", Kind: shader.ConstantBuffer, Set: 0, Binding: 0, Count: 1, Stages: shader.StagesVertex},
-	{Name: "Atlas", Kind: shader.SampledTexture, Set: 0, Binding: 1, Count: 1, Stages: shader.StagesPixel},
-	{Name: "AtlasSampler", Kind: shader.Sampler, Set: 0, Binding: 2, Count: 1, Stages: shader.StagesPixel},
+	{Name: "Frame", Kind: shader.ConstantBuffer, Count: 1, Stages: shader.StagesVertex, Slots: [shader.NumTargets]shader.Slot{shader.SPIRV: {Valid: true, Set: 0, Binding: 0}, shader.WGSL: {Valid: true, Set: 0, Binding: 0}}},
+	{Name: "Atlas", Kind: shader.SampledTexture, Count: 1, Stages: shader.StagesPixel, Slots: [shader.NumTargets]shader.Slot{shader.SPIRV: {Valid: true, Set: 0, Binding: 1}, shader.WGSL: {Valid: true, Set: 0, Binding: 1}}},
+	{Name: "AtlasSampler", Kind: shader.Sampler, Count: 1, Stages: shader.StagesPixel, Slots: [shader.NumTargets]shader.Slot{shader.SPIRV: {Valid: true, Set: 0, Binding: 2}, shader.WGSL: {Valid: true, Set: 0, Binding: 2}}},
 }
 
 // SpriteReflectionJSON is the shader's reflection as the JSON document Reflection.MarshalJSON writes; read it with json.Unmarshal into a oneshader.Reflection.
@@ -90,7 +90,7 @@ var SpriteVSMain = &shader.Entry{
 	VertexStride: 32,
 	Attributes:   []shader.VertexAttribute{{Location: 0, Format: "float32x2", Offset: 0}, {Location: 1, Format: "float32x2", Offset: 8}, {Location: 2, Format: "float32x4", Offset: 16}},
 	Used: []shader.Resource{
-		{Name: "Frame", Kind: shader.ConstantBuffer, Set: 0, Binding: 0, Count: 1, Stages: shader.StagesVertex},
+		{Name: "Frame", Kind: shader.ConstantBuffer, Count: 1, Stages: shader.StagesVertex, Slots: [shader.NumTargets]shader.Slot{shader.SPIRV: {Valid: true, Set: 0, Binding: 0}, shader.WGSL: {Valid: true, Set: 0, Binding: 0}}},
 	},
 }
 
@@ -101,8 +101,8 @@ var SpritePSMain = &shader.Entry{
 	Blobs:        [shader.NumTargets][]byte{shader.SPIRV: genSpriteBlob3, shader.WGSL: genSpriteBlob4},
 	WGSLFunction: "PSMain",
 	Used: []shader.Resource{
-		{Name: "Atlas", Kind: shader.SampledTexture, Set: 0, Binding: 1, Count: 1, Stages: shader.StagesPixel},
-		{Name: "AtlasSampler", Kind: shader.Sampler, Set: 0, Binding: 2, Count: 1, Stages: shader.StagesPixel},
+		{Name: "Atlas", Kind: shader.SampledTexture, Count: 1, Stages: shader.StagesPixel, Slots: [shader.NumTargets]shader.Slot{shader.SPIRV: {Valid: true, Set: 0, Binding: 1}, shader.WGSL: {Valid: true, Set: 0, Binding: 1}}},
+		{Name: "AtlasSampler", Kind: shader.Sampler, Count: 1, Stages: shader.StagesPixel, Slots: [shader.NumTargets]shader.Slot{shader.SPIRV: {Valid: true, Set: 0, Binding: 2}, shader.WGSL: {Valid: true, Set: 0, Binding: 2}}},
 	},
 }
 

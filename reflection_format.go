@@ -223,7 +223,7 @@ func (w *fmtWriter) resource(x *Resource) {
 	w.layout(1, x.Layout)
 }
 
-func heapName(h DescriptorHeaps) string {
+func heapName(h Heap) string {
 	if h == HeapSampler {
 		return "Sampler"
 	}
@@ -613,9 +613,9 @@ func parseSlot(r *fmtRec) (Slot, error) {
 }
 
 func resourceKindOf(s string) (ResourceKind, bool) {
-	for i, n := range resourceKindNames {
-		if n == s {
-			return ResourceKind(i), true
+	for k := KindConstantBuffer; k <= KindStorageTexelBuffer; k++ {
+		if k.String() == s {
+			return k, true
 		}
 	}
 	return 0, false
@@ -1008,11 +1008,11 @@ func parseEntry(r *fmtRec, kids []fmtRec) (EntryPoint, error) {
 			}
 			switch c.kw {
 			case "features":
-				e.RequiredFeatures = DeviceFeatures(b)
+				e.RequiredFeatures = Features(b)
 			case "subgroups":
 				e.SubgroupOperations = SubgroupOps(b)
 			default:
-				e.DescriptorHeaps = DescriptorHeaps(b)
+				e.DescriptorHeaps = Heap(b)
 			}
 		}
 	}

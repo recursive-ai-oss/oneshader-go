@@ -4,7 +4,7 @@ import "recursiveai.org/go/oneshader/ir"
 
 // featureScan collects what the code an entry point reaches needs from the device.
 type featureScan struct {
-	features DeviceFeatures
+	features Features
 	subgroup SubgroupOps
 	seen     map[*ir.Type]bool
 }
@@ -65,7 +65,7 @@ func has16(t *ir.Type, seen map[*ir.Type]bool) bool {
 }
 
 // scanFeatures walks the entry point's reachable code and the globals it uses.
-func scanFeatures(e *ir.EntryPoint, uses map[ir.Value]bool, heapKinds int) (DeviceFeatures, SubgroupOps) {
+func scanFeatures(e *ir.EntryPoint, uses map[ir.Value]bool, heapKinds int) (Features, SubgroupOps) {
 	s := &featureScan{seen: map[*ir.Type]bool{}}
 	done := map[*ir.Func]bool{}
 	var walk func(f *ir.Func)

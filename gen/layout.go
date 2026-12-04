@@ -16,7 +16,7 @@ var texelGo = [...]string{"TexelNone", "TexelFloat", "TexelSint", "TexelUint", "
 var specGo = [...]string{"SpecBool", "SpecInt", "SpecUint", "SpecFloat"}
 var heapGo = [...]string{"HeapNone", "HeapResource", "HeapSampler"}
 
-func shaderStagesExpr(s shader.Stages) string {
+func shaderStagesExpr(s shader.StageSet) string {
 	var parts []string
 	for _, st := range []shader.Stage{shader.Vertex, shader.Pixel, shader.Compute} {
 		if s.Has(st) {
@@ -51,7 +51,7 @@ func plResourceLit(r pipeline.Resource) string {
 		for _, k := range r.HeapKinds {
 			ks = append(ks, "shader."+k.String())
 		}
-		fmt.Fprintf(&b, ", HeapKinds: []shader.Kind{%s}", strings.Join(ks, ", "))
+		fmt.Fprintf(&b, ", HeapKinds: []shader.ResourceKind{%s}", strings.Join(ks, ", "))
 	}
 	if r.Dimension != pipeline.DimNone {
 		fmt.Fprintf(&b, ", Dimension: pipeline.%s", dimGo[r.Dimension])

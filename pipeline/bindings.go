@@ -35,7 +35,7 @@ type BindingDescription struct {
 	Type         BindingType
 	// Count is the array size; 0 for an unbounded array or a descriptor heap.
 	Count  uint32
-	Stages shader.Stages
+	Stages shader.StageSet
 	// IsDynamic reports a buffer used with a dynamic offset.
 	IsDynamic bool
 	// Dimension is a texture's dimension, with every dimension seen at the slot in Dimensions.
@@ -54,7 +54,7 @@ type BindingDescription struct {
 	PartiallyBound   bool
 	HasVariableCount bool
 	Heap             shader.Heap
-	HeapKinds        []shader.Kind
+	HeapKinds        []shader.ResourceKind
 }
 
 // BindingOptions shapes Layout.Bindings.

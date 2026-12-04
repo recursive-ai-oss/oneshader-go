@@ -163,7 +163,7 @@ func TestDXILTarget(t *testing.T) {
 		t.Error("no DXIL container among the generated files")
 	}
 	src := string(a[0].Data)
-	for _, want := range []string{"TestOutDXILRegister", "shader.DXIL: ", "HasDXIL: true"} {
+	for _, want := range []string{"TestOutDXILRegister", "shader.DXIL: ", "shader.DXIL: {Valid: true"} {
 		if !strings.Contains(src, want) {
 			t.Errorf("source lacks %q", want)
 		}

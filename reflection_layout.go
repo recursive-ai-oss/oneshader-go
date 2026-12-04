@@ -18,7 +18,7 @@ func shaderStage(s Stage) shader.Stage {
 	return shader.Compute
 }
 
-func shaderKind(k ResourceKind) shader.Kind { return shader.Kind(k) }
+func shaderKind(k ResourceKind) shader.ResourceKind { return shader.ResourceKind(k) }
 
 // EntryLayout returns the pipeline-layout description of an entry point: the resources it uses with their
 // slots, texture dimensions and Metal indices, its push-constant block with the type of every member, its
@@ -38,7 +38,7 @@ func (r *Reflection) EntryLayout(entry string) (*pipeline.EntryLayout, error) {
 	}
 	e := &pipeline.EntryLayout{Name: ep.Name, Stage: shaderStage(ep.Stage), Workgroup: ep.WorkgroupSize,
 		Subgroups: shader.SubgroupOps(ep.SubgroupOperations), Features: shader.Features(ep.RequiredFeatures)}
-	stage := shader.Stages(1) << e.Stage
+	stage := shader.StageSet(1) << e.Stage
 	for _, name := range ep.UsedResources {
 		i := slices.IndexFunc(r.Resources, func(x Resource) bool { return x.Name == name })
 		if i < 0 {

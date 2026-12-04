@@ -65,11 +65,28 @@ func vkSlot(ss []oneshader.Slot) oneshader.Slot {
 	return oneshader.Slot{}
 }
 
+// slotsLit is the Slots array literal of a shader.Resource or shader.PushBlock: one valid slot for each
+// selected target that has one, in target order. The second result is empty when there is none.
+func slotsLit(field string, ss []oneshader.Slot, skip func(oneshader.Target) bool) string {
+	var parts []string
+	for _, ti := range targetInfo {
+		if skip != nil && skip(ti.t) {
+			continue
+		}
+		if s, ok := slotOf(ss, ti.t); ok {
+			parts = append(parts, fmt.Sprintf("shader.%s: {Valid: true, Set: %d, Binding: %d}", ti.name, s.Set, s.Binding))
+		}
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return fmt.Sprintf(", %s: [shader.NumTargets]shader.Slot{%s}", field, strings.Join(parts, ", "))
+}
+
 // resourceLit is the shader.Resource literal of r, with the stage set to stages.
 func resourceLit(r *oneshader.Resource, stages oneshader.StageSet) string {
-	vk := vkSlot(r.Slots)
 	var b strings.Builder
-	fmt.Fprintf(&b, "{Name: %q, Kind: %s, Set: %d, Binding: %d, Count: %d", r.Name, kindConst(r.Kind), vk.Set, vk.Binding, r.Count)
+	fmt.Fprintf(&b, "{Name: %q, Kind: %s, Count: %d", r.Name, kindConst(r.Kind), r.Count)
 	if r.Count == 0 {
 		b.WriteString(", Unbounded: true")
 	}
@@ -80,59 +97,32 @@ func resourceLit(r *oneshader.Resource, stages oneshader.StageSet) string {
 		b.WriteString(", Heap: shader.HeapSampler")
 	}
 	fmt.Fprintf(&b, ", Stages: %s", stagesExpr(stages))
-	if m, ok := slotOf(r.Slots, oneshader.TargetMSL); ok {
-		fmt.Fprintf(&b, ", HasMSL: true, MSLIndex: %d", m.Binding)
-	}
-	b.WriteString(dxilFields(r.Slots, r.CounterSlots))
-	if len(r.CounterSlots) > 0 {
-		cv := vkSlot(r.CounterSlots)
-		fmt.Fprintf(&b, ", HasCounter: true, CounterBinding: %d", cv.Binding)
-		if m, ok := slotOf(r.CounterSlots, oneshader.TargetMSL); ok {
-			fmt.Fprintf(&b, ", MSLCounterIndex: %d", m.Binding)
-		}
-	}
+	// A heap that DXIL splits by element type has one DXIL slot per range: the first goes in Slots, the
+	// rest in DXILMore.
+	b.WriteString(slotsLit("Slots", r.Slots, nil))
+	b.WriteString(dxilMore(r.Slots))
+	b.WriteString(slotsLit("CounterSlots", r.CounterSlots, nil))
 	b.WriteString("}")
 	return b.String()
 }
 
-// dxilFields is the DXIL part of a shader.Resource literal: the first slot, the further ranges of a
-// heap, and the counter's slot. It is empty when the DXIL target was not built.
-func dxilFields(slots, counter []oneshader.Slot) string {
-	var b strings.Builder
-	n := 0
+// dxilMore is the DXILMore field of a shader.Resource literal: the DXIL ranges after the first.
+func dxilMore(slots []oneshader.Slot) string {
+	var rest []string
+	seen := 0
 	for _, s := range slots {
 		if s.Target != oneshader.TargetDXIL {
 			continue
 		}
-		if n == 0 {
-			fmt.Fprintf(&b, ", HasDXIL: true, DXILSpace: %d, DXILRegister: %d", s.Set, s.Binding)
+		seen++
+		if seen > 1 {
+			rest = append(rest, fmt.Sprintf("{%d, %d}", s.Set, s.Binding))
 		}
-		n++
 	}
-	if n > 1 {
-		b.WriteString(", DXILMore: []shader.DXILSlot{")
-		first := true
-		seen := 0
-		for _, s := range slots {
-			if s.Target != oneshader.TargetDXIL {
-				continue
-			}
-			seen++
-			if seen == 1 {
-				continue
-			}
-			if !first {
-				b.WriteString(", ")
-			}
-			first = false
-			fmt.Fprintf(&b, "{%d, %d}", s.Set, s.Binding)
-		}
-		b.WriteString("}")
+	if len(rest) == 0 {
+		return ""
 	}
-	if c, ok := slotOf(counter, oneshader.TargetDXIL); ok {
-		fmt.Fprintf(&b, ", DXILCounterSpace: %d, DXILCounterRegister: %d", c.Set, c.Binding)
-	}
-	return b.String()
+	return ", DXILMore: []shader.DXILSlot{" + strings.Join(rest, ", ") + "}"
 }
 
 func pushLit(p *oneshader.PushConstant) string {
@@ -142,15 +132,8 @@ func pushLit(p *oneshader.PushConstant) string {
 		size = p.Layout.Size
 	}
 	fmt.Fprintf(&b, "{Name: %q, Size: %d, Stages: %s", p.Name, size, stagesExpr(p.Stages))
-	if m, ok := slotOf(p.Slots, oneshader.TargetMSL); ok {
-		fmt.Fprintf(&b, ", HasMSL: true, MSLIndex: %d", m.Binding)
-	}
-	if w, ok := slotOf(p.Slots, oneshader.TargetWGSL); ok {
-		fmt.Fprintf(&b, ", HasWGSL: true, WGSLGroup: %d, WGSLBinding: %d", w.Set, w.Binding)
-	}
-	if d, ok := slotOf(p.Slots, oneshader.TargetDXIL); ok {
-		fmt.Fprintf(&b, ", HasDXIL: true, DXILSpace: %d, DXILRegister: %d", d.Set, d.Binding)
-	}
+	// Vulkan addresses push constants by offset, so the SPIR-V and IR targets have no slot.
+	b.WriteString(slotsLit("Slots", p.Slots, func(t oneshader.Target) bool { return t == oneshader.TargetSPIRV || t == oneshader.TargetIR }))
 	b.WriteString("}")
 	return b.String()
 }

@@ -45,7 +45,7 @@ const (
 
 // DescriptorFor returns the descriptor type of a resource kind; dynamic selects the dynamic-offset form of
 // a constant or storage buffer and is ignored for every other kind.
-func DescriptorFor(k shader.Kind, dynamic bool) DescriptorType {
+func DescriptorFor(k shader.ResourceKind, dynamic bool) DescriptorType {
 	switch k {
 	case shader.ConstantBuffer:
 		if dynamic {
@@ -72,7 +72,7 @@ func DescriptorFor(k shader.Kind, dynamic bool) DescriptorType {
 }
 
 // StageFlagsFor converts a stage set to Vulkan's shader stage flags.
-func StageFlagsFor(s shader.Stages) StageFlags {
+func StageFlagsFor(s shader.StageSet) StageFlags {
 	var f StageFlags
 	if s.Has(shader.Vertex) {
 		f |= StageFlagVertex
@@ -90,16 +90,16 @@ func StageFlagsFor(s shader.Stages) StageFlags {
 type Adjust struct {
 	// WidenSets, WidenBindings and WidenPush OR extra stages into the visibility of every binding of a set,
 	// of one slot, or of the push-constant ranges, so a bind group made once fits pipelines that use other stages.
-	WidenSets     map[uint32]shader.Stages
-	WidenBindings map[Slot]shader.Stages
-	WidenPush     shader.Stages
+	WidenSets     map[uint32]shader.StageSet
+	WidenBindings map[Slot]shader.StageSet
+	WidenPush     shader.StageSet
 	// DynamicBuffers names constant and storage buffers to declare with dynamic offsets; DynamicBindings does
 	// the same by slot.
 	DynamicBuffers  []string
 	DynamicBindings []Slot
 }
 
-func (a *Adjust) stages(r Resource) shader.Stages {
+func (a *Adjust) stages(r Resource) shader.StageSet {
 	s := r.Stages | a.WidenSets[r.Set] | a.WidenBindings[Slot{r.Set, r.Binding}]
 	return s
 }

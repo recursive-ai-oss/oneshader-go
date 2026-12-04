@@ -28,7 +28,7 @@ func ExampleResult_Find() {
 	spirv, _ := res.Find("Scale4", oneshader.TargetSPIRV)
 	_, hasMSL := res.Find("Scale4", oneshader.TargetMSL)
 	fmt.Println(spirv.Entry, spirv.Stage, spirv.Target, spirv.Data[0] == 0x03 && spirv.Data[3] == 0x07, hasMSL)
-	// Output: Scale4 Compute SPIR-V true false
+	// Output: Scale4 Compute spirv true false
 }
 
 func ExampleCompileContext() {

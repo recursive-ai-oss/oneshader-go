@@ -68,7 +68,7 @@ const (
 	WebGPUCompute  uint32 = 4
 )
 
-func webgpuStages(s shader.Stages) uint32 {
+func webgpuStages(s shader.StageSet) uint32 {
 	var v uint32
 	if s.Has(shader.Vertex) {
 		v |= WebGPUVertex

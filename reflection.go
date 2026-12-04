@@ -1,117 +1,94 @@
 package oneshader
 
-import "recursiveai.org/go/oneshader/layout"
+import (
+	"recursiveai.org/go/oneshader/layout"
+	"recursiveai.org/go/oneshader/shader"
+)
 
-// Stage is a pipeline stage of an entry point.
-type Stage uint8
+// Stage is a pipeline stage of an entry point; see [shader.Stage]. The zero Stage is StageVertex, a valid
+// stage: leave no Stage field unset by accident.
+type Stage = shader.Stage
 
 // Pipeline stages, in the numbering reflection uses.
 const (
-	StageVertex Stage = iota
-	StagePixel
-	StageCompute
+	StageVertex  = shader.Vertex
+	StagePixel   = shader.Pixel
+	StageCompute = shader.Compute
 )
 
-// String returns "Vertex", "Pixel" or "Compute".
-func (s Stage) String() string {
-	switch s {
-	case StageVertex:
-		return "Vertex"
-	case StagePixel:
-		return "Pixel"
-	case StageCompute:
-		return "Compute"
-	}
-	return "Stage(invalid)"
-}
-
-// StageSet is a set of stages, as the bits of Stage.
-type StageSet uint8
+// StageSet is a set of stages; see [shader.StageSet].
+type StageSet = shader.StageSet
 
 // Stage sets.
 const (
-	StagesVertex  StageSet = 1 << StageVertex
-	StagesPixel   StageSet = 1 << StagePixel
-	StagesCompute StageSet = 1 << StageCompute
+	StagesVertex  = shader.StagesVertex
+	StagesPixel   = shader.StagesPixel
+	StagesCompute = shader.StagesCompute
 )
 
-// Has reports whether the set holds s.
-func (ss StageSet) Has(s Stage) bool { return ss&(1<<s) != 0 }
-
-// ResourceKind is the binding class of a resource, which is how a host creates its bind-group layout entry.
-type ResourceKind uint8
+// ResourceKind is the binding class of a resource, which is how a host creates its bind-group layout entry;
+// see [shader.ResourceKind].
+type ResourceKind = shader.ResourceKind
 
 // Resource kinds.
 const (
-	KindConstantBuffer ResourceKind = iota
-	KindSampledTexture
-	KindStorageTexture
-	KindSampler
-	KindReadOnlyStorageBuffer
-	KindStorageBuffer
-	KindUniformTexelBuffer
-	KindStorageTexelBuffer
+	KindConstantBuffer        = shader.ConstantBuffer
+	KindSampledTexture        = shader.SampledTexture
+	KindStorageTexture        = shader.StorageTexture
+	KindSampler               = shader.Sampler
+	KindReadOnlyStorageBuffer = shader.ReadOnlyStorageBuffer
+	KindStorageBuffer         = shader.StorageBuffer
+	KindUniformTexelBuffer    = shader.UniformTexelBuffer
+	KindStorageTexelBuffer    = shader.StorageTexelBuffer
 )
 
-var resourceKindNames = [...]string{"ConstantBuffer", "SampledTexture", "StorageTexture", "Sampler",
-	"ReadOnlyStorageBuffer", "StorageBuffer", "UniformTexelBuffer", "StorageTexelBuffer"}
-
-// String returns the kind's name.
-func (k ResourceKind) String() string {
-	if int(k) < len(resourceKindNames) {
-		return resourceKindNames[k]
-	}
-	return "ResourceKind(invalid)"
-}
-
-// DescriptorHeaps says which descriptor heaps ResourceDescriptorHeap and SamplerDescriptorHeap an entry reads.
-type DescriptorHeaps uint8
+// Heap says which descriptor heaps ResourceDescriptorHeap and SamplerDescriptorHeap an entry reads, or which
+// one a bindless resource comes from; see [shader.Heap].
+type Heap = shader.Heap
 
 // Descriptor heaps.
 const (
-	HeapNone     DescriptorHeaps = 0
-	HeapResource DescriptorHeaps = 1
-	HeapSampler  DescriptorHeaps = 2
+	HeapNone     = shader.HeapNone
+	HeapResource = shader.HeapResource
+	HeapSampler  = shader.HeapSampler
 )
 
-// DeviceFeatures lists device capabilities a compiled entry point needs.
-type DeviceFeatures uint32
+// Features lists device capabilities a compiled entry point needs; see [shader.Features].
+type Features = shader.Features
 
 // Device features; the values are the bits reflection writes.
 const (
-	FeatureFloat16 DeviceFeatures = 1 << iota
-	FeatureInt16
-	FeatureFloat64
-	FeatureInt64
-	FeatureStorageBuffer16
-	FeatureUniformBuffer16
-	FeaturePushConstant16
-	FeatureInputOutput16
-	FeatureInt64Atomics
-	FeatureRuntimeDescriptorArray
-	FeatureNonUniformIndexing
-	FeatureMutableDescriptorType
-	FeatureCooperativeMatrix
-	FeatureVulkanMemoryModel
-	FeatureBFloat16
-	FeatureBFloat16CooperativeMatrix
-	FeatureIntegerDotProduct
-	FeatureFullSubgroups
+	FeatureFloat16                   = shader.FeatureFloat16
+	FeatureInt16                     = shader.FeatureInt16
+	FeatureFloat64                   = shader.FeatureFloat64
+	FeatureInt64                     = shader.FeatureInt64
+	FeatureStorageBuffer16           = shader.FeatureStorageBuffer16
+	FeatureUniformBuffer16           = shader.FeatureUniformBuffer16
+	FeaturePushConstant16            = shader.FeaturePushConstant16
+	FeatureInputOutput16             = shader.FeatureInputOutput16
+	FeatureInt64Atomics              = shader.FeatureInt64Atomics
+	FeatureRuntimeDescriptorArray    = shader.FeatureRuntimeDescriptorArray
+	FeatureNonUniformIndexing        = shader.FeatureNonUniformIndexing
+	FeatureMutableDescriptorType     = shader.FeatureMutableDescriptorType
+	FeatureCooperativeMatrix         = shader.FeatureCooperativeMatrix
+	FeatureVulkanMemoryModel         = shader.FeatureVulkanMemoryModel
+	FeatureBFloat16                  = shader.FeatureBFloat16
+	FeatureBFloat16CooperativeMatrix = shader.FeatureBFloat16CooperativeMatrix
+	FeatureIntegerDotProduct         = shader.FeatureIntegerDotProduct
+	FeatureFullSubgroups             = shader.FeatureFullSubgroups
 )
 
-// SubgroupOps lists the classes of subgroup operations an entry point uses.
-type SubgroupOps uint8
+// SubgroupOps lists the classes of subgroup operations an entry point uses; see [shader.SubgroupOps].
+type SubgroupOps = shader.SubgroupOps
 
 // Subgroup operation classes.
 const (
-	SubgroupBasic SubgroupOps = 1 << iota
-	SubgroupVote
-	SubgroupArithmetic
-	SubgroupBallot
-	SubgroupShuffle
-	_
-	_
-	SubgroupQuad
+	SubgroupBasic      = shader.SubgroupBasic
+	SubgroupVote       = shader.SubgroupVote
+	SubgroupArithmetic = shader.SubgroupArithmetic
+	SubgroupBallot     = shader.SubgroupBallot
+	SubgroupShuffle    = shader.SubgroupShuffle
+	SubgroupQuad       = shader.SubgroupQuad
 )
 
 // BuiltIn names a stage built-in variable.
@@ -202,7 +179,7 @@ type Resource struct {
 	// CounterSlots are where the hidden counter of an Append/ConsumeStructuredBuffer binds.
 	CounterSlots []Slot
 	ImageFormat  string
-	Heap         DescriptorHeaps
+	Heap         Heap
 	HeapKinds    []ResourceKind // for a heap: the kinds it was indexed as
 	Layout       *ReflectedType // buffer element or constant-buffer block; nil for textures and samplers
 }
@@ -255,9 +232,9 @@ type EntryPoint struct {
 	UsedResources      []string // names of the resources it reads or writes, in declaration order
 	PushConstant       string   // name of the push-constant block it uses, "" when none
 	UsedSpecConstants  []string
-	RequiredFeatures   DeviceFeatures
+	RequiredFeatures   Features
 	SubgroupOperations SubgroupOps
-	DescriptorHeaps    DescriptorHeaps
+	DescriptorHeaps    Heap
 }
 
 // Reflection describes a compiled shader's interface. Every list is in source order; Targets is in the order the

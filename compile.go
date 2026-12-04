@@ -221,7 +221,7 @@ func compileRun(ctx context.Context, src []byte, c *config) (*Result, error) {
 	}
 	res := &Result{}
 	for _, t := range c.targets {
-		if !t.valid() {
+		if !t.Valid() {
 			bag.Add(Diagnostic{Severity: SeverityError, Code: diag.CodeTargetNotAvailable,
 				Message: "target " + strconv.Itoa(int(t)) + " is not one of TargetSPIRV, TargetMSL, TargetWGSL, TargetIR or TargetDXIL",
 				Span:    Span{File: c.name, Line: 1, Column: 1}})

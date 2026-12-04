@@ -78,18 +78,18 @@ func parseTargets(names []string) ([]oneshader.Target, error) {
 	return out, nil
 }
 
+// targetByName reads a target name the way the command accepts it: the spellings of
+// oneshader.ParseTarget in any ASCII case, plus the older "spir-v" and "metal".
 func targetByName(n string) (oneshader.Target, bool) {
-	switch {
-	case foldEq(n, "spirv"), foldEq(n, "spir-v"):
-		return oneshader.TargetSPIRV, true
-	case foldEq(n, "msl"), foldEq(n, "metal"):
-		return oneshader.TargetMSL, true
-	case foldEq(n, "wgsl"):
-		return oneshader.TargetWGSL, true
-	case foldEq(n, "ir"):
-		return oneshader.TargetIR, true
-	case foldEq(n, "dxil"):
-		return oneshader.TargetDXIL, true
+	if foldEq(n, "spir-v") {
+		n = "spirv"
+	} else if foldEq(n, "metal") {
+		n = "msl"
+	}
+	for t := oneshader.Target(0); t.Valid(); t++ {
+		if foldEq(n, t.String()) {
+			return t, true
+		}
 	}
 	return 0, false
 }

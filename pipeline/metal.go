@@ -40,7 +40,7 @@ type MetalArgument struct {
 	// read as one of ElementKinds.
 	IsArgumentBuffer bool
 	DescriptorStride uint32
-	ElementKinds     []shader.Kind
+	ElementKinds     []shader.ResourceKind
 }
 
 // MetalPush says where to pass a stage's push-constant bytes (setVertexBytes, setFragmentBytes, setBytes).
@@ -116,9 +116,9 @@ func (l *Layout) Metal() (*MetalLayout, error) {
 				a := MetalArgument{Name: r.Name, Set: r.Set, Binding: r.Binding, Kind: metalKind(r), Index: r.MetalIndex, Count: r.Count}
 				if r.Unbounded {
 					a.Kind, a.Count, a.IsArgumentBuffer, a.DescriptorStride = MetalBuffer, 1, true, DescriptorStride
-					a.ElementKinds = append([]shader.Kind(nil), r.HeapKinds...)
+					a.ElementKinds = append([]shader.ResourceKind(nil), r.HeapKinds...)
 					if len(a.ElementKinds) == 0 {
-						a.ElementKinds = []shader.Kind{r.Kind}
+						a.ElementKinds = []shader.ResourceKind{r.Kind}
 					}
 				}
 				if old, ok := ms.Find(r.Set, r.Binding); ok {

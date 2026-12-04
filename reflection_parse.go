@@ -148,7 +148,7 @@ func parseReflectionJSON(data []byte) (*Reflection, error) {
 		if !ok {
 			return nil, jerr("resource %s: unknown kind %q", x.Name, x.Kind)
 		}
-		res := Resource{Name: x.Name, Kind: k, HLSLType: x.HLSLType, Count: x.Count, ImageFormat: x.ImageFormat, Heap: DescriptorHeaps(x.Heap)}
+		res := Resource{Name: x.Name, Kind: k, HLSLType: x.HLSLType, Count: x.Count, ImageFormat: x.ImageFormat, Heap: Heap(x.Heap)}
 		var err error
 		if res.Stages, err = stagesFromJSON(x.Stages); err != nil {
 			return nil, err
@@ -205,8 +205,8 @@ func parseReflectionJSON(data []byte) (*Reflection, error) {
 	}
 	for _, e := range j.EntryPoints {
 		ep := EntryPoint{Name: e.Name, VertexStride: e.VertexStride, UsedResources: e.UsedResources, PushConstant: e.PushConstant,
-			UsedSpecConstants: e.UsedSpecConstants, RequiredFeatures: DeviceFeatures(e.RequiredFeatures),
-			SubgroupOperations: SubgroupOps(e.SubgroupOperations), DescriptorHeaps: DescriptorHeaps(e.DescriptorHeaps)}
+			UsedSpecConstants: e.UsedSpecConstants, RequiredFeatures: Features(e.RequiredFeatures),
+			SubgroupOperations: SubgroupOps(e.SubgroupOperations), DescriptorHeaps: Heap(e.DescriptorHeaps)}
 		switch e.Stage {
 		case "Vertex":
 			ep.Stage = StageVertex
@@ -249,12 +249,7 @@ func targetFromJSON(s string) (Target, error) {
 }
 
 func kindFromName(s string) (ResourceKind, bool) {
-	for k := range resourceKindNames {
-		if resourceKindNames[k] == s {
-			return ResourceKind(k), true
-		}
-	}
-	return 0, false
+	return resourceKindOf(s)
 }
 
 func stagesFromJSON(ss []string) (StageSet, error) {

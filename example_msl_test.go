@@ -26,7 +26,7 @@ void CSMain(uint3 id : SV_DispatchThreadID) { Out[id.x] = id.x * 2; }
 		fmt.Println(strings.Contains(text, "device Out_buffer_mem& Out [[buffer(0)]]"))
 	}
 	// Output:
-	// CSMain Compute MSL
+	// CSMain Compute msl
 	// true
 	// true
 }

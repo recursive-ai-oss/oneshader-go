@@ -5,41 +5,27 @@ import (
 
 	"recursiveai.org/go/oneshader/layout"
 	"recursiveai.org/go/oneshader/preprocess"
+	"recursiveai.org/go/oneshader/shader"
 )
 
-// Target is an output format.
-type Target int
+// Target is an output format; see [shader.Target], which defines it for the generated code too. Targets are
+// numbered from zero, so the zero Target is TargetSPIRV; a value of NumTargets or more is not a target.
+type Target = shader.Target
 
-// Output formats. The zero Target is invalid.
+// Output formats.
 const (
-	TargetSPIRV Target = iota + 1
-	TargetMSL
-	TargetWGSL
+	TargetSPIRV = shader.SPIRV
+	TargetMSL   = shader.MSL
+	TargetWGSL  = shader.WGSL
 	// TargetIR is the verified intermediate representation in its binary form (see ir.Encode). It lets a
 	// CPU executor run the same shader the GPU targets run.
-	TargetIR
+	TargetIR = shader.IR
 	// TargetDXIL is a DXIL container (shader model 6) for Direct3D 12, one per entry point.
-	TargetDXIL
+	TargetDXIL = shader.DXIL
 )
 
-// String returns "SPIR-V", "MSL", "WGSL", "IR" or "DXIL".
-func (t Target) String() string {
-	switch t {
-	case TargetSPIRV:
-		return "SPIR-V"
-	case TargetMSL:
-		return "MSL"
-	case TargetWGSL:
-		return "WGSL"
-	case TargetIR:
-		return "IR"
-	case TargetDXIL:
-		return "DXIL"
-	}
-	return "Target(invalid)"
-}
-
-func (t Target) valid() bool { return t >= TargetSPIRV && t <= TargetDXIL }
+// ParseTarget returns the target spelled "spirv", "msl", "wgsl", "ir" or "dxil"; see [shader.ParseTarget].
+func ParseTarget(name string) (Target, bool) { return shader.ParseTarget(name) }
 
 // IncludeRequest asks an IncludeResolver for a file; see the preprocess package.
 type IncludeRequest = preprocess.IncludeRequest

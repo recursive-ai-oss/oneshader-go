@@ -12,7 +12,6 @@
 package pipeline
 
 import (
-	"errors"
 	"fmt"
 
 	"recursiveai.org/go/oneshader/shader"
@@ -60,7 +59,7 @@ func (k ErrorKind) String() string {
 // Error makes a kind usable as a sentinel for errors.Is.
 func (k ErrorKind) Error() string { return "pipeline: " + k.String() }
 
-// Error is a layout failure with a message that says what to change.
+// Error is a layout failure with a message that says what to change. Match one with errors.As, and a kind with errors.Is.
 type Error struct {
 	Kind    ErrorKind
 	Message string
@@ -74,13 +73,6 @@ func (e *Error) Unwrap() error { return e.Kind }
 
 func errf(k ErrorKind, format string, a ...any) *Error {
 	return &Error{Kind: k, Message: fmt.Sprintf(format, a...)}
-}
-
-// AsError returns err as an *Error when it is one.
-func AsError(err error) (*Error, bool) {
-	var e *Error
-	ok := errors.As(err, &e)
-	return e, ok
 }
 
 // Slot is a Vulkan descriptor slot, which WebGPU shares (group = Set).
@@ -143,16 +135,16 @@ func (t TexelKind) String() string {
 // Resource is one binding of an entry point or of a merged layout.
 type Resource struct {
 	Name string
-	Kind shader.Kind
+	Kind shader.ResourceKind
 	// Set and Binding are the Vulkan slot.
 	Set, Binding uint32
 	// Count is the array size; 0 with Unbounded for a bindless array or a descriptor heap.
 	Count     uint32
 	Unbounded bool
 	Heap      shader.Heap
-	HeapKinds []shader.Kind
+	HeapKinds []shader.ResourceKind
 	// Stages are the stages that use the resource. In an EntryLayout they are the entry point's own stage.
-	Stages shader.Stages
+	Stages shader.StageSet
 	// Dimension is a texture's dimension. When a union ignored a disagreement, Dimension is the first one seen
 	// and Dimensions lists them all.
 	Dimension  Dimension
@@ -181,7 +173,7 @@ type PushMember struct {
 type PushBlock struct {
 	Name   string
 	Size   uint32
-	Stages shader.Stages
+	Stages shader.StageSet
 	// MetalIndex is the buffer index for setBytes; NoIndex without MSL.
 	MetalIndex uint32
 	// WGSLGroup and WGSLBinding are where the WebGPU uniform buffer is bound; HasWGSL is false without WGSL.
