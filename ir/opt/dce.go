@@ -50,7 +50,7 @@ func dce(f *ir.Func) int {
 	}
 	for _, b := range f.Blocks {
 		for _, in := range b.Insts {
-			if isPure(in) {
+			if isPure(in) && !readsInput(in) {
 				continue
 			}
 			if in.Op == ir.OpStore {
@@ -122,4 +122,26 @@ func dropDeadFuncs(m *ir.Module) int {
 	}
 	m.Funcs = out
 	return n
+}
+
+// readsInput reports whether in loads a stage input. Such loads stay even when unused so that the interface
+// of an entry point does not depend on the optimizer: a shader that declares an input still lists it.
+func readsInput(in *ir.Inst) bool {
+	if in.Op != ir.OpLoad || len(in.Args) != 1 {
+		return false
+	}
+	v := in.Args[0]
+	for {
+		switch x := v.(type) {
+		case *ir.Global:
+			return x.Space == ir.SpaceInput
+		case *ir.Inst:
+			if x.Op != ir.OpAccessChain || len(x.Args) == 0 {
+				return false
+			}
+			v = x.Args[0]
+		default:
+			return false
+		}
+	}
 }

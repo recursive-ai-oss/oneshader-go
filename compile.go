@@ -95,7 +95,7 @@ func CompileFS(fsys fs.FS, name string, opts ...Option) (*Result, error) {
 	if err != nil {
 		d := Diagnostic{Severity: SeverityError, Code: CodeFileNotReadable,
 			Message: "cannot read " + name + ": " + err.Error()}
-		return &Result{Diagnostics: []Diagnostic{d}}, &DiagnosticsError{Diagnostics: []Diagnostic{d}}
+		return &Result{Diagnostics: []Diagnostic{d}, Files: []string{name}}, &DiagnosticsError{Diagnostics: []Diagnostic{d}}
 	}
 	c := config{name: name, includeFS: fsys}
 	for _, o := range opts {
@@ -114,7 +114,7 @@ func CompileFile(path string, opts ...Option) (*Result, error) {
 	if err != nil {
 		d := Diagnostic{Severity: SeverityError, Code: CodeFileNotReadable,
 			Message: "cannot read " + path + ": " + err.Error()}
-		return &Result{Diagnostics: []Diagnostic{d}}, &DiagnosticsError{Diagnostics: []Diagnostic{d}}
+		return &Result{Diagnostics: []Diagnostic{d}, Files: []string{path}}, &DiagnosticsError{Diagnostics: []Diagnostic{d}}
 	}
 	c := config{name: filepath.ToSlash(path)}
 	for _, o := range opts {
@@ -137,7 +137,7 @@ func compile(src []byte, c *config) (*Result, error) {
 			bag.Add(Diagnostic{Severity: SeverityError, Code: CodeTargetNotAvailable,
 				Message: "target " + strconv.Itoa(int(t)) + " is not one of TargetSPIRV, TargetMSL or TargetWGSL",
 				Span:    Span{File: c.name, Line: 1, Column: 1}})
-		} else if t != TargetSPIRV && t != TargetWGSL {
+		} else if t != TargetSPIRV && t != TargetMSL && t != TargetWGSL && t != TargetIR {
 			bag.Add(Diagnostic{Severity: SeverityError, Code: CodeNotImplemented,
 				Message: t.String() + " output is not available yet; leave WithTargets out to check the source only",
 				Span:    Span{File: c.name, Line: 1, Column: 1}})

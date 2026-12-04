@@ -72,6 +72,7 @@ type config struct {
 	sampHeap    *HeapBinding
 	dropNames   bool
 	debug       DebugInfo
+	debugRoot   string
 	noOptimize  bool
 }
 
@@ -91,7 +92,7 @@ type HeapBinding struct {
 	Binding, Set int
 }
 
-// DebugInfo says how much source information SPIR-V blobs carry.
+// DebugInfo says how much source information blobs carry: SPIR-V debug instructions, MSL #line directives.
 type DebugInfo uint8
 
 // Debug information levels. The zero value, DebugNone, carries none.
@@ -178,6 +179,9 @@ func WithEnable16BitTypes(on bool) Option { return func(c *config) { c.enable16 
 // default is layout.ColumnMajor, as in HLSL.
 func WithMatrixPacking(p layout.MatrixPacking) Option { return func(c *config) { c.packing = p } }
 
+// WithKeepNames chooses whether the WGSL and MSL targets keep the shader's own names for structures, members,
+// resources and local variables (the default, true) or replaces them with generated ones. Entry function
+// names are always kept, except where WGSL reserves them (see the wgsl package). Other targets ignore it.
 // WithEntryPoints replaces discovery by [shader(...)] attributes: exactly the listed functions are compiled,
 // each with the given stage, whether or not they carry the attribute. A name the file does not define is
 // the error OSH0320. Blobs and reflection list entry points in source order, not list order.
@@ -213,7 +217,8 @@ func WithSamplerHeapBinding(binding, set int) Option {
 // depend on it.
 func WithKeepNames(keep bool) Option { return func(c *config) { c.dropNames = !keep } }
 
-// WithDebugInfo sets the source information carried by SPIR-V blobs (default DebugNone).
+// WithDebugInfo sets the source information carried by blobs (default DebugNone). For MSL, DebugLines and
+// DebugFull both add #line directives.
 func WithDebugInfo(level DebugInfo) Option { return func(c *config) { c.debug = level } }
 
 // WithOptimize switches the IR optimizer on (the default) or off. Blobs from either setting behave the

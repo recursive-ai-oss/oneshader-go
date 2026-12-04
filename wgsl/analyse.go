@@ -189,6 +189,16 @@ func (e *emitter) analyse() {
 			e.refuse(ir.Pos{}, "specialization constant id %d is too large for WGSL, whose @id attribute stops at 65535; use a smaller constant_id", s.ID)
 		}
 	}
+	if seen["cooperative matrix"] {
+		// The element types of a cooperative matrix follow from the matrix being refused; one error says it.
+		kept := e.diags[:0]
+		for _, d := range e.diags {
+			if d.Message != badMessages["bfloat16"] && d.Message != badMessages["8-bit integer"] {
+				kept = append(kept, d)
+			}
+		}
+		e.diags = kept
+	}
 	if firstPrecise != nil {
 		e.warns = append(e.warns, core.Diagnostic{Severity: core.Warning, Code: core.WGSLPrecise, Span: spanOf(firstPrecise.Pos),
 			Message: "WGSL has no precise qualifier: the arithmetic compiles, but an implementation may fuse a multiply and an add, so results can differ in the last bits from the other targets"})

@@ -13,6 +13,7 @@
 !/layout/
 !/ir/
 !/spirv/
+!/msl/
 !/wgsl/
 !/gen/
 !/shader/
