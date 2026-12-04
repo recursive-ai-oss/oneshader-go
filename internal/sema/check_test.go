@@ -48,9 +48,9 @@ func TestDiagnostics(t *testing.T) {
 		{"16-bit type off", "uint16_t x;\n", core.SemSixteenBitTypesOff, sema.Options{}},
 		{"16-bit type on", "uint16_t x;\n", "", sema.Options{Enable16BitTypes: true}},
 
-		// Binding collisions key on the register class: t0 and u0 and s0 are different slots.
+		// Binding collisions key on the Vulkan set and binding: a register number is shared by every class unless [[vk::binding]] separates them.
 		{"same class collides", "Texture2D a : register(t0);\nTexture2D b : register(t0);\n", core.SemBindingCollision, sema.Options{}},
-		{"classes do not collide", "Texture2D a : register(t0);\nSamplerState b : register(s0);\nRWStructuredBuffer<float> c : register(u0);\ncbuffer C : register(b0) { float x; };\n", "", sema.Options{}},
+		{"classes collide", "Texture2D a : register(t0);\nSamplerState b : register(s0);\n", core.SemBindingCollision, sema.Options{}},
 		{"arrays take one binding", "Texture2D a[4] : register(t0);\nStructuredBuffer<float> b : register(t2);\n", "", sema.Options{}},
 		{"vk binding collides", "[[vk::binding(1, 0)]] Texture2D a;\n[[vk::binding(1, 0)]] Texture2D b;\n", core.SemBindingCollision, sema.Options{}},
 

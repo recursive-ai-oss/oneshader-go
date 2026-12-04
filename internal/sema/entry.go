@@ -437,16 +437,15 @@ func (c *checker) recursion() {
 }
 
 type bindKey struct {
-	class        string
 	set, binding int
 }
 
 // bindingCollisions reports two resources that map to the same Vulkan set and binding.
 func (c *checker) bindingCollisions() {
 	ownerCB := map[bindKey]string{}
-	check := func(class string, set, binding int, name string, sp core.Span) {
+	check := func(set, binding int, name string, sp core.Span) {
 		{
-			k := bindKey{class, set, binding}
+			k := bindKey{set, binding}
 			if prev, ok := ownerCB[k]; ok {
 				c.errorf(core.SemBindingCollision, sp, "'%s' uses binding %d of set %d, which '%s' already uses; give one of them another register, or add [[vk::binding(binding, set)]]", name, k.binding, k.set, prev)
 				return
@@ -457,14 +456,18 @@ func (c *checker) bindingCollisions() {
 	for _, v := range c.info.Globals {
 		switch {
 		case v.Kind == VarResource && v.VkBinding != nil:
-			check("vk", v.VkBinding.Set, v.VkBinding.Binding, v.Name, v.Span)
-		case v.Kind == VarResource && v.Register != nil && !v.PushConstant:
-			check(v.Register.Class, v.Register.Space, v.Register.Index, v.Name, v.Span)
+			check(v.VkBinding.Set, v.VkBinding.Binding, v.Name, v.Span)
+		case v.Kind == VarResource && v.Register != nil && !v.PushConstant && v.VkBinding == nil:
+			check(v.Register.Space, v.Register.Index, v.Name, v.Span)
 		}
 	}
 	for _, cb := range c.info.CBuffers {
-		if cb.Register != nil && cb.Decl.Name != nil {
-			check(cb.Register.Class, cb.Register.Space, cb.Register.Index, cb.Name, cb.Decl.Name.Span)
+		switch {
+		case cb.Decl == nil || cb.Decl.Name == nil:
+		case cb.VkBinding != nil:
+			check(cb.VkBinding.Set, cb.VkBinding.Binding, cb.Name, cb.Decl.Name.Span)
+		case cb.Register != nil:
+			check(cb.Register.Space, cb.Register.Index, cb.Name, cb.Decl.Name.Span)
 		}
 	}
 }
