@@ -111,8 +111,9 @@ func (fs *fstate) capture(f func()) string {
 }
 
 func (fs *fstate) newName() string {
+	n := fs.e.nextV
 	fs.e.nextV++
-	return "v" + strconv.Itoa(fs.e.nextV)
+	return "v" + strconv.Itoa(n)
 }
 
 // temp binds an expression to a new name unless it already is a name.
@@ -258,11 +259,12 @@ func liveBlocks(f *ir.Func) map[*ir.Block]bool {
 
 // local returns a function-local name.
 func (fs *fstate) local(name string) string {
+	n := fs.e.nextV
 	fs.e.nextV++
 	if fs.e.opt.DropNames || name == "" {
-		return "v" + strconv.Itoa(fs.e.nextV)
+		return "v" + strconv.Itoa(n)
 	}
-	return "l" + strconv.Itoa(fs.e.nextV) + "_" + sanitize(name)
+	return "l" + strconv.Itoa(n) + "_" + sanitize(name)
 }
 
 // params names the parameters and returns their declarations.
