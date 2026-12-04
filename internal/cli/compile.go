@@ -55,7 +55,7 @@ func parseTargets(names []string) ([]oneshader.Target, error) {
 	for _, n := range names {
 		t, ok := targetByName(n)
 		if !ok {
-			return nil, fmt.Errorf("unknown target %q; use spirv, msl, wgsl or ir", n)
+			return nil, fmt.Errorf("unknown target %q; use spirv, msl, wgsl, dxil or ir", n)
 		}
 		dup := false
 		for _, x := range out {
@@ -81,6 +81,8 @@ func targetByName(n string) (oneshader.Target, bool) {
 		return oneshader.TargetWGSL, true
 	case foldEq(n, "ir"):
 		return oneshader.TargetIR, true
+	case foldEq(n, "dxil"):
+		return oneshader.TargetDXIL, true
 	}
 	return 0, false
 }
@@ -143,7 +145,7 @@ DXC-compatible options:
   -nologo                 accepted, ignored
 
 oneshader options:
-  --target spirv|msl|wgsl|ir   target; repeat for several
+  --target spirv|msl|wgsl|dxil|ir   target; repeat for several
   --all-entries           compile every [shader("...")] entry point (the default without -T)
   --reflect file.json     write reflection as JSON
   --depfile file          write a Make-style dependency file
@@ -379,6 +381,8 @@ func targetExt(t oneshader.Target) string {
 		return ".wgsl"
 	case oneshader.TargetIR:
 		return ".ir"
+	case oneshader.TargetDXIL:
+		return ".dxil"
 	}
 	return ".spv"
 }

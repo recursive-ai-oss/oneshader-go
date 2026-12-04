@@ -67,7 +67,7 @@ func TestCompileArgs(t *testing.T) {
 		"-Fh x.h a.hlsl":                  "-Fh",
 		"--bogus a.hlsl":                  "--bogus",
 		"a.hlsl b.hlsl":                   "b.hlsl",
-		"--target dxil a.hlsl":            "dxil",
+		"--target hlsl a.hlsl":            "hlsl",
 		"--all-entries -T cs_6_0 a.hlsl":  "--all-entries",
 		"-fspv-target-env=vulkan1.1 a.hl": "vulkan1.1",
 		"-T cs_6_0":                       "input",
