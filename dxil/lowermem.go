@@ -681,6 +681,13 @@ func (x *fx) inputLeaf(sb *sigBind, j int, l *ir.Type) lval {
 		x.unsupported("compute input %s", g.BuiltIn)
 		return x.b.m.undef(x.b.tt.i32)
 	}
+	if len(sb.kids) > 0 {
+		for _, k := range sb.kids {
+			if j >= k.first && j < k.first+len(k.leaves) {
+				return x.inputLeaf(k, j-k.first, l)
+			}
+		}
+	}
 	if sb.skip || sb.el == nil {
 		return x.zero(x.lty(l))
 	}
@@ -692,7 +699,7 @@ func (x *fx) inputLeaf(sb *sigBind, j int, l *ir.Type) lval {
 		rt = x.b.tt.i32
 	}
 	row, col := j/cols, j%cols
-	v := x.dxop(opLoadInput, "loadInput", rt, rt, fnReadNone, x.i32(sb.el.id), x.i32(row), x.b.m.i8(col+max(sb.el.startCol, 0)), x.b.m.undef(x.b.tt.i32))
+	v := x.dxop(opLoadInput, "loadInput", rt, rt, fnReadNone, x.i32(sb.el.id), x.i32(row), x.b.m.i8(col), x.b.m.undef(x.b.tt.i32))
 	var r lval = v
 	if l.Kind == ir.KBool {
 		r = x.cmp(pNE, v, x.i32(0))
@@ -725,28 +732,43 @@ func (x *fx) prologue() {
 // epilogue copies the output shadows to the signature at a return.
 func (x *fx) epilogue() {
 	for _, el := range x.si.outputs {
-		var sb *sigBind
+		var sb *sigBind // the variable, or the part of one that this element holds
 		for _, s := range x.outList {
 			if s.el == el {
 				sb = s
+			}
+			for _, k := range s.kids {
+				if k.el == el {
+					sb = k
+				}
 			}
 		}
 		if sb == nil {
 			continue
 		}
+		base := sb
+		if sb.parent != nil {
+			base = sb.parent
+		}
+		// the position of each leaf of the variable in its class's flattened array
 		var ord [nCls]int
-		for j, l := range sb.leaves {
+		for j, l := range base.leaves {
 			c := x.classOf(l)
-			ptr := x.gepFlat(sb.obj, c, x.i32(ord[c]))
+			at := ord[c]
 			ord[c]++
+			if j < sb.first || j >= sb.first+len(sb.leaves) {
+				continue
+			}
+			ptr := x.gepFlat(base.obj, c, x.i32(at))
 			v := lval(x.add(&linst{k: kLoad, t: x.clsTy(c), ops: []lval{ptr}, align: 4}))
 			t := x.lty(l)
 			if l.Kind == ir.KBool {
 				v = x.cast(cZExt, x.b.tt.i32, v)
 				t = x.b.tt.i32
 			}
+			k := j - sb.first
 			cols := el.cols
-			x.dxop(opStoreOutput, "storeOutput", t, x.b.tt.void, fnNoUnwind, x.i32(el.id), x.i32(j/cols), x.b.m.i8(j%cols+max(el.startCol, 0)), v)
+			x.dxop(opStoreOutput, "storeOutput", t, x.b.tt.void, fnNoUnwind, x.i32(el.id), x.i32(k/cols), x.b.m.i8(k%cols), v)
 		}
 	}
 }

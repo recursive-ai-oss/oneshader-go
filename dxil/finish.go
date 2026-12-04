@@ -22,6 +22,12 @@ func (x *fx) finish() []byte {
 	si.minor = max(sm, x.o.ShaderModel)
 	x.computeDeps()
 	si.flags = x.flags
+	// A pixel shader runs per sample when it reads the sample index or an input interpolated at the sample.
+	for _, e := range si.inputs {
+		if si.kind == kindPixel && (e.kind == 12 || e.interp == 6 || e.interp == 7) {
+			si.sampleFreq = true
+		}
+	}
 	for _, e := range si.outputs {
 		switch e.kind {
 		case 3:
@@ -243,8 +249,9 @@ func (x *fx) computeDeps() {
 // usage is the component mask a signature element's metadata reports: what the shader reads of an input, and
 // what it writes of an output (all of it: every output component is written at the return).
 func usage(e *sigElem, out bool) int {
+	sh := max(e.startCol, 0) // the metadata mask counts from the element first column
 	if out {
-		return e.mask
+		return e.mask >> uint(sh)
 	}
-	return e.use
+	return e.use >> uint(sh)
 }

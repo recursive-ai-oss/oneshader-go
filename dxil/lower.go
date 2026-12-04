@@ -72,15 +72,16 @@ type fx struct {
 	insts  int
 	pos    ir.Pos
 
-	handles map[*ir.Global]lval
-	res     []*resInfo
-	resOf   map[*ir.Global]*resInfo
-	sigIn   map[*ir.Global]*sigBind
-	regs    map[*ir.Global]*regRange
-	sigOut  map[*ir.Global]*sigBind
-	outList []*sigBind
-	flags   uint64
-	needSM  int
+	handles   map[*ir.Global]lval
+	res       []*resInfo
+	resOf     map[*ir.Global]*resInfo
+	sigIn     map[*ir.Global]*sigBind
+	regs      map[*ir.Global]*regRange
+	sigOut    map[*ir.Global]*sigBind
+	outList   []*sigBind
+	flags     uint64
+	needSM    int
+	distTotal int // clip plus cull distance components of this stage direction
 }
 
 type phiFix struct {

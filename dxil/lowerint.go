@@ -407,8 +407,75 @@ func (x *fx) minor(m []lval, n, r, c int) []lval {
 	return o
 }
 
+// maxInverse bounds the matrices inverted by elimination; a bigger one would not fit a signature or a register file anyway.
+const maxInverse = 16
+
+// inverseElim inverts an n x n matrix by Gauss-Jordan elimination with partial pivoting, written with selects instead
+// of branches so every lane runs the same instructions. Cofactor expansion, which the small sizes use, grows as n!.
+func (x *fx) inverseElim(m []lval, n int) []lval {
+	t := m[0].lt()
+	zero, one := x.fconst(t, 0), x.fconst(t, 1)
+	a := append([]lval(nil), m...)
+	b := make([]lval, n*n)
+	for i := range b {
+		b[i] = zero
+		if i/n == i%n {
+			b[i] = one
+		}
+	}
+	it := x.b.tt.i32
+	for c := 0; c < n; c++ {
+		// the row at or below c holding the largest magnitude in column c
+		best := x.un(opFAbs, a[c*n+c])
+		var at lval = x.b.m.ci(it, uint64(c))
+		for r := c + 1; r < n; r++ {
+			v := x.un(opFAbs, a[r*n+c])
+			gt := x.cmp(pFOGT, v, best)
+			best = x.sel(gt, v, best)
+			at = x.sel(gt, x.b.m.ci(it, uint64(r)), at)
+		}
+		// swap row c with that row
+		for _, mat := range [][]lval{a, b} {
+			for j := 0; j < n; j++ {
+				top := mat[c*n+j]
+				picked := top
+				for r := c + 1; r < n; r++ {
+					picked = x.sel(x.cmp(pEQ, at, x.b.m.ci(it, uint64(r))), mat[r*n+j], picked)
+				}
+				for r := c + 1; r < n; r++ {
+					mat[r*n+j] = x.sel(x.cmp(pEQ, at, x.b.m.ci(it, uint64(r))), top, mat[r*n+j])
+				}
+				mat[c*n+j] = picked
+			}
+		}
+		piv := a[c*n+c]
+		for j := 0; j < n; j++ {
+			a[c*n+j] = x.bin(bSDiv, a[c*n+j], piv)
+			b[c*n+j] = x.bin(bSDiv, b[c*n+j], piv)
+		}
+		for r := 0; r < n; r++ {
+			if r == c {
+				continue
+			}
+			f := a[r*n+c]
+			for j := 0; j < n; j++ {
+				a[r*n+j] = x.fsub(a[r*n+j], x.fmul(f, a[c*n+j]))
+				b[r*n+j] = x.fsub(b[r*n+j], x.fmul(f, b[c*n+j]))
+			}
+		}
+	}
+	return b
+}
+
 func (x *fx) inverse(m []lval) []lval {
 	n := int(math.Round(math.Sqrt(float64(len(m)))))
+	if n > 4 {
+		if n > maxInverse {
+			x.unsupported("the inverse of a %dx%d matrix (the limit is %dx%d)", n, n, maxInverse, maxInverse)
+			return m
+		}
+		return x.inverseElim(m, n)
+	}
 	d := x.det(m, n)
 	out := make([]lval, len(m))
 	for i := 0; i < n; i++ {
