@@ -299,6 +299,21 @@ func (x *fx) bin(op int, a, b lval) lval {
 	return x.add(&linst{k: kBin, t: a.lt(), sub: op, ops: []lval{a, b}})
 }
 
+// fmfFast is LLVM 3.7's bitcode encoding of the `fast` fast-math flags: unsafe algebra with no NaNs, no infinities, no signed
+// zeros and reciprocals allowed.
+const fmfFast = 1<<0 | 1<<1 | 1<<2 | 1<<3 | 1<<4
+
+// fbin emits a binary operation. The DXIL spec ("Precise qualifier") has every non-precise floating-point add, sub, mul, div and
+// rem carry the `fast` flags, which lets the driver refactor and fuse them; a precise one carries none, and the driver must
+// evaluate it as written (a multiply feeding an add stays two roundings). Integer operations take no flags.
+func (x *fx) fbin(op int, a, b lval, precise bool) lval {
+	r := x.bin(op, a, b)
+	if !precise && a.lt().isFloat() {
+		r.(*linst).flags = fmfFast
+	}
+	return r
+}
+
 func (x *fx) cast(op int, to *ltype, a lval) lval {
 	if (op >= cFPToUI && op <= cSIToFP) && (to.k == tDouble || a.lt().k == tDouble) {
 		x.flags |= 1 << 6 // integer/double conversions are 11.1 double extensions
