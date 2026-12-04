@@ -38,6 +38,8 @@ flags:
   -I dir               #include search directory (repeatable)
   -entries list        VSMain:vertex,PSMain:pixel,CSMain:compute instead of [shader("...")] attributes
   -16bit               enable 16-bit types
+  -dxil-ps-position    DXIL pixel inputs always start with SV_Position (row 0), so a pixel shader without it links
+                       to a vertex shader that writes it (Direct3D 12 refuses the pair otherwise)
   -optimize            run the optimizer (default true; -optimize=false turns it off)
   -layout-checks mode  compile (default): constant assertions on struct sizes and offsets in <name>_shader_layout.go,
                        which imports unsafe for constants only; test: a test through reflect instead, so the
@@ -61,6 +63,7 @@ func runGen(args []string, env *Env) int {
 		class  = fs.String("class", "", "")
 		ents   = fs.String("entries", "", "")
 		w16    = fs.Bool("16bit", false, "")
+		psPos  = fs.Bool("dxil-ps-position", false, "")
 		opt    = fs.Bool("optimize", true, "")
 		lchk   = fs.String("layout-checks", "compile", "")
 		debug  = fs.String("debug", "none", "")
@@ -111,7 +114,7 @@ func runGen(args []string, env *Env) int {
 	if !ok {
 		return cliErrorf(env, "-layout-checks %q is not compile, test or none", *lchk)
 	}
-	co := compileOpts{ctx: env.Context, targets: targets, w16: *w16, noOpt: !*opt, debug: level, debugDir: *droot, includes: incs}
+	co := compileOpts{ctx: env.Context, targets: targets, w16: *w16, psPos: *psPos, noOpt: !*opt, debug: level, debugDir: *droot, includes: incs}
 	for _, d := range defs {
 		co.defines = append(co.defines, parseDefine(d))
 	}

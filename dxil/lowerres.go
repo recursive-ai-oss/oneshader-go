@@ -534,6 +534,17 @@ func (x *fx) buildSig(bs []*sigBind, out bool) {
 		}
 	}
 	live = append(live, x.distanceParts(dist)...)
+	if ps && !out && x.o.PixelPosition {
+		have := false
+		for _, sb := range live {
+			have = have || (sb.el != nil && sb.el.kind == 3)
+		}
+		if !have {
+			// An element the shader never reads: it only holds row 0, where the vertex shader writes SV_Position.
+			el := &sigElem{name: "SV_Position", kind: 3, sysVal: 1, rows: 1, cols: 4, mask: 15, comp: 9, interp: 4}
+			live = append(live, &sigBind{g: &ir.Global{BuiltIn: ir.BuiltInFragCoord}, el: el})
+		}
+	}
 	sort.SliceStable(live, func(a, b int) bool {
 		ka, kb := sortKey(live[a], ps && !out), sortKey(live[b], ps && !out)
 		return ka < kb
@@ -578,6 +589,12 @@ func sortKey(sb *sigBind, psIn bool) int {
 		// Pixel-shader inputs the vertex stage does not write (front face, sample and primitive index) come after the
 		// interpolants, which must sit in the registers the vertex shader's outputs use.
 		return 600 + int(sb.g.BuiltIn)
+	}
+	if sb.g.BuiltIn == ir.BuiltInPointSize {
+		// DXIL has no point-size value, so DXC lists it as a user element, and a point size is declared after the
+		// interpolants in practice. Its row goes after them: the pixel shader has no input for it, and the runtime
+		// links the stages by the interpolants' rows, so a row taken before them would shift every one by a row.
+		return 400
 	}
 	if sb.g.BuiltIn != ir.BuiltInNone {
 		return -1000 + int(sb.g.BuiltIn)

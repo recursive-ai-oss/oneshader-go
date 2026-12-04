@@ -360,6 +360,7 @@ func cacheKey(src []byte, c *config) [32]byte {
 	num(uint64(len(c.targets)))
 	flag(c.enable16)
 	num(uint64(c.dxilModel))
+	flag(c.dxilPixelPos)
 	num(uint64(c.packing))
 	str(c.debugRoot)
 	flag(c.noOptimize)

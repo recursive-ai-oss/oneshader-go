@@ -23,6 +23,7 @@ type compileOpts struct {
 	entries  []oneshader.EntryRequest
 	w16      bool
 	dxilSM   int
+	psPos    bool
 	noOpt    bool
 	noNames  bool
 	debug    oneshader.DebugInfo
@@ -46,6 +47,9 @@ func (c *compileOpts) options() []oneshader.Option {
 	}
 	if c.dxilSM != 0 {
 		o = append(o, oneshader.WithDXILShaderModel(c.dxilSM))
+	}
+	if c.psPos {
+		o = append(o, oneshader.WithDXILPixelPosition(true))
 	}
 	if c.hv != 0 {
 		o = append(o, oneshader.WithHLSLVersion(c.hv))
@@ -151,6 +155,8 @@ DXC-compatible options:
   -WX                     warnings are errors
   -enable-16bit-types     half and min16* are 16-bit
   -fdxil-shader-model N   DXIL shader model 6.N (default 0: the lowest that has every feature used)
+  -fdxil-ps-position      DXIL pixel inputs always start with SV_Position (row 0), so a pixel shader without it
+                          links to a vertex shader that writes it; DXC's output does not do this
   -fvk-bind-resource-heap binding set    where ResourceDescriptorHeap lives
   -fvk-bind-sampler-heap binding set     where SamplerDescriptorHeap lives
   -fspv-target-env=vulkan1.2|vulkan1.3
@@ -270,6 +276,8 @@ func parseCompileArgs(args []string) (*compileArgs, error) {
 			c.packing = layout.RowMajor
 		case a == "-Zpc":
 			c.packing = layout.ColumnMajor
+		case a == "-fdxil-ps-position":
+			c.psPos = true
 		case a == "-enable-16bit-types":
 			c.w16 = true
 		case strings.HasPrefix(a, "-fdxil-shader-model"):
