@@ -522,7 +522,39 @@ func (fc *fnCtx) sizeof(x *syntax.SizeofExpr) operand {
 		c.errorf(core.SemBadType, x.Span(), "sizeof is not defined for '%s'", t.String())
 		return operand{t: tUInt}
 	}
-	return operand{t: tUInt, cv: &ConstValue{Kind: layout.Int, Int: int64(l.Size)}}
+	size := l.Size
+	if _, isStruct := t.(*layout.Struct); isStruct || isArrayType(t) {
+		size, _ = naturalSize(l, c.opts.Enable16BitTypes)
+	}
+	return operand{t: tUInt, cv: &ConstValue{Kind: layout.Int, Int: int64(size)}}
+}
+
+func isArrayType(t layout.Type) bool { _, ok := t.(*layout.ArrayType); return ok }
+
+// naturalSize is sizeof's size and alignment: members sit at their natural alignment, and a vector aligns
+// like its element (no padding of float3 to 16 bytes), so {float a; float3 b} is 16 bytes with 4-byte
+// alignment and a struct that holds it followed by a double is 32. l is the buffer layout, used for matrices
+// and the shape; l was computed with the depth bound already enforced.
+func naturalSize(l *layout.Layout, w16 bool) (size, align int) {
+	switch t := l.Type.(type) {
+	case *layout.VectorType:
+		return l.Size, t.Elem.StorageBytes(w16)
+	case *layout.MatrixType:
+		return l.Size, t.Elem.StorageBytes(w16)
+	case *layout.ArrayType:
+		es, ea := naturalSize(l.Element, w16)
+		return (es + ea - 1) / ea * ea * l.Length, ea
+	case *layout.Struct:
+		off, al := 0, 1
+		for _, m := range l.Members {
+			ms, ma := naturalSize(m.Layout, w16)
+			off = (off + ma - 1) / ma * ma
+			off += ms
+			al = max(al, ma)
+		}
+		return (off + al - 1) / al * al, al
+	}
+	return l.Size, max(l.Align, 1)
 }
 
 // ---- member access and indexing ----

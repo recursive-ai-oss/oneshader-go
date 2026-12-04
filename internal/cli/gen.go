@@ -32,7 +32,8 @@ flags:
   -entries list        VSMain:vertex,PSMain:pixel,CSMain:compute instead of [shader("...")] attributes
   -16bit               enable 16-bit types
   -O=false             turn the optimizer off
-  -debug level         none (default), lines or full source information in SPIR-V
+  -debug level         none (default), lines or full source information in SPIR-V and MSL
+  -debug-root dir      file names in debug information are relative to dir (default .)
   -axes list           variants: ALPHA_TEST;LIGHTING=NONE|LAMBERT|PBR (flags and choices, first axis slowest)
   -variant Name=defs   a hand-named variant with macros A;B=2 (repeatable; not with -axes)
   -max-variants n      variant limit (default 64)
@@ -52,6 +53,7 @@ func runGen(args []string, env *Env) int {
 		w16    = fs.Bool("16bit", false, "")
 		opt    = fs.Bool("O", true, "")
 		debug  = fs.String("debug", "none", "")
+		droot  = fs.String("debug-root", ".", "")
 		axes   = fs.String("axes", "", "")
 		maxv   = fs.Int("max-variants", 0, "")
 		outDir = fs.String("o", ".", "")
@@ -99,7 +101,7 @@ func runGen(args []string, env *Env) int {
 	if !ok {
 		return cliErrorf(env, "-debug %q is not none, lines or full", *debug)
 	}
-	co := compileOpts{targets: targets, w16: *w16, noOpt: !*opt, debug: level, includes: incs}
+	co := compileOpts{targets: targets, w16: *w16, noOpt: !*opt, debug: level, debugDir: *droot, includes: incs}
 	for _, d := range defs {
 		co.defines = append(co.defines, parseDefine(d))
 	}

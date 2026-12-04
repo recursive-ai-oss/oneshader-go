@@ -21,6 +21,7 @@ type compileOpts struct {
 	noOpt    bool
 	noNames  bool
 	debug    oneshader.DebugInfo
+	debugDir string // folder debug file names are relative to (MSL line directives); empty keeps them as given
 	packing  layout.MatrixPacking
 	hv       int
 	profile  string
@@ -34,6 +35,9 @@ func (c *compileOpts) options() []oneshader.Option {
 		oneshader.WithMatrixPacking(c.packing), oneshader.WithDefines(c.defines...), oneshader.WithIncludeDirs(c.includes...)}
 	if len(c.entries) > 0 {
 		o = append(o, oneshader.WithEntryPoints(c.entries...))
+	}
+	if c.debugDir != "" {
+		o = append(o, oneshader.WithDebugSourceRoot(c.debugDir))
 	}
 	if c.hv != 0 {
 		o = append(o, oneshader.WithHLSLVersion(c.hv))
