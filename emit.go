@@ -51,6 +51,9 @@ func generate(res *Result, c *config, bag *core.Bag) {
 			Span: Span{File: c.name, Line: 1, Column: 1}})
 		return
 	}
+	// Reflection is read before the optimizer runs: a resource the optimizer removes is still part of the
+	// shader's interface.
+	res.Reflection = deriveReflection(c.name, c, lr)
 	if !c.noOptimize {
 		// The optimizer works in place so reflection keeps its references into the module. If it ever fails the
 		// module is unusable, so lower again and go on without it.
@@ -65,7 +68,6 @@ func generate(res *Result, c *config, bag *core.Bag) {
 			}
 		}
 	}
-	res.Reflection = deriveReflection(c.name, c, lr)
 	mod := lr.Module
 	var irBlob []byte
 	if wantIR {
