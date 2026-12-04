@@ -14,5 +14,7 @@ First release.
 - Diagnostics as `file(line,col): error OSHnnnn: message` that say what to do; every limit on untrusted input (include depth and count, macro expansion, nesting, IR size) is configurable and has a diagnostic.
 - Deterministic output: the same input and options give byte-identical blobs, reflection and generated code.
 - `ByteAddressBuffer.Load<T>` and `Store<T>` take structs, arrays and matrices as well as scalars and vectors, on every target: members at the offsets a structured-buffer element has, matrices as DXC moves them (columns one after another, no padding), at most 4096 scalars per call.
+- Bit-fields (`uint a : 3;` on `int`, `uint`, `int16_t`, `uint16_t`, `int64_t`, `uint64_t`): consecutive bit-fields of one type share a storage unit from the lowest bit up, a different type or a field that does not fit starts a new unit, as DXC lays them out. The unit is an ordinary member in reflection (named after its first bit-field). Reads sign-extend signed fields, writes drop the bits above the width; compound assignment, `++`, initializer lists and `(S)x` work. `layout.Struct.Slots` and `layout.Member.Bits` describe the units.
+- `tbuffer` is a read-only storage buffer laid out like a structured-buffer element (reflection kind `ReadOnlyStorageBuffer`), as in DXC's SPIR-V.
 - Reflection: `ReflectedType.ElementBytes` is the width of a matrix element when it is not 4 bytes (2 for 16-bit types, 8 for 64-bit types); written as `ebytes` in the text form and `elementBytes` in JSON.
 - Pure Go, no cgo, no dependencies; `go 1.24`.

@@ -46,6 +46,9 @@ func deriveReflection(src string, c *config, lr *lower.Result) *Reflection {
 		}
 		if res.CBuffer != nil {
 			out.Kind = KindConstantBuffer
+			if res.CBuffer.IsTBuffer {
+				out.Kind = KindReadOnlyStorageBuffer
+			}
 			out.Layout = reflectType(res.CBuffer.Layout, c.enable16)
 			out.Layout.Name = res.Name
 		} else {

@@ -19,6 +19,8 @@ type place struct {
 	imgT       layout.Type
 	// mcols is the column count when sw selects elements of a matrix (flat row*cols+col indices).
 	mcols int
+	// bit is the bit-field the place stands for; ptr then points to its storage unit.
+	bit *layout.BitField
 }
 
 func (fc *fn) tt(e syntax.Expr) layout.Type { return fc.body.Types[e] }
@@ -269,7 +271,8 @@ func (fc *fn) place(e syntax.Expr) (place, bool) {
 			if !ok || bp.sw != nil || bp.img != nil {
 				return place{}, false
 			}
-			return place{ptr: fc.fieldPtr(bp.ptr, v)}, true
+			_, bf := fc.l.slotRef(v)
+			return place{ptr: fc.fieldPtr(bp.ptr, v), bit: bf}, true
 		}
 		if v, ok := fc.body.Refs[x].(*sema.Var); ok && v.Kind == sema.VarStaticField {
 			if p, ok := fc.varPtr(v, x); ok {
@@ -395,6 +398,9 @@ func (fc *fn) indexValue(e syntax.Expr) ir.Value {
 }
 
 func (fc *fn) loadPlace(p place, t layout.Type) ir.Value {
+	if p.bit != nil {
+		return fc.bitRead(fc.b.Load(p.ptr), p.bit)
+	}
 	if p.img == nil && p.sw == nil && t != nil {
 		if pt := p.ptr.Type(); pt.Kind == ir.KPointer {
 			if want := fc.it(t); !samePlain(pt.Elem, want) && (want.Kind == ir.KStruct || want.Kind == ir.KArray) {
@@ -452,6 +458,8 @@ func (fc *fn) swizzleOf(v ir.Value, sw []int) ir.Value {
 
 func (fc *fn) storePlace(p place, v ir.Value) {
 	switch {
+	case p.bit != nil:
+		fc.b.Store(p.ptr, fc.bitWrite(fc.b.Load(p.ptr), v, p.bit))
 	case p.img != nil:
 		v = fc.fitTo(v, fc.m().Types.Vector(p.img.Type().Elem.Elem, 4))
 		fc.b.Inst(ir.OpTexStore, 0, nil, nil, p.img, p.coord, v)
