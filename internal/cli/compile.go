@@ -400,7 +400,11 @@ func runCompile(args []string, env *Env) int {
 	if c.profileSet && !c.allEntries {
 		co.entries = []oneshader.EntryRequest{{Name: c.entry, Stage: c.stage}}
 	}
-	res, _ := oneshader.CompileFile(c.input, co.options()...)
+	copts := co.options()
+	if c.debugRoot != "" {
+		copts = append(copts, oneshader.WithDebugSourceRoot(c.debugRoot))
+	}
+	res, _ := oneshader.CompileFile(c.input, copts...)
 	failed := !res.Success()
 	for _, d := range res.Diagnostics {
 		if d.Severity == oneshader.SeverityInfo {
