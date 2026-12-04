@@ -1,0 +1,257 @@
+{
+  "schemaVersion": 1,
+  "source": "particles.hlsl",
+  "targets": ["SpirV", "Wgsl"],
+  "resources": [
+    {
+      "name": "Frame",
+      "kind": "ConstantBuffer",
+      "hlslType": "cbuffer",
+      "resourceType": "cbuffer",
+      "count": 1,
+      "stages": ["Compute"],
+      "slots": [
+        {
+          "target": "SpirV",
+          "set": 0,
+          "binding": 0
+        },
+        {
+          "target": "Wgsl",
+          "set": 0,
+          "binding": 0
+        }
+      ],
+      "layout": {
+        "kind": "Struct",
+        "size": 240,
+        "alignment": 16,
+        "name": "Frame",
+        "members": [
+          {
+            "name": "ViewProjection",
+            "offset": 0,
+            "type": {
+              "kind": "Matrix",
+              "size": 64,
+              "alignment": 16,
+              "scalar": "Float",
+              "rows": 4,
+              "columns": 4,
+              "matrixStride": 16,
+              "packing": "ColumnMajor"
+            }
+          },
+          {
+            "name": "Normal",
+            "offset": 64,
+            "type": {
+              "kind": "Matrix",
+              "size": 48,
+              "alignment": 16,
+              "scalar": "Float",
+              "rows": 3,
+              "columns": 3,
+              "matrixStride": 16,
+              "packing": "ColumnMajor"
+            }
+          },
+          {
+            "name": "Eye",
+            "offset": 112,
+            "type": {
+              "kind": "Vector",
+              "size": 12,
+              "alignment": 16,
+              "scalar": "Float",
+              "components": 3
+            }
+          },
+          {
+            "name": "Time",
+            "offset": 124,
+            "type": {
+              "kind": "Scalar",
+              "size": 4,
+              "alignment": 4,
+              "scalar": "Float"
+            }
+          },
+          {
+            "name": "Palette",
+            "offset": 128,
+            "type": {
+              "kind": "Array",
+              "size": 64,
+              "alignment": 16,
+              "length": 4,
+              "stride": 16,
+              "element": {
+                "kind": "Vector",
+                "size": 16,
+                "alignment": 16,
+                "scalar": "Float",
+                "components": 4
+              }
+            }
+          },
+          {
+            "name": "Weights",
+            "offset": 192,
+            "type": {
+              "kind": "Array",
+              "size": 48,
+              "alignment": 16,
+              "length": 3,
+              "stride": 16,
+              "element": {
+                "kind": "Scalar",
+                "size": 4,
+                "alignment": 4,
+                "scalar": "Float"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Particles",
+      "kind": "StorageBuffer",
+      "hlslType": "RWStructuredBuffer<Particle>",
+      "resourceType": "RWStructuredBuffer",
+      "count": 1,
+      "stages": ["Compute"],
+      "slots": [
+        {
+          "target": "SpirV",
+          "set": 0,
+          "binding": 1
+        },
+        {
+          "target": "Wgsl",
+          "set": 0,
+          "binding": 1
+        }
+      ],
+      "layout": {
+        "kind": "Struct",
+        "size": 32,
+        "alignment": 16,
+        "name": "Particle",
+        "members": [
+          {
+            "name": "Position",
+            "offset": 0,
+            "type": {
+              "kind": "Vector",
+              "size": 12,
+              "alignment": 16,
+              "scalar": "Float",
+              "components": 3
+            }
+          },
+          {
+            "name": "Life",
+            "offset": 12,
+            "type": {
+              "kind": "Scalar",
+              "size": 4,
+              "alignment": 4,
+              "scalar": "Float"
+            }
+          },
+          {
+            "name": "Velocity",
+            "offset": 16,
+            "type": {
+              "kind": "Vector",
+              "size": 12,
+              "alignment": 16,
+              "scalar": "Float",
+              "components": 3
+            }
+          },
+          {
+            "name": "Flags",
+            "offset": 28,
+            "type": {
+              "kind": "Scalar",
+              "size": 4,
+              "alignment": 4,
+              "scalar": "UInt"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "pushConstants": [
+    {
+      "name": "Params",
+      "stages": ["Compute"],
+      "slots": [
+        {
+          "target": "SpirV",
+          "set": 0,
+          "binding": 0
+        },
+        {
+          "target": "Wgsl",
+          "set": 0,
+          "binding": 2
+        }
+      ],
+      "layout": {
+        "kind": "Struct",
+        "size": 8,
+        "alignment": 4,
+        "name": "Push",
+        "members": [
+          {
+            "name": "Dt",
+            "offset": 0,
+            "type": {
+              "kind": "Scalar",
+              "size": 4,
+              "alignment": 4,
+              "scalar": "Float"
+            }
+          },
+          {
+            "name": "Count",
+            "offset": 4,
+            "type": {
+              "kind": "Scalar",
+              "size": 4,
+              "alignment": 4,
+              "scalar": "UInt"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "entryPoints": [
+    {
+      "name": "Step",
+      "stage": "Compute",
+      "workgroupSize": [64, 1, 1],
+      "inputs": [
+        {
+          "name": "Step.id",
+          "semantic": "SV_DispatchThreadID",
+          "semanticIndex": 0,
+          "builtIn": "GlobalInvocationId",
+          "scalar": "UInt",
+          "components": 3,
+          "offset": 0,
+          "interpolation": "Default"
+        }
+      ],
+      "outputs": [],
+      "usedResources": ["Frame", "Particles"],
+      "pushConstant": "Params"
+    }
+  ]
+}

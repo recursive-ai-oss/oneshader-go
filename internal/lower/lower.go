@@ -70,12 +70,14 @@ type SemInfo struct {
 }
 
 type lowerer struct {
-	info *sema.Info
-	opts Options
-	bag  *core.Bag
-	m    *ir.Module
-	ts   *ir.Types
-	res  *Result
+	atomicImgs map[*sema.Var]bool // storage images that Interlocked calls target (see imageFormatOf)
+	passed     map[string]bool    // block names of buffers passed to functions (see passedToFunction)
+	info       *sema.Info
+	opts       Options
+	bag        *core.Bag
+	m          *ir.Module
+	ts         *ir.Types
+	res        *Result
 
 	tcache   map[layout.Type]*ir.Type
 	scache   map[*layout.Struct]*ir.Type

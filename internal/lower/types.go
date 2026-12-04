@@ -1,6 +1,8 @@
 package lower
 
 import (
+	"strings"
+
 	"recursiveai.org/go/oneshader/internal/sema"
 	"recursiveai.org/go/oneshader/ir"
 	"recursiveai.org/go/oneshader/layout"
@@ -71,7 +73,7 @@ func (l *lowerer) irType1(t layout.Type) *ir.Type {
 	case *layout.VectorType:
 		return ts.Vector(l.scalar(x.Elem.ScalarKind()), x.Count)
 	case *layout.MatrixType:
-		return ts.Matrix(l.scalar(x.Elem.ScalarKind()), x.Rows, x.Cols)
+		return l.matrixIR(l.scalar(x.Elem.ScalarKind()), x.Rows, x.Cols)
 	case *layout.ArrayType:
 		return ts.Array(l.irType(x.Elem), x.Length, 0)
 	case *layout.EnumType:
@@ -99,6 +101,63 @@ func (l *lowerer) irType1(t layout.Type) *ir.Type {
 }
 
 // imageDesc maps a texture resource kind to the IR image type.
+// imageFormatOf is the format a storage image or typed buffer is declared with. One without a declared
+// format that is the target of an Interlocked call gets the 32-bit integer format its element implies, as
+// Vulkan allows texel atomics only on r32i, r32ui and r32f images.
+func (l *lowerer) imageFormatOf(v *sema.Var) string {
+	if v.ImageFormat != "" {
+		return v.ImageFormat
+	}
+	if l.atomicImgs == nil {
+		l.atomicImgs = map[*sema.Var]bool{}
+		for _, f := range l.info.Funcs {
+			if f.Body == nil {
+				continue
+			}
+			for call, c := range f.Body.Calls {
+				if c == nil || !strings.HasPrefix(c.Intrinsic, "Interlocked") || len(call.Args) == 0 {
+					continue
+				}
+				e := call.Args[0]
+				for {
+					ie, ok := e.(*syntax.IndexExpr)
+					if !ok {
+						break
+					}
+					e = ie.X
+				}
+				if ne, ok := e.(*syntax.NameExpr); ok {
+					if r, ok := f.Body.Refs[ne].(*sema.Var); ok {
+						l.atomicImgs[r] = true
+					}
+				}
+			}
+		}
+	}
+	if !l.atomicImgs[v] {
+		return ""
+	}
+	t := v.Type
+	for {
+		a, ok := t.(*layout.ArrayType)
+		if !ok {
+			break
+		}
+		t = a.Elem
+	}
+	if r, ok := t.(*layout.ResourceType); ok && r.Element != nil {
+		if st, ok := r.Element.(*layout.ScalarType); ok {
+			switch st.ScalarKind() {
+			case layout.Int:
+				return "r32i"
+			case layout.UInt:
+				return "r32ui"
+			}
+		}
+	}
+	return ""
+}
+
 func (l *lowerer) resourceType(r *layout.ResourceType) *ir.Type { return l.resourceTypeFmt(r, "") }
 
 func (l *lowerer) resourceTypeFmt(r *layout.ResourceType, format string) *ir.Type {
@@ -349,6 +408,79 @@ func (l *lowerer) declarePush(v *sema.Var) {
 	l.res.Push = res
 }
 
+// handleParamType is the pointer type a resource or sampler travels as when passed to a function, or nil
+// for every other type. It names the same block types the globals use, so any buffer of one element type
+// can be passed.
+func (l *lowerer) handleParamType(t layout.Type) *ir.Type {
+	switch x := t.(type) {
+	case *layout.SamplerType:
+		return l.ts.Pointer(ir.SpaceUniformConstant, l.ts.Sampler(x.Comparison))
+	case *layout.ResourceType:
+		switch x.Resource {
+		case layout.ConstantBuffer:
+			return nil
+		case layout.StructuredBuffer, layout.RWStructuredBuffer, layout.AppendStructuredBuffer, layout.ConsumeStructuredBuffer:
+			lay, err := layout.Compute(x.Element, layout.RulesStorage, l.layoutOpts())
+			if err != nil {
+				return nil
+			}
+			return l.ts.Pointer(ir.SpaceStorage, l.bufferStruct(bufferBlockName(x), lay))
+		case layout.ByteAddressBuffer, layout.RWByteAddressBuffer:
+			return l.ts.Pointer(ir.SpaceStorage, l.byteAddressStruct(x.Resource.String()))
+		}
+		return l.ts.Pointer(ir.SpaceUniformConstant, l.resourceTypeFmt(x, ""))
+	}
+	return nil
+}
+
+// bufferBlockName names a structured buffer's block after its kind and element, so buffers of one kind and
+// element share a type.
+func bufferBlockName(x *layout.ResourceType) string {
+	return "type." + x.Resource.String() + "." + x.Element.String()
+}
+
+// passedToFunction reports whether any function takes a buffer of x's kind and element as a parameter. Only
+// then do buffers of that kind share one block type (named by kind and element); otherwise each block keeps
+// its buffer's name.
+func (l *lowerer) passedToFunction(x *layout.ResourceType) bool {
+	if l.passed == nil {
+		l.passed = map[string]bool{}
+		for _, f := range l.info.Funcs {
+			for _, p := range f.Params {
+				if rt, ok := p.Type.(*layout.ResourceType); ok {
+					if rt.Element != nil {
+						l.passed[bufferBlockName(rt)] = true
+					} else {
+						l.passed["type."+rt.Resource.String()] = true
+					}
+				}
+			}
+		}
+	}
+	if x.Element != nil {
+		return l.passed[bufferBlockName(x)]
+	}
+	return l.passed["type."+x.Resource.String()]
+}
+
+func (l *lowerer) blockNameFor(name string, x *layout.ResourceType) string {
+	if l.passedToFunction(x) {
+		return bufferBlockName(x)
+	}
+	return name + "_buffer"
+}
+
+func (l *lowerer) byteAddressStructFor(name string, x *layout.ResourceType) *ir.Type {
+	if l.passedToFunction(x) {
+		return l.byteAddressStruct(x.Resource.String())
+	}
+	return l.ts.Struct(name+"_buffer", []ir.Member{{Name: "data", Type: l.ts.Array(l.ts.U32, 0, 4), Offset: 0}}, true, 0)
+}
+
+func (l *lowerer) byteAddressStruct(kind string) *ir.Type {
+	return l.ts.Struct("type."+kind, []ir.Member{{Name: "data", Type: l.ts.Array(l.ts.U32, 0, 4), Offset: 0}}, true, 0)
+}
+
 func (l *lowerer) declareResource(v *sema.Var) {
 	if v.PushConstant {
 		l.declarePush(v)
@@ -387,7 +519,7 @@ func (l *lowerer) declareResource(v *sema.Var) {
 				l.fail(v.Span, "buffer '%s' has no layout: %v", v.Name, err)
 				return
 			}
-			g = l.m.AddGlobal(v.Name, ir.SpaceStorage, l.wrapArrays(l.bufferStruct(v.Name+"_buffer", lay), arrDims))
+			g = l.m.AddGlobal(v.Name, ir.SpaceStorage, l.wrapArrays(l.bufferStruct(l.blockNameFor(v.Name, x), lay), arrDims))
 			res.Layout, res.Rules = x.Element, layout.RulesStorage
 			g.NonWritable = x.Resource == layout.StructuredBuffer
 			if x.Resource == layout.AppendStructuredBuffer || x.Resource == layout.ConsumeStructuredBuffer {
@@ -398,12 +530,12 @@ func (l *lowerer) declareResource(v *sema.Var) {
 				}
 			}
 		case layout.ByteAddressBuffer, layout.RWByteAddressBuffer:
-			bt := l.ts.Struct(v.Name+"_buffer", []ir.Member{{Name: "data", Type: l.ts.Array(l.ts.U32, 0, 4), Offset: 0}}, true, 0)
+			bt := l.byteAddressStructFor(v.Name, x)
 			g = l.m.AddGlobal(v.Name, ir.SpaceStorage, l.wrapArrays(bt, arrDims))
 			g.NonWritable = x.Resource == layout.ByteAddressBuffer
 			res.Layout = nil
 		default:
-			g = l.m.AddGlobal(v.Name, ir.SpaceUniformConstant, l.wrapArrays(l.resourceTypeFmt(x, v.ImageFormat), arrDims))
+			g = l.m.AddGlobal(v.Name, ir.SpaceUniformConstant, l.wrapArrays(l.resourceTypeFmt(x, l.imageFormatOf(v)), arrDims))
 		}
 	default:
 		l.fail(v.Span, "resource '%s' has an unsupported type", v.Name)
@@ -470,4 +602,16 @@ func degenerate(t layout.Type) layout.Type {
 func isDegenerateMatrix(t layout.Type) bool {
 	m, ok := t.(*layout.MatrixType)
 	return ok && (m.Rows == 1 || m.Cols == 1)
+}
+
+// matrixIR is the IR type of an HLSL matrix. IR matrices hold floats, as SPIR-V's do; an integer or bool
+// matrix is an array of row vectors, which has the same layout and the same row access.
+func (l *lowerer) matrixIR(elem *ir.Type, rows, cols int) *ir.Type {
+	if elem.Kind == ir.KFloat {
+		return l.ts.Matrix(elem, rows, cols)
+	}
+	if elem.Kind == ir.KBool {
+		l.refuse(ir.Pos{}, "bool matrices are not supported on every target; use an array of bool vectors or an integer matrix")
+	}
+	return l.ts.Array(l.ts.Vector(elem, cols), rows, 0)
 }

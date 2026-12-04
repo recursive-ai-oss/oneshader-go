@@ -91,7 +91,7 @@ func (c *checker) addToSet(sc *scope, f *Func, nameSpan core.Span, isTemplate bo
 			}
 			if hasBody {
 				ex.Decl, ex.Params, ex.scope, ex.nameSpan = f.Decl, f.Params, f.scope, nameSpan
-				ex.Static = f.Static
+				ex.Static = ex.Static || f.Static
 			}
 			return ex
 		}

@@ -15,3 +15,7 @@
 !/spirv/
 !/msl/
 !/wgsl/
+!/gen/
+!/shader/
+!/cmd/
+!/examples/

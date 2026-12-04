@@ -94,6 +94,13 @@ const (
 	OpKill
 	OpUnreachable
 
+	// Appended after the first release of the opcode numbering.
+	OpTexGatherCmp    // tex, sampler, coord, reference; Imm[0] = 0, then offset
+	OpTexQueryLod     // tex, sampler, coord -> vec2 f32: clamped and unclamped level of detail
+	OpTexAtomic       // Kind = AtomicKind; storage image, coord, value -> original value
+	OpTexAtomicCompEx // storage image, coord, comparand, value -> original value
+	OpBufferLength    // pointer to a storage block whose last member is a runtime array -> u32 element count
+
 	numOps
 )
 
@@ -111,6 +118,7 @@ var opNames = [...]string{
 	OpTexSampleCmp: "tex.samplecmp", OpTexSampleCmpLvl0: "tex.samplecmplz", OpTexGather: "tex.gather", OpTexLoad: "tex.load",
 	OpTexStore: "tex.store", OpTexQuerySize: "tex.size", OpTexQueryLevels: "tex.levels", OpTexQuerySamples: "tex.samples",
 	OpCoopLoad: "coop.load", OpCoopStore: "coop.store", OpCoopMulAdd: "coop.muladd", OpCoopLength: "coop.length",
+	OpTexGatherCmp: "tex.gathercmp", OpTexQueryLod: "tex.lod", OpTexAtomic: "tex.atomic", OpTexAtomicCompEx: "tex.atomiccmpxchg", OpBufferLength: "bufferlength",
 	OpPhi: "phi", OpBr: "br", OpCondBr: "condbr", OpSwitch: "switch", OpRet: "ret", OpKill: "kill", OpUnreachable: "unreachable",
 }
 

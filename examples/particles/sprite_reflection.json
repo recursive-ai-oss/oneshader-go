@@ -1,0 +1,227 @@
+{
+  "schemaVersion": 1,
+  "source": "sprite.hlsl",
+  "targets": ["SpirV", "Wgsl"],
+  "resources": [
+    {
+      "name": "Frame",
+      "kind": "ConstantBuffer",
+      "hlslType": "cbuffer",
+      "resourceType": "cbuffer",
+      "count": 1,
+      "stages": ["Vertex"],
+      "slots": [
+        {
+          "target": "SpirV",
+          "set": 0,
+          "binding": 0
+        },
+        {
+          "target": "Wgsl",
+          "set": 0,
+          "binding": 0
+        }
+      ],
+      "layout": {
+        "kind": "Struct",
+        "size": 64,
+        "alignment": 16,
+        "name": "Frame",
+        "members": [
+          {
+            "name": "ViewProjection",
+            "offset": 0,
+            "type": {
+              "kind": "Matrix",
+              "size": 64,
+              "alignment": 16,
+              "scalar": "Float",
+              "rows": 4,
+              "columns": 4,
+              "matrixStride": 16,
+              "packing": "ColumnMajor"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Atlas",
+      "kind": "SampledTexture",
+      "hlslType": "Texture2D<float4>",
+      "resourceType": "Texture2D",
+      "count": 1,
+      "stages": ["Pixel"],
+      "slots": [
+        {
+          "target": "SpirV",
+          "set": 0,
+          "binding": 1
+        },
+        {
+          "target": "Wgsl",
+          "set": 0,
+          "binding": 1
+        }
+      ]
+    },
+    {
+      "name": "AtlasSampler",
+      "kind": "Sampler",
+      "hlslType": "SamplerState",
+      "resourceType": "SamplerState",
+      "count": 1,
+      "stages": ["Pixel"],
+      "slots": [
+        {
+          "target": "SpirV",
+          "set": 0,
+          "binding": 2
+        },
+        {
+          "target": "Wgsl",
+          "set": 0,
+          "binding": 2
+        }
+      ]
+    }
+  ],
+  "pushConstants": [],
+  "entryPoints": [
+    {
+      "name": "VSMain",
+      "stage": "Vertex",
+      "vertexStride": 32,
+      "inputs": [
+        {
+          "name": "VSMain.i.Position",
+          "semantic": "POSITION",
+          "semanticIndex": 0,
+          "location": 0,
+          "builtIn": "None",
+          "scalar": "Float",
+          "components": 2,
+          "format": "float32x2",
+          "offset": 0,
+          "interpolation": "Default"
+        },
+        {
+          "name": "VSMain.i.Uv",
+          "semantic": "TEXCOORD",
+          "semanticIndex": 0,
+          "location": 1,
+          "builtIn": "None",
+          "scalar": "Float",
+          "components": 2,
+          "format": "float32x2",
+          "offset": 8,
+          "interpolation": "Default"
+        },
+        {
+          "name": "VSMain.i.Color",
+          "semantic": "COLOR",
+          "semanticIndex": 0,
+          "location": 2,
+          "builtIn": "None",
+          "scalar": "Float",
+          "components": 4,
+          "format": "float32x4",
+          "offset": 16,
+          "interpolation": "Default"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "VSMain.result.Position",
+          "semantic": "SV_Position",
+          "semanticIndex": 0,
+          "builtIn": "Position",
+          "scalar": "Float",
+          "components": 4,
+          "offset": 0,
+          "interpolation": "Default"
+        },
+        {
+          "name": "VSMain.result.Uv",
+          "semantic": "TEXCOORD",
+          "semanticIndex": 0,
+          "location": 0,
+          "builtIn": "None",
+          "scalar": "Float",
+          "components": 2,
+          "format": "float32x2",
+          "offset": 0,
+          "interpolation": "Default"
+        },
+        {
+          "name": "VSMain.result.Color",
+          "semantic": "COLOR",
+          "semanticIndex": 0,
+          "location": 1,
+          "builtIn": "None",
+          "scalar": "Float",
+          "components": 4,
+          "format": "float32x4",
+          "offset": 0,
+          "interpolation": "Default"
+        }
+      ],
+      "usedResources": ["Frame"]
+    },
+    {
+      "name": "PSMain",
+      "stage": "Pixel",
+      "inputs": [
+        {
+          "name": "PSMain.i.Position",
+          "semantic": "SV_Position",
+          "semanticIndex": 0,
+          "builtIn": "FragCoord",
+          "scalar": "Float",
+          "components": 4,
+          "offset": 0,
+          "interpolation": "Default"
+        },
+        {
+          "name": "PSMain.i.Uv",
+          "semantic": "TEXCOORD",
+          "semanticIndex": 0,
+          "location": 0,
+          "builtIn": "None",
+          "scalar": "Float",
+          "components": 2,
+          "format": "float32x2",
+          "offset": 0,
+          "interpolation": "Default"
+        },
+        {
+          "name": "PSMain.i.Color",
+          "semantic": "COLOR",
+          "semanticIndex": 0,
+          "location": 1,
+          "builtIn": "None",
+          "scalar": "Float",
+          "components": 4,
+          "format": "float32x4",
+          "offset": 0,
+          "interpolation": "Default"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "PSMain.result",
+          "semantic": "SV_Target",
+          "semanticIndex": 0,
+          "location": 0,
+          "builtIn": "None",
+          "scalar": "Float",
+          "components": 4,
+          "format": "float32x4",
+          "offset": 0,
+          "interpolation": "Default"
+        }
+      ],
+      "usedResources": ["Atlas", "AtlasSampler"]
+    }
+  ]
+}

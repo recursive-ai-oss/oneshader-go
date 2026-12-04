@@ -25,6 +25,7 @@ func (l *lowerer) builtinGlobal(bi ir.BuiltIn, t *ir.Type, name string) *ir.Glob
 	}
 	g := l.m.AddGlobal(name, ir.SpaceInput, t)
 	g.BuiltIn = bi
+	g.Flat = t.ScalarOf() != nil && t.ScalarOf().Kind == ir.KInt // Vulkan 15.1.1: integer fragment inputs are flat
 	return g
 }
 
@@ -38,6 +39,14 @@ func (fc *fn) extraIntrinsic(x *syntax.CallExpr, name string, ret layout.Type) (
 			if k == ir.WaveReadLaneAt && i == 1 {
 				args[i] = fc.convScalar(args[i], u32)
 			}
+		}
+		if k == ir.WaveAllEqual && args[0].Type().Kind == ir.KVector {
+			// SPIR-V compares a whole vector; HLSL answers per component.
+			parts := fc.scalars(args[0])
+			for i, p := range parts {
+				parts[i] = fc.b.Wave(k, p)
+			}
+			return fc.b.Construct(fc.m().Types.Vector(fc.m().Types.Bool, len(parts)), parts...), true
 		}
 		return fc.b.Wave(k, args...), true
 	}
@@ -113,7 +122,13 @@ func (fc *fn) operatorCall(at syntax.Node, recv syntax.Expr, name string, args [
 	for i, a := range args {
 		types[i] = fc.tt(a)
 	}
-	f := fc.methodOf(st, name, types)
+	var f *sema.Func
+	if e, ok := at.(syntax.Expr); ok {
+		f = fc.body.Operators[e]
+	}
+	if f == nil {
+		f = fc.methodOf(st, name, types)
+	}
 	if f == nil {
 		fc.fail(at, "no operator method '%s'", name)
 		return nil
