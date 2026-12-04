@@ -55,6 +55,7 @@ func Check(unit *syntax.Unit, bag *core.Bag, opts Options) *Info {
 	if unit != nil {
 		c.declareDecls(c.global, unit.Decls, nil)
 	}
+	c.implicitGlobals()
 	for len(c.work) > 0 {
 		w := c.work[0]
 		c.work = c.work[1:]
