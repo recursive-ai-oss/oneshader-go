@@ -244,7 +244,7 @@ func returnSemantic(f *sema.Func) string {
 // initStatics runs the initializers of static globals that are not constants.
 func (l *lowerer) initStatics(fc *fn) {
 	for _, v := range l.info.Globals {
-		if v.Kind != sema.VarGlobal || v.Init == nil || (v.Const != nil && !v.Const.Spec) {
+		if v.Kind != sema.VarGlobal || v.Init == nil || v.Const != nil {
 			continue
 		}
 		g, ok := l.globals[v]

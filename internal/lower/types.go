@@ -389,7 +389,7 @@ func (l *lowerer) declareVarGlobal(v *sema.Var) {
 	default:
 		g := l.m.AddGlobal(v.Name, ir.SpacePrivate, t)
 		if v.Const != nil {
-			g.Init = l.constOf(t, v.Const) // a specialization-dependent value is stored again at entry
+			g.Init = l.constOf(t, v.Const)
 		}
 		l.globals[v] = g
 	}

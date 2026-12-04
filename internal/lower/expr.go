@@ -187,6 +187,15 @@ func (fc *fn) name(x *syntax.NameExpr) ir.Value {
 				return k
 			}
 		}
+		if r.Const != nil && r.Const.Spec && r.Kind == sema.VarGlobal && r.Init != nil && r.Mods&syntax.ModStatic != 0 {
+			// A static constant derived from a specialization constant stays an expression of it, as in DXC's
+			// module, so only the entry points that use it depend on the specialization.
+			saved := fc.body
+			fc.body = fc.l.info.Init
+			v := fc.initValue(r.Init, r.Type)
+			fc.body = saved
+			return v
+		}
 		p, ok := fc.varPtr(r, x)
 		if !ok {
 			fc.fail(x, "'%s' has no storage here", r.Name)
