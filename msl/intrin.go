@@ -30,6 +30,12 @@ func (f *fn) intrinsic(in *ir.Inst) string {
 	at := in.Args[0].Type()
 	T := u.vt(t)
 	switch k {
+	case ir.IntrFract:
+		// HLSL defines frac as x - floor(x), so frac(+-infinity) is NaN; Metal's fract returns 0 there.
+		return "(" + x[0] + " - floor(" + x[0] + "))"
+	case ir.IntrTanh:
+		// Metal's tanh returns NaN for large arguments; beyond 10 the float result is exactly +-1.
+		return "select(tanh(" + x[0] + "), copysign(" + T + "(1), " + x[0] + "), abs(" + x[0] + ") > " + T + "(10))"
 	case ir.IntrAbs:
 		switch {
 		case at.IsFloat():
