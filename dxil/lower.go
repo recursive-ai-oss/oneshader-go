@@ -2,8 +2,6 @@ package dxil
 
 import (
 	"fmt"
-	"os"
-	"runtime/debug"
 	"sort"
 
 	"recursiveai.org/go/oneshader/ir"
@@ -128,9 +126,6 @@ func emitEntry(src *ir.Module, e *ir.EntryPoint, o Options) (data []byte, binds 
 		handles: map[*ir.Global]lval{}, resOf: map[*ir.Global]*resInfo{}}
 	defer func() {
 		if r := recover(); r != nil {
-			if os.Getenv("DXIL_TRACE") != "" {
-				debug.PrintStack()
-			}
 			data, binds, errs = nil, nil, []*Error{{Code: CodeInternal, Func: e.Name, Msg: fmt.Sprintf("internal error: %v", r)}}
 		}
 	}()
