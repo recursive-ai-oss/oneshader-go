@@ -224,3 +224,13 @@ func TestParseNestedTemplateArgs(t *testing.T) {
 		}
 	}
 }
+
+// Found by fuzzing: a template header with nothing after it ran the parser's position past the end of
+// the tokens.
+func TestParseTruncatedInput(t *testing.T) {
+	for _, s := range []string{"template", "template<", "template<typename T>", "[numthreads(1", "struct", "cbuffer C", "namespace", "enum class", "typedef", "static"} {
+		if _, ds := synParse(s, 0); len(ds) == 0 {
+			t.Errorf("%q: want a diagnostic", s)
+		}
+	}
+}

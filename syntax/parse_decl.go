@@ -848,7 +848,9 @@ func (p *parser) parseVarOrFunc(ctx declCtx, owner string, start Span, attrs []*
 		t := p.tok()
 		p.errAt(core.SyntaxUnexpectedToken, "unexpected '"+tokenText(t)+"'; expected a declaration (a type, struct, cbuffer, namespace or function)", t.Span, p.pos)
 		if len(attrs) == 0 && mods == 0 {
-			p.pos++
+			if !p.eof() {
+				p.pos++
+			}
 			return nil
 		}
 		d := &BadDecl{node: p.finish(start)}
