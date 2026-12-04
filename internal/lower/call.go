@@ -262,6 +262,9 @@ func (fc *fn) intrinsic(x *syntax.CallExpr, c *sema.Callee) ir.Value {
 	case "dot":
 		ct := fc.commonType(fc.tt(x.Args[0]), fc.tt(x.Args[1]))
 		a, b := fc.rvAs(x.Args[0], ct), fc.rvAs(x.Args[1], ct)
+		if a.Type().Kind != ir.KVector { // dot of two scalars is their product
+			return fc.convResult(fc.b.Bin(ir.OpMul, a, b), ret)
+		}
 		if a.Type().IsFloat() {
 			return fc.convResult(fc.b.Bin(ir.OpDot, a, b), ret)
 		}
