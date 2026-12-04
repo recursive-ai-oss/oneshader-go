@@ -195,7 +195,10 @@ type Resource struct {
 	HLSLType string // the declared HLSL type, e.g. "Texture2D<float4>"
 	Count    uint32 // array size; 0 for an unbounded array
 	Stages   StageSet
-	Slots    []Slot // one per selected target
+	// Slots has one slot per selected target. The Dxil slot holds the register space (Set) and register (Binding) of
+	// the resource in the DXIL container. A descriptor heap that DXIL splits by element type has one Dxil slot per
+	// range, each in its own register space.
+	Slots []Slot
 	// CounterSlots are where the hidden counter of an Append/ConsumeStructuredBuffer binds.
 	CounterSlots []Slot
 	ImageFormat  string

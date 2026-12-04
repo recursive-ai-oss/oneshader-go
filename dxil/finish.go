@@ -2,6 +2,7 @@ package dxil
 
 import (
 	"sort"
+	"strings"
 )
 
 func mdI32(m *lmodule, v int) mdnode { return mdVal{m.i32(v)} }
@@ -20,7 +21,11 @@ func (x *fx) finish() []byte {
 	si := x.si
 	sm := x.needSM
 	si.minor = max(sm, x.o.ShaderModel)
+	x.dropDeadInputs()
 	x.computeDeps()
+	if x.wideUAVLoad && x.bindingHandles() {
+		x.flags |= 1 << 13
+	}
 	si.flags = x.flags
 	// A pixel shader runs per sample when it reads the sample index or an input interpolated at the sample.
 	for _, e := range si.inputs {
@@ -254,4 +259,70 @@ func usage(e *sigElem, out bool) int {
 		return e.mask >> uint(sh)
 	}
 	return e.use >> uint(sh)
+}
+
+// dropDeadInputs removes the signature reads nothing uses (the entry point's wrapper reads every parameter, DXC reads
+// only what the shader needs) and recomputes the components each input element reports as read.
+func (x *fx) dropDeadInputs() {
+	if x.si.kind == kindCompute {
+		return
+	}
+	uses := map[*linst]int{}
+	count := func(delta int) {
+		for _, b := range x.lf.blocks {
+			for _, in := range b.insts {
+				for _, o := range in.ops {
+					if d, ok := o.(*linst); ok {
+						uses[d] += delta
+					}
+				}
+			}
+		}
+	}
+	count(1)
+	pure := func(in *linst) bool {
+		switch in.k {
+		case kBin, kCast, kSelect, kCmp, kExtractVal:
+			return true
+		case kCall:
+			return in.callee != nil && strings.HasPrefix(in.callee.name, "dx.op.loadInput")
+		}
+		return false
+	}
+	for changed := true; changed; {
+		changed = false
+		for _, b := range x.lf.blocks {
+			kept := b.insts[:0]
+			for _, in := range b.insts {
+				if pure(in) && in.t != nil && in.t.k != tVoid && uses[in] == 0 {
+					for _, o := range in.ops {
+						if d, ok := o.(*linst); ok {
+							uses[d]--
+						}
+					}
+					changed = true
+					continue
+				}
+				kept = append(kept, in)
+			}
+			b.insts = kept
+		}
+	}
+	for _, e := range x.si.inputs {
+		e.use = 0
+	}
+	for _, b := range x.lf.blocks {
+		for _, in := range b.insts {
+			if in.k != kCall || in.callee == nil || !strings.HasPrefix(in.callee.name, "dx.op.loadInput") {
+				continue
+			}
+			// operands: opcode, element id, row, column, vertex id
+			id, col := int(in.ops[1].(*lconst).bits), int(in.ops[3].(*lconst).bits)
+			for _, e := range x.si.inputs {
+				if e.id == id {
+					e.use |= 1 << uint(col+max(e.startCol, 0))
+				}
+			}
+		}
+	}
 }

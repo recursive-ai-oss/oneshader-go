@@ -6,6 +6,10 @@ import (
 	"recursiveai.org/go/oneshader/internal/lower"
 )
 
+// dxilMinShaderModel is the lowest shader model 6 minor version to emit; tests raise it to run every shader
+// through the shader model 6.6 handle path.
+var dxilMinShaderModel int
+
 // emitDXIL writes one DXIL container per entry point and records the register each resource got.
 // Resources keep their Vulkan set and binding as the register space and register (DXC's -fvk-*-shift
 // defaults reversed), the push-constant block is a constant buffer in register space 0xFFFFFFE0, and every
@@ -14,7 +18,7 @@ func emitDXIL(res *Result, c *config, bag *core.Bag, lr *lower.Result) {
 	if len(lr.Module.Entries) == 0 {
 		return // a library of functions: nothing to emit, as for the other targets
 	}
-	entries, err := dxil.EmitAll(lr.Module, dxil.Options{Enable16: c.enable16})
+	entries, err := dxil.EmitAll(lr.Module, dxil.Options{Enable16: c.enable16, ShaderModel: dxilMinShaderModel})
 	if err != nil {
 		me, ok := err.(*dxil.Error)
 		if !ok {

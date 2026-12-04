@@ -541,6 +541,11 @@ func (l *lowerer) declareResource(v *sema.Var) {
 			res.Layout = nil
 		default:
 			g = l.m.AddGlobal(v.Name, ir.SpaceUniformConstant, l.wrapArrays(l.resourceTypeFmt(x, l.imageFormatOf(v)), arrDims))
+			if x.Element != nil {
+				if _, _, n, ok := scalarShape(x.Element); ok && n >= 1 && n <= 4 {
+					g.TexelComponents = n
+				}
+			}
 		}
 	default:
 		l.fail(v.Span, "resource '%s' has an unsupported type", v.Name)

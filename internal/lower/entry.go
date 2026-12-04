@@ -356,6 +356,7 @@ func (ec *entryCtx) declare(name string, t layout.Type, sem string, f *layout.Fi
 			}
 		}
 		g.Location = loc
+		g.Semantic, g.SemanticIndex = base, idx
 		if (isInteger(t) || isDouble(t)) && (ec.stage == ir.StageFragment && !out || ec.stage == ir.StageVertex && out) {
 			g.Flat = true
 		}

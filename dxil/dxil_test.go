@@ -47,9 +47,10 @@ func firstLines(s string, n int) string {
 }
 
 // refused lists modules DXIL cannot express, with the reason.
-var refused = map[string]string{
-	"coop_matrix": "cooperative matrices",
-	"double_sqrt": "double-precision square root",
+var refused = map[string]struct{ why, message string }{
+	"coop_matrix":    {"cooperative matrices", "no portable DXIL form: shader model 6.6"},
+	"double_sqrt":    {"double-precision square root", "double"},
+	"num_workgroups": {"the workgroup count", "has no DXIL instruction in shader model 6.6"},
 }
 
 func TestModules(t *testing.T) {
@@ -59,7 +60,10 @@ func TestModules(t *testing.T) {
 			data, err := dxil.Emit(m, dxil.Options{Enable16: true})
 			if why, ok := refused[c.name]; ok {
 				if !errors.Is(err, dxil.ErrUnsupported) {
-					t.Fatalf("expected a refusal (%s), got %v", why, err)
+					t.Fatalf("expected a refusal (%s), got %v", why.why, err)
+				}
+				if !strings.Contains(err.Error(), why.message) {
+					t.Errorf("the refusal for %s does not say why (want %q): %v", why.why, why.message, err)
 				}
 				return
 			}
@@ -71,6 +75,13 @@ func TestModules(t *testing.T) {
 				t.Fatalf("output is not deterministic (%v)", err)
 			}
 			validate(t, c.name, data)
+			// The same module at shader model 6.6, where every resource handle comes from
+			// CreateHandleFromBinding and AnnotateHandle.
+			sm66, err := dxil.Emit(c.build(newTB(t)), dxil.Options{Enable16: true, ShaderModel: 6})
+			if err != nil {
+				t.Fatalf("shader model 6.6: %v", err)
+			}
+			validate(t, c.name+"_sm66", sm66)
 			sum := sha256.Sum256(data)
 			if want, ok := golden[c.name]; ok && want != hex.EncodeToString(sum[:8]) {
 				t.Errorf("hash %s, golden %s", hex.EncodeToString(sum[:8]), want)
@@ -89,7 +100,7 @@ var golden = map[string]string{
 	"dot4_packed":         "5b7d527ea5fc3db8",
 	"intrinsics":          "2be3946ffe5f1711",
 	"matrices":            "8cf9b3d9049b0d69",
-	"pixel_textures":      "c7d707162a6f5235",
+	"pixel_textures":      "7bfabc509ba6bf7d",
 	"spec_constants":      "43ed838bf6bb9872",
 	"types_16_64":         "b62eb532bc466b9b",
 	"vertex_cbuffer_push": "ec86c8b55e6bee23",
@@ -97,3 +108,24 @@ var golden = map[string]string{
 }
 
 var _ = ir.OpAdd
+
+// TestInverseEliminationModule runs every hand-built module that inverts a matrix with the elimination in place of
+// the cofactors and has the validator check the containers.
+func TestInverseEliminationModule(t *testing.T) {
+	defer dxil.SetInverseCofactorMax(dxil.SetInverseCofactorMax(1))
+	n := 0
+	for _, c := range modCases {
+		if c.name != "matrices" {
+			continue
+		}
+		n++
+		data, err := dxil.Emit(c.build(newTB(t)), dxil.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		validate(t, "inverse_elimination", data)
+	}
+	if n != 1 {
+		t.Fatalf("matrices module not found")
+	}
+}

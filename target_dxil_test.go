@@ -110,6 +110,15 @@ func TestDXILRefusalIsDiagnostic(t *testing.T) {
 // DXIL and runs the validator on each result; it reports counts grouped by cause and fails on a validator
 // rejection or an internal error. Refusals of constructs DXIL cannot express are counted, not failed.
 func TestDXILCorpusSweep(t *testing.T) {
+	t.Run("default", sweepDXIL)
+	t.Run("sm66", func(t *testing.T) {
+		dxilMinShaderModel = 6
+		defer func() { dxilMinShaderModel = 0 }()
+		sweepDXIL(t)
+	})
+}
+
+func sweepDXIL(t *testing.T) {
 	root := os.Getenv("ONESHADER_CORPUS")
 	if root == "" || os.Getenv("ONESHADER_DXC") == "" {
 		t.Skip("set ONESHADER_CORPUS and ONESHADER_DXC to sweep")

@@ -22,6 +22,7 @@ var targetInfo = []struct {
 	{oneshader.TargetMSL, "MSL", ".metal"},
 	{oneshader.TargetWGSL, "WGSL", ".wgsl"},
 	{oneshader.TargetIR, "IR", ".ir"},
+	{oneshader.TargetDXIL, "DXIL", ".dxil"},
 }
 
 const mslVertexBufferIndex = 30
@@ -56,7 +57,7 @@ func slotOf(ss []oneshader.Slot, t oneshader.Target) (oneshader.Slot, bool) {
 }
 
 func vkSlot(ss []oneshader.Slot) oneshader.Slot {
-	for _, t := range []oneshader.Target{oneshader.TargetSPIRV, oneshader.TargetWGSL, oneshader.TargetMSL, oneshader.TargetIR} {
+	for _, t := range []oneshader.Target{oneshader.TargetSPIRV, oneshader.TargetWGSL, oneshader.TargetMSL, oneshader.TargetIR, oneshader.TargetDXIL} {
 		if s, ok := slotOf(ss, t); ok {
 			return s
 		}
@@ -82,6 +83,7 @@ func resourceLit(r *oneshader.Resource, stages oneshader.StageSet) string {
 	if m, ok := slotOf(r.Slots, oneshader.TargetMSL); ok {
 		fmt.Fprintf(&b, ", HasMSL: true, MSLIndex: %d", m.Binding)
 	}
+	b.WriteString(dxilFields(r.Slots, r.CounterSlots))
 	if len(r.CounterSlots) > 0 {
 		cv := vkSlot(r.CounterSlots)
 		fmt.Fprintf(&b, ", HasCounter: true, CounterBinding: %d", cv.Binding)
@@ -90,6 +92,46 @@ func resourceLit(r *oneshader.Resource, stages oneshader.StageSet) string {
 		}
 	}
 	b.WriteString("}")
+	return b.String()
+}
+
+// dxilFields is the DXIL part of a shader.Resource literal: the first slot, the further ranges of a
+// heap, and the counter's slot. It is empty when the DXIL target was not built.
+func dxilFields(slots, counter []oneshader.Slot) string {
+	var b strings.Builder
+	n := 0
+	for _, s := range slots {
+		if s.Target != oneshader.TargetDXIL {
+			continue
+		}
+		if n == 0 {
+			fmt.Fprintf(&b, ", HasDXIL: true, DXILSpace: %d, DXILRegister: %d", s.Set, s.Binding)
+		}
+		n++
+	}
+	if n > 1 {
+		b.WriteString(", DXILMore: []shader.DXILSlot{")
+		first := true
+		seen := 0
+		for _, s := range slots {
+			if s.Target != oneshader.TargetDXIL {
+				continue
+			}
+			seen++
+			if seen == 1 {
+				continue
+			}
+			if !first {
+				b.WriteString(", ")
+			}
+			first = false
+			fmt.Fprintf(&b, "{%d, %d}", s.Set, s.Binding)
+		}
+		b.WriteString("}")
+	}
+	if c, ok := slotOf(counter, oneshader.TargetDXIL); ok {
+		fmt.Fprintf(&b, ", DXILCounterSpace: %d, DXILCounterRegister: %d", c.Set, c.Binding)
+	}
 	return b.String()
 }
 
@@ -105,6 +147,9 @@ func pushLit(p *oneshader.PushConstant) string {
 	}
 	if w, ok := slotOf(p.Slots, oneshader.TargetWGSL); ok {
 		fmt.Fprintf(&b, ", HasWGSL: true, WGSLGroup: %d, WGSLBinding: %d", w.Set, w.Binding)
+	}
+	if d, ok := slotOf(p.Slots, oneshader.TargetDXIL); ok {
+		fmt.Fprintf(&b, ", HasDXIL: true, DXILSpace: %d, DXILRegister: %d", d.Set, d.Binding)
 	}
 	b.WriteString("}")
 	return b.String()
@@ -445,6 +490,14 @@ func (g *generator) emitUnit(u unit, _ int, _ bool) error {
 				return fileErr(r.SourceName, err)
 			}
 			g.w("\t%sMSLIndex = %d\n", g.class+res.Name, m.Binding)
+		}
+		if d, ok := slotOf(res.Slots, oneshader.TargetDXIL); ok {
+			for _, s := range []string{"DXILSpace", "DXILRegister"} {
+				if _, err := g.ident(res.Name+s, "the binding of "+res.Name); err != nil {
+					return fileErr(r.SourceName, err)
+				}
+			}
+			g.w("\t%sDXILSpace = %d\n\t%sDXILRegister = %d\n", g.class+res.Name, d.Set, g.class+res.Name, d.Binding)
 		}
 		if len(res.CounterSlots) > 0 {
 			if _, err := g.ident(res.Name+"CounterBinding", "the counter of "+res.Name); err != nil {

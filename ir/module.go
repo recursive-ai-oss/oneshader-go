@@ -98,6 +98,14 @@ type Global struct {
 	Counter     bool
 	Init        *Const // Private and Output only
 	ImageFormat string // overrides the image type's format, "" = none
+	// TexelComponents is the number of components (1 to 4) of the element a typed texture or buffer was
+	// declared with, such as 2 for Texture2D<float2>; 0 = not recorded. Reads still yield four components;
+	// the field only lets a target that must state the declared element (DXIL) do so.
+	TexelComponents int
+	// Semantic and SemanticIndex are the HLSL semantic of a user stage variable ("TEXCOORD", 3); a target with
+	// named signatures (DXIL) uses them. Empty = none recorded.
+	Semantic      string
+	SemanticIndex int
 
 	// Pos is where the variable is declared, for diagnostics that name a declaration; the zero Pos means unknown.
 	Pos Pos

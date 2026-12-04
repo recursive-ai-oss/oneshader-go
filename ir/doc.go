@@ -19,10 +19,10 @@
 //
 // Encode writes a verified module as a compact byte string and Decode reads it back, verifying the result;
 // the form is what oneshader.TargetIR carries. Identical modules give identical bytes, and a decoded
-// module encodes to the bytes it came from. Version 1 is laid out as follows; "uvarint" is an unsigned
+// module encodes to the bytes it came from. Version 2 is laid out as follows (Decode also reads version 1, which lacks the last three fields of a global); "uvarint" is an unsigned
 // LEB128 integer of at most 64 bits and "varint" its zigzag signed twin.
 //
-//   - header: the bytes "OSIR", uvarint version (1), uvarint flags (bit 0: debug info present);
+//   - header: the bytes "OSIR", uvarint version (2), uvarint flags (bit 0: debug info present);
 //   - strings: uvarint count, then each as uvarint length and bytes. Index 0 is the empty string and is
 //     not stored; strings are numbered in order of first use;
 //   - types: uvarint count, then one entry per type after the 14 scalar types every table starts with, in
@@ -32,7 +32,8 @@
 //     laid-out and plain twins keep their ids;
 //   - constants: uvarint count, then kind, type id and bits (scalars) or element indices into earlier
 //     entries (composites). Equal constants share one entry;
-//   - specialization constants, globals, function headers (name, return type, parameters), function
+//   - specialization constants, globals (after the image format: texel component count, semantic name string
+//     and semantic index), function headers (name, return type, parameters), function
 //     bodies and entry points, each with a uvarint count. A body lists its blocks (name, structure, hint,
 //     merge and continue as block index plus one or zero, instruction count) and then every instruction:
 //     opcode, sub-opcode, type id, flags (precise, non-uniform, has name, has position), operands, immediates

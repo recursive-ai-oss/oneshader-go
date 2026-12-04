@@ -40,16 +40,18 @@ type dynTerm struct {
 // place is what a pointer value denotes: a memory object or a resource, a type, and the part of it chosen
 // so far by access chains.
 type place struct {
-	g    *ir.Global
-	obj  *memObj
-	ty   *ir.Type
-	mem  *ir.Member // layout of the matrix type being walked, if any
-	boff int64
-	dyn  []dynTerm
-	foff [nCls]int64
-	arr  lval // descriptor array index
-	desc bool // still on the descriptor array of a resource
-	nonU bool // the descriptor index is not uniform across the wave
+	g   *ir.Global
+	obj *memObj
+	ty  *ir.Type
+	mem *ir.Member // layout of the matrix type being walked, if any
+	// vstride is nonzero for a row of a column-major matrix in a buffer: its elements are vstride bytes apart.
+	vstride int64
+	boff    int64
+	dyn     []dynTerm
+	foff    [nCls]int64
+	arr     lval // descriptor array index
+	desc    bool // still on the descriptor array of a resource
+	nonU    bool // the descriptor index is not uniform across the wave
 }
 
 type fx struct {
@@ -72,16 +74,17 @@ type fx struct {
 	insts  int
 	pos    ir.Pos
 
-	handles   map[*ir.Global]lval
-	res       []*resInfo
-	resOf     map[*ir.Global]*resInfo
-	sigIn     map[*ir.Global]*sigBind
-	regs      map[*ir.Global]*regRange
-	sigOut    map[*ir.Global]*sigBind
-	outList   []*sigBind
-	flags     uint64
-	needSM    int
-	distTotal int // clip plus cull distance components of this stage direction
+	handles     map[*ir.Global]lval
+	res         []*resInfo
+	resOf       map[*ir.Global]*resInfo
+	sigIn       map[*ir.Global]*sigBind
+	regs        map[*ir.Global]*regRange
+	sigOut      map[*ir.Global]*sigBind
+	outList     []*sigBind
+	flags       uint64
+	needSM      int
+	wideUAVLoad bool // a typed unordered-access load beyond r32f, r32i and r32u
+	distTotal   int  // clip plus cull distance components of this stage direction
 }
 
 type phiFix struct {
@@ -173,6 +176,8 @@ func (x *fx) leaves(t *ir.Type) []*ir.Type {
 				break
 			}
 		}
+	case ir.KCoop:
+		x.unsupported("cooperative matrices have no portable DXIL form: shader model 6.6 has no cooperative matrix type or instruction (%s); compile this shader for SPIR-V or MSL", t)
 	default:
 		x.unsupported("a value of type %s", t)
 	}

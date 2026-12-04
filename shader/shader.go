@@ -77,14 +77,15 @@ const (
 	MSL
 	WGSL
 	IR
+	DXIL
 )
 
 // NumTargets is the number of targets; Entry.Blobs has one slot for each.
-const NumTargets = 4
+const NumTargets = 5
 
 const numTargets = NumTargets
 
-// String returns "SPIR-V", "MSL", "WGSL" or "IR".
+// String returns "SPIR-V", "MSL", "WGSL", "IR" or "DXIL".
 func (t Target) String() string {
 	switch t {
 	case SPIRV:
@@ -95,6 +96,8 @@ func (t Target) String() string {
 		return "WGSL"
 	case IR:
 		return "IR"
+	case DXIL:
+		return "DXIL"
 	}
 	return "Target(invalid)"
 }
@@ -130,7 +133,20 @@ type Resource struct {
 	HasCounter      bool
 	CounterBinding  uint32
 	MSLCounterIndex uint32
+	// HasDXIL reports that DXILSpace and DXILRegister are meaningful (the DXIL target was selected): the
+	// register space and register number the resource has in the DXIL container, the numbers a Direct3D 12
+	// root signature addresses. A descriptor heap or bindless array that DXIL splits by element type lists
+	// its first range here and the rest in DXILMore.
+	HasDXIL                 bool
+	DXILSpace, DXILRegister uint32
+	DXILMore                []DXILSlot
+	// DXILCounterSpace and DXILCounterRegister place the counter buffer of an Append or Consume buffer in
+	// DXIL, where it is a second unordered-access view.
+	DXILCounterSpace, DXILCounterRegister uint32
 }
+
+// DXILSlot is a register space and register number in a DXIL container.
+type DXILSlot struct{ Space, Register uint32 }
 
 // PushBlock says how a push-constant block is delivered.
 type PushBlock struct {
@@ -144,6 +160,10 @@ type PushBlock struct {
 	// HasWGSL reports that the WebGPU uniform binding is meaningful.
 	HasWGSL                bool
 	WGSLGroup, WGSLBinding uint32
+	// HasDXIL reports that DXILSpace and DXILRegister (the constant buffer view that carries the block in
+	// DXIL) are meaningful.
+	HasDXIL                 bool
+	DXILSpace, DXILRegister uint32
 }
 
 // VertexFormat names a vertex attribute format, in WebGPU's spelling ("float32x3", "unorm8x4").

@@ -407,6 +407,10 @@ func (x *fx) minor(m []lval, n, r, c int) []lval {
 	return o
 }
 
+// inverseCofactorMax is the largest matrix inverted by cofactors; bigger ones use elimination. HLSL matrices stop at
+// 4x4, so only a test lowers the threshold to run the elimination through a module.
+var inverseCofactorMax = 4
+
 // maxInverse bounds the matrices inverted by elimination; a bigger one would not fit a signature or a register file anyway.
 const maxInverse = 16
 
@@ -469,7 +473,7 @@ func (x *fx) inverseElim(m []lval, n int) []lval {
 
 func (x *fx) inverse(m []lval) []lval {
 	n := int(math.Round(math.Sqrt(float64(len(m)))))
-	if n > 4 {
+	if n > inverseCofactorMax {
 		if n > maxInverse {
 			x.unsupported("the inverse of a %dx%d matrix (the limit is %dx%d)", n, n, maxInverse, maxInverse)
 			return m

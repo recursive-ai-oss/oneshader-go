@@ -138,3 +138,34 @@ func TestPascalName(t *testing.T) {
 		}
 	}
 }
+
+func TestDXILTarget(t *testing.T) {
+	res, err := oneshader.Compile([]byte(strings.Replace(testShader, "m[1][2]", "m._m12", 1)), oneshader.WithName("shaders/test.hlsl"),
+		oneshader.WithTargets(oneshader.TargetSPIRV, oneshader.TargetDXIL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := gen.Files(res, gen.Options{Package: "p"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := gen.Files(res, gen.Options{Package: "p"})
+	var blob bool
+	for i := range a {
+		if !bytes.Equal(a[i].Data, b[i].Data) {
+			t.Errorf("%s differs between two runs", a[i].Name)
+		}
+		if strings.HasSuffix(a[i].Name, ".dxil") && bytes.HasPrefix(a[i].Data, []byte("DXBC")) {
+			blob = true
+		}
+	}
+	if !blob {
+		t.Error("no DXIL container among the generated files")
+	}
+	src := string(a[0].Data)
+	for _, want := range []string{"TestOutDXILRegister", "shader.DXIL: ", "HasDXIL: true"} {
+		if !strings.Contains(src, want) {
+			t.Errorf("source lacks %q", want)
+		}
+	}
+}

@@ -686,7 +686,7 @@ func (p *parser) varDef(s *sc) error {
 			return err
 		}
 		switch w {
-		case "set", "binding", "location", "component", "builtin", "format":
+		case "set", "binding", "location", "component", "builtin", "format", "comps", "sem", "semi":
 			if err := s.expect('='); err != nil {
 				return err
 			}
@@ -705,6 +705,10 @@ func (p *parser) varDef(s *sc) error {
 				if g.ImageFormat, err = s.word(); err != nil {
 					return err
 				}
+			case "sem":
+				if g.Semantic, err = s.word(); err != nil {
+					return err
+				}
 			default:
 				n, err := s.intVal()
 				if err != nil {
@@ -719,6 +723,16 @@ func (p *parser) varDef(s *sc) error {
 					g.Location = n
 				case "component":
 					g.Component = n
+				case "semi":
+					if n < 0 {
+						return s.fail("semi must not be negative")
+					}
+					g.SemanticIndex = n
+				case "comps":
+					if n < 0 || n > 4 {
+						return s.fail("comps must be 0 to 4")
+					}
+					g.TexelComponents = n
 				}
 			}
 		case "flat":

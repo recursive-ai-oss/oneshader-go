@@ -56,6 +56,7 @@ type decoder struct {
 	i   int
 	lim Limits
 	err error
+	ver uint64 // binary format version
 
 	m      *Module
 	strs   []string
@@ -171,10 +172,12 @@ func (d *decoder) run() *Module {
 		return nil
 	}
 	d.i = len(binMagic)
-	if v := d.u(); d.err == nil && v != binVersion {
-		d.err = fmt.Errorf("%w: %d (this reader supports %d)", ErrVersion, v, binVersion)
+	v := d.u()
+	if d.err == nil && v != binVersion && v != 1 {
+		d.err = fmt.Errorf("%w: %d (this reader supports 1 and %d)", ErrVersion, v, binVersion)
 		return nil
 	}
+	d.ver = v
 	flags := d.u()
 	if flags&^binFlagDebug != 0 {
 		d.fail("unknown flags %#x", flags)
@@ -332,6 +335,11 @@ func (d *decoder) module() {
 		g.Flat, g.NoPerspective, g.Centroid, g.Sample, g.Invariant = f&1 != 0, f&2 != 0, f&4 != 0, f&8 != 0, f&16 != 0
 		g.NonWritable, g.NonReadable, g.Counter = f&32 != 0, f&64 != 0, f&128 != 0
 		g.ImageFormat = d.str()
+		if d.ver >= 2 {
+			g.TexelComponents = d.small("texel components", 5)
+			g.Semantic = d.str()
+			g.SemanticIndex = d.small("semantic index", 1<<20)
+		}
 		if ci := d.u(); ci != 0 && d.err == nil {
 			if ci-1 >= uint64(len(d.consts)) {
 				d.fail("constant %d out of range", ci-1)

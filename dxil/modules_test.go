@@ -79,6 +79,17 @@ type modCase struct {
 }
 
 var modCases = []modCase{
+	{"num_workgroups", func(x *tb) *ir.Module {
+		ts := x.ts
+		out := x.buf("out", 0, 0, ts.U32, 4)
+		nw := x.builtin("nw", ir.SpaceInput, x.vec(ts.U32, 3), ir.BuiltInNumWorkgroups)
+		f := x.fn("main", ts.Void)
+		b := x.b
+		b.Store(b.Chain(out, x.i(0), x.i(0)), b.Extract(b.Load(nw), 0))
+		b.Ret(nil)
+		x.m.AddEntry("main", ir.StageCompute, f).WorkgroupSize = [3]int{1, 1, 1}
+		return x.done()
+	}},
 	{"compute_structured", func(x *tb) *ir.Module {
 		ts := x.ts
 		out := x.buf("out", 0, 0, ts.F32, 4)

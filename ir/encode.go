@@ -10,7 +10,7 @@ import (
 // Binary form constants. See the package documentation for the layout.
 const (
 	binMagic   = "OSIR"
-	binVersion = 1
+	binVersion = 2
 
 	binFlagDebug = 1 << 0 // instruction names, positions, block names and function positions are present
 
@@ -278,6 +278,9 @@ func (e *encoder) module() {
 		}
 		e.u(f)
 		e.u(uint64(e.str(g.ImageFormat)))
+		e.u(uint64(g.TexelComponents))
+		e.u(uint64(e.str(g.Semantic)))
+		e.u(uint64(g.SemanticIndex))
 		if g.Init != nil {
 			e.u(uint64(e.constRef(g.Init)) + 1)
 		} else {

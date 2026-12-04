@@ -24,7 +24,7 @@ Compiles each HLSL file and writes Go bindings next to it: <name>_shader.go, a l
 
 flags:
   -pkg name            package of the generated files (default $GOPACKAGE, else the directory's name)
-  -targets list        spirv, msl, wgsl, ir separated by ',' or ';' (default spirv)
+  -targets list        spirv, msl, wgsl, ir, dxil separated by ',' or ';' (default spirv)
   -accessibility mode  exported (default) or unexported
   -class name          identifier prefix instead of the file name in PascalCase
   -D NAME[=VALUE]      define a macro (repeatable)
@@ -84,11 +84,6 @@ func runGen(args []string, env *Env) int {
 	targets, err := parseTargets(splitList(*tgts))
 	if err != nil {
 		return cliErrorf(env, "%v", err)
-	}
-	for _, t := range targets {
-		if t == oneshader.TargetDXIL {
-			return cliErrorf(env, "OSH0002: -targets dxil is not available in generated code yet; use `oneshader compile --target dxil` for DXIL containers")
-		}
 	}
 	if *pkg == "" {
 		*pkg = env.Getenv("GOPACKAGE")

@@ -131,6 +131,7 @@ func (x *fx) texture(in *ir.Inst) []lval {
 		if len(in.Args) > 2 {
 			extra = x.get1(in.Args[2])
 		}
+		x.noteTypedUAVLoad(img, it)
 		if it.Dim == ir.DimBuffer {
 			return take(x.dxop(opBufferLoad, "bufferLoad", sampled, resRet, fnReadOnly, h, co[0], ui))
 		}
@@ -179,4 +180,16 @@ func (x *fx) texture(in *ir.Inst) []lval {
 	}
 	x.unsupported("the %s instruction", in.Op)
 	return nil
+}
+
+// noteTypedUAVLoad sets the shader flag for typed unordered-access loads beyond the three single-component 32-bit
+// formats every device supports (r32f, r32i, r32u). The validator derives the same fact from the handle's properties,
+// which only shader model 6.6 handles carry, so finish sets the flag when handles are annotated.
+func (x *fx) noteTypedUAVLoad(img *place, it *ir.Type) {
+	if !it.Storage {
+		return
+	}
+	if ri := x.resOf[img.g]; ri != nil && (ri.count != 1 || it.Elem.Width != 32) {
+		x.wideUAVLoad = true
+	}
 }

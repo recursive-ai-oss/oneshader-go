@@ -194,6 +194,12 @@ func (p *printer) module(w *strings.Builder, m *Module) {
 		if g.ImageFormat != "" {
 			fmt.Fprintf(w, " format=%s", g.ImageFormat)
 		}
+		if g.Semantic != "" {
+			fmt.Fprintf(w, " sem=%s semi=%d", g.Semantic, g.SemanticIndex)
+		}
+		if g.TexelComponents != 0 {
+			fmt.Fprintf(w, " comps=%d", g.TexelComponents)
+		}
 		if g.Init != nil {
 			w.WriteString(" = " + p.constStr(g.Init))
 		}

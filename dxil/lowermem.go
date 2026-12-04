@@ -191,6 +191,10 @@ func (x *fx) chain(base *place, idx []ir.Value) *place {
 			p.ty = t.Elem
 		case ir.KVector:
 			sz := scalarBytes(t.Elem)
+			if p.vstride != 0 {
+				sz = p.vstride
+				p.vstride = 0
+			}
 			if !isC {
 				if p.isBuf() {
 					p.dyn = append(p.dyn, dynTerm{idx: x.idx32(iv), stride: sz})
@@ -206,9 +210,21 @@ func (x *fx) chain(base *place, idx []ir.Value) *place {
 		case ir.KMatrix:
 			row := x.m.Types.RowType(t)
 			if p.isBuf() {
-				if p.mem == nil || !p.mem.RowMajor && t.Cols > 1 {
-					x.unsupported("indexing a column-major matrix in a buffer by row; load the whole matrix")
+				if p.mem == nil {
+					x.unsupported("indexing a matrix in a buffer without a layout")
 					return p
+				}
+				if !p.mem.RowMajor && t.Cols > 1 {
+					// A row of a column-major matrix takes one element from each column.
+					sz := scalarBytes(t.Elem)
+					if isC {
+						p.boff += c * sz
+					} else {
+						p.dyn = append(p.dyn, dynTerm{idx: x.idx32(iv), stride: sz})
+					}
+					p.vstride = int64(p.mem.MatrixStride)
+					p.ty = row
+					continue
 				}
 				if isC {
 					p.boff += c * int64(p.mem.MatrixStride)
@@ -392,6 +408,17 @@ type leafAt struct {
 	leaf *ir.Type
 }
 
+// placeLayout is walkLayout for the type read or written at p; a row of a column-major matrix spreads its elements
+// a column apart.
+func (x *fx) placeLayout(p *place, ty *ir.Type, out *[]leafAt) {
+	x.walkLayout(ty, p.mem, 0, out)
+	if p.vstride != 0 && ty.Kind == ir.KVector {
+		for i := range *out {
+			(*out)[i].off = int64(i) * p.vstride
+		}
+	}
+}
+
 // walkLayout lists the scalar leaves of a laid-out type with their byte offsets, in flat order.
 func (x *fx) walkLayout(t *ir.Type, mem *ir.Member, base int64, out *[]leafAt) {
 	switch t.Kind {
@@ -484,7 +511,7 @@ func (x *fx) createBoundHandle(ri *resInfo, index lval, nonUniform bool) lval {
 	case ri.kind == rkCBuffer:
 		w1 = uint32(ri.bytes)
 	case ri.comp != 0:
-		w1 = uint32(ri.comp) | 4<<8
+		w1 = uint32(ri.comp) | uint32(ri.count)<<8
 	}
 	props := m.agg(x.b.resPropsTy(), []*lconst{m.i32(int(w0)), m.i32(int(w1))})
 	_ = tt
@@ -500,7 +527,7 @@ func (x *fx) bufAddr(p *place) (lval, int64) {
 
 func (x *fx) loadRaw(p *place, ty *ir.Type) []lval {
 	var ls []leafAt
-	x.walkLayout(ty, p.mem, 0, &ls)
+	x.placeLayout(p, ty, &ls)
 	h := x.handleOf(p)
 	dyn, st := x.bufAddr(p)
 	out := make([]lval, len(ls))
@@ -559,7 +586,7 @@ func (x *fx) rawTy(t *ir.Type) *ltype {
 
 func (x *fx) storeRaw(p *place, ty *ir.Type, vs []lval) {
 	var ls []leafAt
-	x.walkLayout(ty, p.mem, 0, &ls)
+	x.placeLayout(p, ty, &ls)
 	h := x.handleOf(p)
 	dyn, st := x.bufAddr(p)
 	for i := 0; i < len(ls); {
@@ -593,7 +620,7 @@ func (x *fx) storeRaw(p *place, ty *ir.Type, vs []lval) {
 
 func (x *fx) loadCBuf(p *place, ty *ir.Type) []lval {
 	var ls []leafAt
-	x.walkLayout(ty, p.mem, 0, &ls)
+	x.placeLayout(p, ty, &ls)
 	h := x.handleOf(p)
 	var dynRow lval
 	byteAddressed := false // elements not a whole number of 16-byte rows apart need a byte offset

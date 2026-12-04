@@ -47,6 +47,7 @@ type resInfo struct {
 	kind     int
 	bytes    int // cbuffer size
 	comp     int // typed element component type
+	count    int // typed element component count, 1 to 4
 	cmp      bool
 	array    bool
 	pointee  *ir.Type // the type under any descriptor array
@@ -228,8 +229,10 @@ func (x *fx) computeBuiltin(sb *sigBind) {
 	case ir.BuiltInGlobalInvocationID, ir.BuiltInLocalInvocationID, ir.BuiltInWorkgroupID, ir.BuiltInLocalInvocationIndex:
 	case ir.BuiltInSubgroupSize, ir.BuiltInSubgroupLocalInvocationID:
 		x.flags |= 1 << 19
+	case ir.BuiltInNumWorkgroups:
+		x.unsupported("the compute built-in %s (the workgroup count) has no DXIL instruction in shader model 6.6; pass the dispatch size in a constant buffer", sb.g.BuiltIn)
 	default:
-		x.unsupported("the compute built-in %s has no DXIL equivalent", sb.g.BuiltIn)
+		x.unsupported("the compute built-in %s has no DXIL equivalent in shader model 6.6", sb.g.BuiltIn)
 	}
 }
 
@@ -325,6 +328,9 @@ func (x *fx) addRes(g *ir.Global) {
 				ri.class = rcUAV
 			}
 			ri.kind = x.imageKind(t)
+			if ri.count = g.TexelComponents; ri.count < 1 || ri.count > 4 {
+				ri.count = 4 // not recorded (a module read from an older binary form): the widest element
+			}
 			switch {
 			case t.Elem.Kind == ir.KFloat && t.Elem.Width == 16:
 				ri.comp = 8
@@ -466,6 +472,9 @@ func (x *fx) buildSig(bs []*sigBind, out bool) {
 		user := g.BuiltIn == ir.BuiltInNone
 		if user {
 			name := "TEXCOORD"
+			if g.Semantic != "" {
+				name = g.Semantic
+			}
 			if out && ps {
 				name = "SV_Target"
 			}
@@ -510,6 +519,9 @@ func (x *fx) buildSig(bs []*sigBind, out bool) {
 		el.comp = compOf(sb.leaves[0])
 		if user || si.name == "SV_Target" {
 			el.index = max(g.Location, 0)
+			if user && g.Semantic != "" && !(out && ps) {
+				el.index = g.SemanticIndex
+			}
 		}
 		switch {
 		case !si.packed:

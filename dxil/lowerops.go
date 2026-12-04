@@ -212,6 +212,8 @@ func (x *fx) lowerInst(in *ir.Inst) {
 		x.add(&linst{k: kRet})
 	case ir.OpUnreachable:
 		x.add(&linst{k: kUnreachable})
+	case ir.OpCoopLoad, ir.OpCoopStore, ir.OpCoopMulAdd, ir.OpCoopLength:
+		x.unsupported("cooperative matrices have no portable DXIL form: shader model 6.6 has no cooperative matrix type or instruction (%s); compile this shader for SPIR-V or MSL", in.Op)
 	default:
 		x.unsupported("the %s instruction", in.Op)
 	}
