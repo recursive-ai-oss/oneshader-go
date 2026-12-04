@@ -104,6 +104,18 @@ func (e *emitter) intrinsic(in *ir.Inst, res uint32) {
 		e.glExt(in, res, glFaceForward, a...)
 	case ir.IntrDeterminant:
 		e.glExt(in, res, glDeterminant, a...)
+	case ir.IntrDot4AddI8Packed, ir.IntrDot4AddU8Packed:
+		// SPV_KHR_integer_dot_product (core in 1.6): OpSDot/OpUDot on 4x8-bit packed operands, then the
+		// accumulator is added with a wrapping OpIAdd (the Acc forms saturate, HLSL's dot4add does not).
+		e.cap(capDotProduct, capDotProductInput4x8BitPacked)
+		e.ext("SPV_KHR_integer_dot_product")
+		o := opUDot
+		if ir.Intrinsic(in.Kind) == ir.IntrDot4AddI8Packed {
+			o = opSDot
+		}
+		d := e.newID()
+		e.emit(o, e.rtype(in), d, e.val(a[0]), e.val(a[1]), 0) // 0 = PackedVectorFormat4x8Bit
+		e.emit(opIAdd, e.rtype(in), res, d, e.val(a[2]))
 	case ir.IntrInverse:
 		e.glExt(in, res, glMatrixInverse, a...)
 	case ir.IntrRadians:
