@@ -66,6 +66,10 @@ func (r *Reflection) EntryLayout(entry string) (*pipeline.EntryLayout, error) {
 				pr.MetalIndex = s.Binding
 			}
 		}
+		if !found && len(res.Slots) > 0 {
+			// Compiled for MSL alone: the layout's slot is the one the only target gives.
+			pr.Set, pr.Binding, found = res.Slots[0].Set, res.Slots[0].Binding, true
+		}
 		if !found {
 			return nil, &pipeline.Error{Kind: pipeline.IncompleteReflection, Message: "oneshader: resource '" + res.Name + "' has no Vulkan slot; compile with the SPIR-V target"}
 		}
@@ -102,39 +106,7 @@ func (r *Reflection) EntryLayout(entry string) (*pipeline.EntryLayout, error) {
 		}
 		e.Vertex = v
 	}
-	for _, name := range ep.UsedSpecConstants {
-		for _, c := range r.SpecConstants {
-			if c.Name != name {
-				continue
-			}
-			sc := pipeline.SpecConstant{Name: c.Name, ID: c.ID, Default: c.DefaultBits, MetalIndex: c.ID}
-			switch c.Scalar {
-			case layout.Bool:
-				sc.Type = pipeline.SpecBool
-			case layout.Int:
-				sc.Type = pipeline.SpecInt
-			case layout.UInt:
-				sc.Type = pipeline.SpecUint
-			default:
-				sc.Type = pipeline.SpecFloat
-			}
-			for _, s := range c.Slots {
-				if s.Target == TargetMSL {
-					sc.MetalIndex = s.Index
-				}
-			}
-			e.Spec = append(e.Spec, sc)
-		}
-	}
-	slices.SortStableFunc(e.Spec, func(a, b pipeline.SpecConstant) int {
-		switch {
-		case a.ID < b.ID:
-			return -1
-		case a.ID > b.ID:
-			return 1
-		}
-		return 0
-	})
+	e.Spec = r.specLayouts(ep.UsedSpecConstants)
 	return e, nil
 }
 
@@ -237,3 +209,51 @@ func classifyHLSLType(t string, k ResourceKind) (pipeline.Dimension, pipeline.Te
 }
 
 func hasPrefix(s, p string) bool { return len(s) >= len(p) && s[:len(p)] == p }
+
+// SpecLayouts returns every specialization constant of the shader by increasing id, as a pipeline layout sees them.
+func (r *Reflection) SpecLayouts() []pipeline.SpecConstant {
+	names := make([]string, len(r.SpecConstants))
+	for i, c := range r.SpecConstants {
+		names[i] = c.Name
+	}
+	return r.specLayouts(names)
+}
+
+func (r *Reflection) specLayouts(names []string) []pipeline.SpecConstant {
+	var out []pipeline.SpecConstant
+	for _, name := range names {
+		for _, c := range r.SpecConstants {
+			if c.Name != name {
+				continue
+			}
+			// Metal's function-constant index is the constant's id unless the MSL slot says otherwise.
+			sc := pipeline.SpecConstant{Name: c.Name, ID: c.ID, Default: c.DefaultBits, MetalIndex: c.ID}
+			switch c.Scalar {
+			case layout.Bool:
+				sc.Type = pipeline.SpecBool
+			case layout.Int:
+				sc.Type = pipeline.SpecInt
+			case layout.UInt:
+				sc.Type = pipeline.SpecUint
+			default:
+				sc.Type = pipeline.SpecFloat
+			}
+			for _, s := range c.Slots {
+				if s.Target == TargetMSL {
+					sc.MetalIndex = s.Index
+				}
+			}
+			out = append(out, sc)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b pipeline.SpecConstant) int {
+		switch {
+		case a.ID < b.ID:
+			return -1
+		case a.ID > b.ID:
+			return 1
+		}
+		return 0
+	})
+	return out
+}

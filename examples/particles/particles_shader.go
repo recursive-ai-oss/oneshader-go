@@ -6,6 +6,7 @@ package particles
 import (
 	_ "embed"
 
+	"recursiveai.org/go/oneshader/pipeline"
 	"recursiveai.org/go/oneshader/shader"
 )
 
@@ -126,6 +127,32 @@ var ParticlesStep = &shader.Entry{
 		{Name: "Particles", Kind: shader.StorageBuffer, Set: 0, Binding: 1, Count: 1, Stages: shader.StagesCompute},
 	},
 	Push: &shader.PushBlock{Name: "Params", Size: 8, Stages: shader.StagesCompute, HasWGSL: true, WGSLGroup: 0, WGSLBinding: 2},
+}
+
+// ParticlesStepLayout describes the resources, push constants, vertex input and specialization constants of Step for pipeline layouts.
+var ParticlesStepLayout = &pipeline.EntryLayout{
+	Name:  "Step",
+	Stage: shader.Compute,
+	Resources: []pipeline.Resource{
+		{Name: "Frame", Kind: shader.ConstantBuffer, Set: 0, Binding: 0, Count: 1, Stages: shader.StagesCompute, MetalIndex: pipeline.NoIndex},
+		{Name: "Particles", Kind: shader.StorageBuffer, Set: 0, Binding: 1, Count: 1, Stages: shader.StagesCompute, MetalIndex: pipeline.NoIndex},
+	},
+	Push:      &pipeline.PushBlock{Name: "Params", Size: 8, Stages: shader.StagesCompute, MetalIndex: pipeline.NoIndex, HasWGSL: true, WGSLGroup: 0, WGSLBinding: 2, Members: []pipeline.PushMember{{Offset: 0, Size: 4, Type: "Float"}, {Offset: 4, Size: 4, Type: "UInt"}}},
+	Workgroup: [3]uint32{64, 1, 1},
+}
+
+// ParticlesPipeline is the pipeline layout of the file's entry points: the vertex and pixel entry points, or the one compute entry point.
+var ParticlesPipeline = &pipeline.Layout{
+	Entries: []*pipeline.EntryLayout{ParticlesStepLayout},
+	Groups: []pipeline.Group{
+		{Set: 0, Resources: []pipeline.Resource{
+			{Name: "Frame", Kind: shader.ConstantBuffer, Set: 0, Binding: 0, Count: 1, Stages: shader.StagesCompute, MetalIndex: pipeline.NoIndex},
+			{Name: "Particles", Kind: shader.StorageBuffer, Set: 0, Binding: 1, Count: 1, Stages: shader.StagesCompute, MetalIndex: pipeline.NoIndex},
+		}},
+	},
+	Push: []pipeline.PushBlock{
+		{Name: "Params", Size: 8, Stages: shader.StagesCompute, MetalIndex: pipeline.NoIndex, HasWGSL: true, WGSLGroup: 0, WGSLBinding: 2, Members: []pipeline.PushMember{{Offset: 0, Size: 4, Type: "Float"}, {Offset: 4, Size: 4, Type: "UInt"}}},
+	},
 }
 
 //go:embed particles_reflection.json

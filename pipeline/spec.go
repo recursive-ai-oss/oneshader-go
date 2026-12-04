@@ -21,7 +21,12 @@ type SpecValues struct {
 
 // NewSpecValues starts from the entry point's defaults.
 func NewSpecValues(e *EntryLayout) *SpecValues {
-	s := &SpecValues{Constants: append([]SpecConstant(nil), e.Spec...)}
+	return NewSpecValuesFor(e.Spec)
+}
+
+// NewSpecValuesFor starts from the defaults of the given constants.
+func NewSpecValuesFor(consts []SpecConstant) *SpecValues {
+	s := &SpecValues{Constants: append([]SpecConstant(nil), consts...)}
 	for _, c := range s.Constants {
 		s.bits = append(s.bits, c.Default)
 	}
