@@ -102,8 +102,7 @@ func (fc *fn) method(x *syntax.CallExpr, c *sema.Callee) ir.Value {
 	i := strings.IndexByte(c.Intrinsic, '.')
 	kind, name := c.Intrinsic[:i], c.Intrinsic[i+1:]
 	if kind == "CooperativeMatrix" {
-		fc.fail(x, "cooperative matrices are not lowered yet")
-		return nil
+		return fc.coop(x, c, name)
 	}
 	recv := c.Receiver
 	rt, _ := fc.tt(recv).(*layout.ResourceType)

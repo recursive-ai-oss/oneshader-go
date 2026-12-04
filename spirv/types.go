@@ -191,6 +191,9 @@ func (e *emitter) mkType(t *ir.Type, block bool) uint32 {
 	case ir.KCoop:
 		e.cap(capCooperativeMatrixKHR)
 		e.ext("SPV_KHR_cooperative_matrix")
+		if t.Elem.BF16 {
+			e.cap(capBFloat16CooperativeMatrixKHR)
+		}
 		el := e.typ(t.Elem)
 		scope := e.u32(3) // Subgroup
 		rows, cols, use := e.u32(uint32(t.Rows)), e.u32(uint32(t.Cols)), e.u32(uint32(t.Use))
