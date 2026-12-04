@@ -1,6 +1,7 @@
 package dxil_test
 
 import (
+	"fmt"
 	"testing"
 
 	"recursiveai.org/go/oneshader/ir"
@@ -485,6 +486,27 @@ var modCases = []modCase{
 		b.Barrier(ir.BarrierImage | ir.BarrierGroupSync)
 		b.Ret(nil)
 		x.m.AddEntry("main", ir.StageCompute, f).WorkgroupSize = [3]int{8, 1, 1}
+		return x.done()
+	}},
+	{"texture_atomics", func(x *tb) *ir.Module {
+		ts := x.ts
+		for i, e := range []*ir.Type{ts.U32, ts.I32} {
+			im := x.m.AddGlobal(fmt.Sprintf("tex%d", i), ir.SpaceUniformConstant, ts.Image(ir.ImageDesc{Sampled: e, Dim: ir.Dim2D, Storage: true, Format: []string{"r32ui", "r32i"}[i]}))
+			im.Set, im.Binding = 0, i
+		}
+		f := x.fn("main", ts.Void)
+		b := x.b
+		xy := b.Construct(x.vec(ts.I32, 2), x.i(1), x.i(2))
+		for i, e := range []*ir.Type{ts.U32, ts.I32} {
+			im := x.m.Globals[i]
+			v := b.Convert(e, x.u(5))
+			for k := ir.AtomicAdd; k < ir.AtomicExchange+1; k++ {
+				b.Inst(ir.OpTexAtomic, uint8(k), nil, nil, im, xy, v)
+			}
+			b.Inst(ir.OpTexAtomicCompEx, 0, nil, nil, im, xy, v, v)
+		}
+		b.Ret(nil)
+		x.m.AddEntry("main", ir.StageCompute, f).WorkgroupSize = [3]int{1, 1, 1}
 		return x.done()
 	}},
 	{"dot4_packed", func(x *tb) *ir.Module {
