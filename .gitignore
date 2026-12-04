@@ -17,5 +17,6 @@
 !/wgsl/
 !/gen/
 !/shader/
+!/pipeline/
 !/cmd/
 !/examples/
