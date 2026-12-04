@@ -87,10 +87,14 @@ func sfiFlags(f uint64) uint64 {
 // sigPart writes ISG1 or OSG1: an element count, the table offset, 32-byte elements, then the names.
 func sigPart(els []*sigElem, output bool) []byte {
 	var b []byte
-	b = put32(b, uint32(len(els)))
+	n := 0 // the part lists one entry per register row, an array or matrix element being several
+	for _, e := range els {
+		n += max(e.rows, 1)
+	}
+	b = put32(b, uint32(n))
 	b = put32(b, 8)
 	names := []byte{}
-	base := 8 + 32*len(els)
+	base := 8 + 32*n
 	offOf := map[string]int{} // a semantic name is stored once, however many elements use it
 	for _, e := range els {
 		off, seen := offOf[e.name]
@@ -100,23 +104,24 @@ func sigPart(els []*sigElem, output bool) []byte {
 			names = append(names, e.name...)
 			names = append(names, 0)
 		}
-		b = put32(b, 0) // stream
-		b = put32(b, uint32(off))
-		b = put32(b, uint32(e.index))
-		b = put32(b, uint32(e.sysVal))
-		ct := psvComp(e.comp)
-		b = put32(b, uint32(ct))
-		reg := uint32(0xFFFFFFFF)
-		if e.startRow >= 0 {
-			reg = uint32(e.startRow)
+		for r := 0; r < max(e.rows, 1); r++ {
+			b = put32(b, 0) // stream
+			b = put32(b, uint32(off))
+			b = put32(b, uint32(e.index+r))
+			b = put32(b, uint32(e.sysVal))
+			b = put32(b, uint32(psvComp(e.comp)))
+			reg := uint32(0xFFFFFFFF)
+			if e.startRow >= 0 {
+				reg = uint32(e.startRow + r)
+			}
+			b = put32(b, reg)
+			rw := uint32(e.use)
+			if output {
+				rw = uint32(^e.mask & 0xf)
+			}
+			b = put32(b, uint32(e.mask)|rw<<8)
+			b = put32(b, 0) // minimum precision
 		}
-		b = put32(b, reg)
-		rw := uint32(e.use)
-		if output {
-			rw = uint32(^e.mask & 0xf)
-		}
-		b = put32(b, uint32(e.mask)|rw<<8)
-		b = put32(b, 0) // minimum precision
 	}
 	b = append(b, names...)
 	return pad4(b)

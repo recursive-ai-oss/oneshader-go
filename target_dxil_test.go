@@ -93,8 +93,9 @@ func TestDXILTarget(t *testing.T) {
 }
 
 func TestDXILRefusalIsDiagnostic(t *testing.T) {
-	src := `[[vk::binding(0,0)]] RWStructuredBuffer<uint64_t> d;
-[shader("compute")] [numthreads(1,1,1)] void main() { uint64_t o; InterlockedAdd(d[0], 1ull, o); }`
+	// A stage may write at most eight clip and cull distance components; nine have no DXIL form.
+	src := `struct VO { float4 p : SV_Position; float c[9] : SV_ClipDistance; };
+[shader("vertex")] VO main(float3 q : POSITION) { VO o; o.p = float4(q, 1); for (int i = 0; i < 9; i++) o.c[i] = q.x; return o; }`
 	_, err := Compile([]byte(src), WithName("d.hlsl"), WithTargets(TargetDXIL))
 	var ce *DiagnosticsError
 	if err == nil || !errors.As(err, &ce) {

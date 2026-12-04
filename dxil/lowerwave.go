@@ -14,20 +14,29 @@ func (x *fx) atomic(in *ir.Inst) {
 		return
 	}
 	leaf := x.leaves(p.ty)[0]
-	if leaf.Kind != ir.KInt || leaf.Width != 32 {
-		x.unsupported("atomic operations on %s (DXIL has 32-bit integer atomics)", leaf)
+	if leaf.Kind != ir.KInt || (leaf.Width != 32 && leaf.Width != 64) {
+		x.unsupported("atomic operations on %s (shader model 6.6 has 32 and 64-bit integer atomics)", leaf)
 		return
+	}
+	it, cls := tt.i32, clsI32
+	if leaf.Width == 64 {
+		it, cls = tt.i64, clsI64
+		x.flags |= 1 << 20
+		x.needSM = max(x.needSM, 6)
 	}
 	signed := leaf.Signed
 	val := x.get1(in.Args[1])
 	if p.g != nil && p.g.Space == ir.SpaceStorage {
 		h := x.handleOf(p)
+		if ri := x.resOf[p.g]; ri != nil && leaf.Width == 64 {
+			ri.psvFlags |= 1
+		}
 		dyn, st := x.bufAddr(p)
 		off := x.plus(dyn, st)
-		u := x.b.m.undef(tt.i32)
+		u := x.b.m.undef(tt.i32) // the unused coordinate operands are i32 whatever the value width
 		if in.Op == ir.OpAtomicCompEx {
 			nv := x.get1(in.Args[2])
-			r := x.dxop(opAtomicCmpXchg, "atomicCompareExchange", tt.i32, tt.i32, fnNoUnwind, h, off, u, u, val, nv)
+			r := x.dxop(opAtomicCmpXchg, "atomicCompareExchange", it, it, fnNoUnwind, h, off, u, u, val, nv)
 			x.set(in, []lval{r})
 			return
 		}
@@ -36,7 +45,7 @@ func (x *fx) atomic(in *ir.Inst) {
 		case ir.AtomicAdd:
 			op = 0
 		case ir.AtomicSub:
-			op, val = 0, x.bin(bSub, x.i32(0), val)
+			op, val = 0, x.bin(bSub, x.zero(it), val)
 		case ir.AtomicAnd:
 			op = 1
 		case ir.AtomicOr:
@@ -56,19 +65,22 @@ func (x *fx) atomic(in *ir.Inst) {
 		case ir.AtomicExchange:
 			op = 8
 		}
-		r := x.dxop(opAtomicBinOp, "atomicBinOp", tt.i32, tt.i32, fnNoUnwind, h, x.i32(op), off, u, u, val)
+		r := x.dxop(opAtomicBinOp, "atomicBinOp", it, it, fnNoUnwind, h, x.i32(op), off, u, u, val)
 		x.set(in, []lval{r})
 		return
+	}
+	if p.obj != nil && leaf.Width == 64 {
+		x.flags |= 1 << 28 // 64-bit atomics on group shared memory
 	}
 	if p.obj == nil {
 		x.unsupported("atomic operations on this memory")
 		return
 	}
 	dyn := x.flatDyn(p)
-	ptr := x.gepFlat(p.obj, clsI32, x.flatIdx(p, dyn, clsI32, 0))
+	ptr := x.gepFlat(p.obj, cls, x.flatIdx(p, dyn, cls, 0))
 	if in.Op == ir.OpAtomicCompEx {
 		nv := x.get1(in.Args[2])
-		st := tt.anon(tt.i32, tt.i1)
+		st := tt.anon(it, tt.i1)
 		c := x.add(&linst{k: kCmpXchg, t: st, ops: []lval{ptr, val, nv}})
 		x.set(in, []lval{x.extract(c, 0)})
 		return
@@ -96,7 +108,7 @@ func (x *fx) atomic(in *ir.Inst) {
 			op = 8
 		}
 	}
-	r := x.add(&linst{k: kAtomicRMW, t: tt.i32, sub: op, ops: []lval{ptr, val}})
+	r := x.add(&linst{k: kAtomicRMW, t: it, sub: op, ops: []lval{ptr, val}})
 	x.set(in, []lval{r})
 }
 

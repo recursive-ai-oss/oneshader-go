@@ -62,6 +62,27 @@ func addDXILSlots(r *Reflection, lr *lower.Result, entries []dxil.Entry) {
 			if b, ok := at[res.Global.Name]; ok {
 				r.Resources[i].Slots = setSlot(r.Resources[i].Slots, r.Targets, Slot{Target: TargetDXIL, Set: b.Space, Binding: b.Register})
 			}
+			if res.Counter != nil {
+				// The hidden counter of an append/consume buffer is a second raw buffer of its own.
+				if b, ok := at[res.Counter.Name]; ok {
+					r.Resources[i].CounterSlots = setSlot(r.Resources[i].CounterSlots, r.Targets, Slot{Target: TargetDXIL, Set: b.Space, Binding: b.Register})
+				}
+			}
+			break
+		}
+	}
+	// A descriptor heap is one unbounded range for each resource type read from it, each in a register space of its
+	// own, aliasing the same descriptors; its slots list those ranges in the order the types were first used.
+	for _, h := range lr.Heaps {
+		for i := range r.Resources {
+			if r.Resources[i].Name != h.Name {
+				continue
+			}
+			for _, g := range h.Globals {
+				if b, ok := at[g.Name]; ok {
+					r.Resources[i].Slots = append(r.Resources[i].Slots, Slot{Target: TargetDXIL, Set: b.Space, Binding: b.Register})
+				}
+			}
 			break
 		}
 	}

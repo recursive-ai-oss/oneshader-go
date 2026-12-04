@@ -4,100 +4,105 @@ import "strconv"
 
 // DXIL operation numbers (the opcode table of the DXIL specification).
 const (
-	opLoadInput         = 4
-	opStoreOutput       = 5
-	opFAbs              = 6
-	opSaturate          = 7
-	opIsNaN             = 8
-	opIsInf             = 9
-	opCos               = 12
-	opSin               = 13
-	opTan               = 14
-	opAcos              = 15
-	opAsin              = 16
-	opAtan              = 17
-	opHcos              = 18
-	opHsin              = 19
-	opHtan              = 20
-	opExp               = 21
-	opFrc               = 22
-	opLog               = 23
-	opSqrt              = 24
-	opRsqrt             = 25
-	opRoundNE           = 26
-	opRoundNI           = 27
-	opRoundPI           = 28
-	opRoundZ            = 29
-	opBfrev             = 30
-	opCountbits         = 31
-	opFirstbitLo        = 32
-	opFirstbitHi        = 33
-	opFirstbitSHi       = 34
-	opFMax              = 35
-	opFMin              = 36
-	opIMax              = 37
-	opIMin              = 38
-	opUMax              = 39
-	opUMin              = 40
-	opFMad              = 46
-	opFma               = 47
-	opIMad              = 48
-	opUMad              = 49
-	opDot2              = 54
-	opDot3              = 55
-	opDot4              = 56
-	opCreateHandle      = 57
-	opCBufferLoad       = 58
-	opCBufferLoadLegacy = 59
-	opSample            = 60
-	opSampleBias        = 61
-	opSampleLevel       = 62
-	opSampleGrad        = 63
-	opSampleCmp         = 64
-	opSampleCmpLevel0   = 65
-	opTextureLoad       = 66
-	opTextureStore      = 67
-	opBufferLoad        = 68
-	opBufferStore       = 69
-	opGetDimensions     = 72
-	opTextureGather     = 73
-	opTextureGatherCmp  = 74
-	opAtomicBinOp       = 78
-	opAtomicCmpXchg     = 79
-	opBarrier           = 80
-	opDiscard           = 82
-	opDerivCoarseX      = 83
-	opDerivCoarseY      = 84
-	opDerivFineX        = 85
-	opDerivFineY        = 86
-	opSampleIndex       = 90
-	opCoverage          = 91
-	opThreadID          = 93
-	opGroupID           = 94
-	opThreadIDInGroup   = 95
-	opFlattenedThread   = 96
-	opWaveIsFirstLane   = 110
-	opWaveGetLaneIndex  = 111
-	opWaveGetLaneCount  = 112
-	opWaveAnyTrue       = 113
-	opWaveAllTrue       = 114
-	opWaveAllEqual      = 115
-	opWaveBallot        = 116
-	opWaveReadLaneAt    = 117
-	opWaveReadFirst     = 118
-	opWaveActiveOp      = 119
-	opWaveActiveBit     = 120
-	opWavePrefixOp      = 121
-	opQuadReadLaneAt    = 122
-	opQuadOp            = 123
-	opWaveAllBitCount   = 135
-	opWavePrefixBitCnt  = 136
-	opViewID            = 138
-	opRawBufferLoad     = 139
-	opRawBufferStore    = 140
-	opInstanceID        = 141 // not used for vertex input; InstanceID is a signature value
-	opDot4AddI8Packed   = 163
-	opDot4AddU8Packed   = 164
+	opLoadInput               = 4
+	opStoreOutput             = 5
+	opFAbs                    = 6
+	opSaturate                = 7
+	opIsNaN                   = 8
+	opIsInf                   = 9
+	opCos                     = 12
+	opSin                     = 13
+	opTan                     = 14
+	opAcos                    = 15
+	opAsin                    = 16
+	opAtan                    = 17
+	opHcos                    = 18
+	opHsin                    = 19
+	opHtan                    = 20
+	opExp                     = 21
+	opFrc                     = 22
+	opLog                     = 23
+	opSqrt                    = 24
+	opRsqrt                   = 25
+	opRoundNE                 = 26
+	opRoundNI                 = 27
+	opRoundPI                 = 28
+	opRoundZ                  = 29
+	opBfrev                   = 30
+	opCountbits               = 31
+	opFirstbitLo              = 32
+	opFirstbitHi              = 33
+	opFirstbitSHi             = 34
+	opFMax                    = 35
+	opFMin                    = 36
+	opIMax                    = 37
+	opIMin                    = 38
+	opUMax                    = 39
+	opUMin                    = 40
+	opFMad                    = 46
+	opFma                     = 47
+	opIMad                    = 48
+	opUMad                    = 49
+	opDot2                    = 54
+	opDot3                    = 55
+	opDot4                    = 56
+	opCreateHandle            = 57
+	opCBufferLoad             = 58
+	opCBufferLoadLegacy       = 59
+	opSample                  = 60
+	opSampleBias              = 61
+	opSampleLevel             = 62
+	opSampleGrad              = 63
+	opSampleCmp               = 64
+	opSampleCmpLevel0         = 65
+	opTextureLoad             = 66
+	opTextureStore            = 67
+	opBufferLoad              = 68
+	opBufferStore             = 69
+	opGetDimensions           = 72
+	opTextureGather           = 73
+	opTextureGatherCmp        = 74
+	opAtomicBinOp             = 78
+	opAtomicCmpXchg           = 79
+	opBarrier                 = 80
+	opCalculateLOD            = 81
+	opDiscard                 = 82
+	opDerivCoarseX            = 83
+	opDerivCoarseY            = 84
+	opDerivFineX              = 85
+	opDerivFineY              = 86
+	opSampleIndex             = 90
+	opCoverage                = 91
+	opThreadID                = 93
+	opGroupID                 = 94
+	opThreadIDInGroup         = 95
+	opFlattenedThread         = 96
+	opWaveIsFirstLane         = 110
+	opWaveGetLaneIndex        = 111
+	opWaveGetLaneCount        = 112
+	opWaveAnyTrue             = 113
+	opWaveAllTrue             = 114
+	opWaveAllEqual            = 115
+	opWaveBallot              = 116
+	opWaveReadLaneAt          = 117
+	opWaveReadFirst           = 118
+	opWaveActiveOp            = 119
+	opWaveActiveBit           = 120
+	opWavePrefixOp            = 121
+	opQuadReadLaneAt          = 122
+	opQuadOp                  = 123
+	opWaveAllBitCount         = 135
+	opWavePrefixBitCnt        = 136
+	opViewID                  = 138
+	opMakeDouble              = 101
+	opSplitDouble             = 102
+	opRawBufferLoad           = 139
+	opRawBufferStore          = 140
+	opInstanceID              = 141 // not used for vertex input; InstanceID is a signature value
+	opAnnotateHandle          = 216
+	opCreateHandleFromBinding = 217
+	opDot4AddI8Packed         = 163
+	opDot4AddU8Packed         = 164
 )
 
 // Function attribute classes of the dx.op declarations.
@@ -130,6 +135,19 @@ type lbuild struct {
 
 	handleTy, dimsTy *ltype
 	resRet, cbufRet  map[*ltype]*ltype
+}
+
+// splitDoubleTy is %dx.types.splitdouble, the two 32-bit halves of a double.
+func (b *lbuild) splitDoubleTy() *ltype {
+	return b.tt.named("dx.types.splitdouble", b.tt.i32, b.tt.i32)
+}
+
+func (b *lbuild) resBindTy() *ltype {
+	return b.tt.named("dx.types.ResBind", b.tt.i32, b.tt.i32, b.tt.i32, b.tt.i8)
+}
+
+func (b *lbuild) resPropsTy() *ltype {
+	return b.tt.named("dx.types.ResourceProperties", b.tt.i32, b.tt.i32)
 }
 
 func newLBuild() *lbuild {

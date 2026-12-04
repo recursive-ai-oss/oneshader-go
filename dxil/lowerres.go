@@ -38,19 +38,20 @@ const (
 )
 
 type resInfo struct {
-	g       *ir.Global
-	class   int
-	id      int
-	space   uint32
-	lower   uint32
-	size    uint32 // range size; 0xFFFFFFFF unbounded
-	kind    int
-	bytes   int // cbuffer size
-	comp    int // typed element component type
-	cmp     bool
-	array   bool
-	pointee *ir.Type // the type under any descriptor array
-	name    string
+	g        *ir.Global
+	class    int
+	id       int
+	space    uint32
+	lower    uint32
+	size     uint32 // range size; 0xFFFFFFFF unbounded
+	kind     int
+	bytes    int // cbuffer size
+	comp     int // typed element component type
+	cmp      bool
+	array    bool
+	pointee  *ir.Type // the type under any descriptor array
+	name     string
+	psvFlags uint32 // PSV resource flags: 1 = used by 64-bit atomics
 }
 
 // sigBind ties a stage variable to its signature element.
@@ -60,6 +61,11 @@ type sigBind struct {
 	leaves []*ir.Type
 	obj    *memObj // shadow for outputs
 	skip   bool    // PointSize and similar: accepted and dropped
+	// Clip and cull distances share registers, so a variable is cut into kids, each a signature element of its own
+	// holding the leaves from first on.
+	kids   []*sigBind
+	first  int
+	parent *sigBind
 }
 
 // regKey is the register class and space two ranges must not share.
@@ -446,8 +452,16 @@ func (x *fx) sem(g *ir.Global, out bool) (semInfo, bool) {
 func (x *fx) buildSig(bs []*sigBind, out bool) {
 	ps := x.e.Stage == ir.StageFragment
 	var live []*sigBind
+	var dist []*sigBind
 	for _, sb := range bs {
 		g := sb.g
+		if g.BuiltIn == ir.BuiltInClipDistance || g.BuiltIn == ir.BuiltInCullDistance {
+			dist = append(dist, sb)
+			if out {
+				x.shadow(sb)
+			}
+			continue
+		}
 		var si semInfo
 		user := g.BuiltIn == ir.BuiltInNone
 		if user {
@@ -508,16 +522,24 @@ func (x *fx) buildSig(bs []*sigBind, out bool) {
 			x.shadow(sb)
 		}
 	}
+	live = append(live, x.distanceParts(dist)...)
 	sort.SliceStable(live, func(a, b int) bool {
 		ka, kb := sortKey(live[a]), sortKey(live[b])
 		return ka < kb
 	})
 	row := 0
+	distBase := -1
 	var els []*sigElem
 	for i, sb := range live {
 		el := sb.el
 		el.id = i
-		if el.startRow == 0 && (el.kind == 0 || el.kind == 16 || el.kind == 3 || el.packedKind()) {
+		if sb.parent != nil {
+			if distBase < 0 { // the distance elements sit together in the registers
+				distBase = row
+				row += (x.distTotal + 3) / 4
+			}
+			el.startRow += distBase
+		} else if el.startRow == 0 && (el.kind == 0 || el.kind == 16 || el.kind == 3 || el.packedKind()) {
 			el.startRow = row
 			row += el.rows
 		}
@@ -588,4 +610,49 @@ func (x *fx) interp(g *ir.Global, el *sigElem, out, ps, user bool) int {
 func (x *fx) shadow(sb *sigBind) {
 	sb.obj = &memObj{ty: sb.g.Pointee}
 	x.objs[sb.g] = sb.obj
+}
+
+// maxDistances is the most clip plus cull distance components a stage may write (two registers).
+const maxDistances = 8
+
+// distanceParts cuts the clip and cull distance variables into elements: the components of both, clip first, fill
+// registers four at a time, and an element is the run of one kind inside one register, as DXC lays out
+// float4 SV_ClipDistance0, SV_ClipDistance1 and the like. startRow is relative to the group.
+func (x *fx) distanceParts(dist []*sigBind) []*sigBind {
+	if len(dist) == 0 {
+		return nil
+	}
+	sort.SliceStable(dist, func(a, b int) bool { return dist[a].g.BuiltIn < dist[b].g.BuiltIn })
+	total := 0
+	for _, sb := range dist {
+		total += len(sb.leaves)
+	}
+	if total > maxDistances {
+		x.unsupported("%d clip and cull distance components (a stage has at most %d)", total, maxDistances)
+		return nil
+	}
+	x.distTotal = total
+	var out []*sigBind
+	pos := 0
+	idx := map[int]int{} // next semantic index of each kind
+	for _, sb := range dist {
+		name, kind, sys := "SV_ClipDistance", 6, 2
+		if sb.g.BuiltIn == ir.BuiltInCullDistance {
+			name, kind, sys = "SV_CullDistance", 7, 3
+		}
+		for first := 0; first < len(sb.leaves); {
+			n := min(4-(pos+first)%4, len(sb.leaves)-first)
+			col := (pos + first) % 4
+			el := &sigElem{name: name, kind: kind, sysVal: sys, rows: 1, cols: n, comp: compOf(sb.leaves[0]), mask: (1<<uint(n) - 1) << uint(col),
+				startRow: (pos + first) / 4, startCol: col, index: idx[kind]}
+			idx[kind]++
+			el.interp = 2 // linear
+			kid := &sigBind{g: sb.g, el: el, leaves: sb.leaves[first : first+n], first: first, parent: sb}
+			sb.kids = append(sb.kids, kid)
+			out = append(out, kid)
+			first += n
+		}
+		pos += len(sb.leaves)
+	}
+	return out
 }

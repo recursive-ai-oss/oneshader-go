@@ -451,8 +451,44 @@ func (x *fx) handleOf(p *place) lval {
 }
 
 func (x *fx) createHandle(ri *resInfo, index lval, nonUniform bool) lval {
+	if x.bindingHandles() {
+		return x.createBoundHandle(ri, index, nonUniform)
+	}
 	return x.dxop(opCreateHandle, "createHandle", nil, x.b.handleTy, fnReadOnly,
 		x.b.m.i8(ri.class), x.i32(ri.id), index, x.b.m.i1(nonUniform))
+}
+
+// bindingHandles reports whether handles come from CreateHandleFromBinding: shader model 6.6 retired
+// CreateHandle, and 64-bit atomics need 6.6.
+func (x *fx) bindingHandles() bool { return max(x.needSM, x.o.ShaderModel) >= 6 }
+
+// createBoundHandle is CreateHandleFromBinding plus AnnotateHandle (shader model 6.6). The properties follow the
+// resource's kind: bit 12 marks a UAV, bit 15 a comparison sampler; the second word is the constant buffer size,
+// or the component type and count of a typed resource.
+func (x *fx) createBoundHandle(ri *resInfo, index lval, nonUniform bool) lval {
+	m, tt := x.b.m, x.b.tt
+	upper := ri.lower + ri.size - 1
+	if ri.size == 0xFFFFFFFF {
+		upper = 0xFFFFFFFF
+	}
+	bind := m.agg(x.b.resBindTy(), []*lconst{m.i32(int(ri.lower)), m.i32(int(upper)), m.i32(int(ri.space)), m.i8(ri.class)})
+	h := x.dxop(opCreateHandleFromBinding, "createHandleFromBinding", nil, x.b.handleTy, fnReadNone, bind, index, m.i1(nonUniform))
+	w0, w1 := uint32(ri.kind), uint32(0)
+	if ri.class == rcUAV {
+		w0 |= 1 << 12
+	}
+	if ri.cmp {
+		w0 |= 1 << 15
+	}
+	switch {
+	case ri.kind == rkCBuffer:
+		w1 = uint32(ri.bytes)
+	case ri.comp != 0:
+		w1 = uint32(ri.comp) | 4<<8
+	}
+	props := m.agg(x.b.resPropsTy(), []*lconst{m.i32(int(w0)), m.i32(int(w1))})
+	_ = tt
+	return x.dxop(opAnnotateHandle, "annotateHandle", nil, x.b.handleTy, fnReadNone, h, props)
 }
 
 func (x *fx) bufAddr(p *place) (lval, int64) {
@@ -560,13 +596,13 @@ func (x *fx) loadCBuf(p *place, ty *ir.Type) []lval {
 	x.walkLayout(ty, p.mem, 0, &ls)
 	h := x.handleOf(p)
 	var dynRow lval
+	byteAddressed := false // elements not a whole number of 16-byte rows apart need a byte offset
 	for _, d := range p.dyn {
 		if d.stride%16 != 0 {
-			x.unsupported("dynamic indexing of constant buffer elements that are not 16 bytes apart")
-			return nil
+			byteAddressed = true
 		}
 	}
-	if len(p.dyn) > 0 {
+	if len(p.dyn) > 0 && !byteAddressed {
 		dynRow = x.dynSum(p.dyn, func(d dynTerm) int64 { return d.stride / 16 })
 	}
 	type key struct {
@@ -580,13 +616,18 @@ func (x *fx) loadCBuf(p *place, ty *ir.Type) []lval {
 		sz := scalarBytes(l.leaf)
 		row, col := off/16, int((off%16)/sz)
 		t := x.rawTy(l.leaf)
-		if sz != 4 {
-			x.needSM = max(x.needSM, 2+x.sm64(t))
+		if sz != 4 || byteAddressed {
+			if sz != 4 {
+				x.needSM = max(x.needSM, 2+x.sm64(t))
+			}
 			var dynB lval
 			if len(p.dyn) > 0 {
 				dynB = x.dynSum(p.dyn, func(d dynTerm) int64 { return d.stride })
 			}
-			v := x.dxop(opCBufferLoad, "cbufferLoad", t, t, fnReadOnly, h, x.plus(dynB, off), x.i32(int(sz)))
+			var v lval = x.dxop(opCBufferLoad, "cbufferLoad", t, t, fnReadOnly, h, x.plus(dynB, off), x.i32(int(sz)))
+			if l.leaf.Kind == ir.KBool {
+				v = x.cmp(pNE, v, x.i32(0))
+			}
 			out[i] = v
 			continue
 		}
@@ -640,6 +681,13 @@ func (x *fx) inputLeaf(sb *sigBind, j int, l *ir.Type) lval {
 		x.unsupported("compute input %s", g.BuiltIn)
 		return x.b.m.undef(x.b.tt.i32)
 	}
+	if len(sb.kids) > 0 {
+		for _, k := range sb.kids {
+			if j >= k.first && j < k.first+len(k.leaves) {
+				return x.inputLeaf(k, j-k.first, l)
+			}
+		}
+	}
 	if sb.skip || sb.el == nil {
 		return x.zero(x.lty(l))
 	}
@@ -651,7 +699,7 @@ func (x *fx) inputLeaf(sb *sigBind, j int, l *ir.Type) lval {
 		rt = x.b.tt.i32
 	}
 	row, col := j/cols, j%cols
-	v := x.dxop(opLoadInput, "loadInput", rt, rt, fnReadNone, x.i32(sb.el.id), x.i32(row), x.b.m.i8(col+max(sb.el.startCol, 0)), x.b.m.undef(x.b.tt.i32))
+	v := x.dxop(opLoadInput, "loadInput", rt, rt, fnReadNone, x.i32(sb.el.id), x.i32(row), x.b.m.i8(col), x.b.m.undef(x.b.tt.i32))
 	var r lval = v
 	if l.Kind == ir.KBool {
 		r = x.cmp(pNE, v, x.i32(0))
@@ -684,28 +732,43 @@ func (x *fx) prologue() {
 // epilogue copies the output shadows to the signature at a return.
 func (x *fx) epilogue() {
 	for _, el := range x.si.outputs {
-		var sb *sigBind
+		var sb *sigBind // the variable, or the part of one that this element holds
 		for _, s := range x.outList {
 			if s.el == el {
 				sb = s
+			}
+			for _, k := range s.kids {
+				if k.el == el {
+					sb = k
+				}
 			}
 		}
 		if sb == nil {
 			continue
 		}
+		base := sb
+		if sb.parent != nil {
+			base = sb.parent
+		}
+		// the position of each leaf of the variable in its class's flattened array
 		var ord [nCls]int
-		for j, l := range sb.leaves {
+		for j, l := range base.leaves {
 			c := x.classOf(l)
-			ptr := x.gepFlat(sb.obj, c, x.i32(ord[c]))
+			at := ord[c]
 			ord[c]++
+			if j < sb.first || j >= sb.first+len(sb.leaves) {
+				continue
+			}
+			ptr := x.gepFlat(base.obj, c, x.i32(at))
 			v := lval(x.add(&linst{k: kLoad, t: x.clsTy(c), ops: []lval{ptr}, align: 4}))
 			t := x.lty(l)
 			if l.Kind == ir.KBool {
 				v = x.cast(cZExt, x.b.tt.i32, v)
 				t = x.b.tt.i32
 			}
+			k := j - sb.first
 			cols := el.cols
-			x.dxop(opStoreOutput, "storeOutput", t, x.b.tt.void, fnNoUnwind, x.i32(el.id), x.i32(j/cols), x.b.m.i8(j%cols+max(el.startCol, 0)), v)
+			x.dxop(opStoreOutput, "storeOutput", t, x.b.tt.void, fnNoUnwind, x.i32(el.id), x.i32(k/cols), x.b.m.i8(k%cols), v)
 		}
 	}
 }
