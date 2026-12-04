@@ -185,3 +185,60 @@ func firstDiag(err error) string {
 	}
 	return strings.Join(strings.Fields(fmt.Sprint(s)), " ")
 }
+
+const dxilLinkSample = `
+struct VO { float4 pos : SV_Position; float2 uv : TEXCOORD0; float ca : SV_ClipDistance0; float cb : SV_ClipDistance1; };
+struct VP { float4 pos : SV_Position; float2 uv : TEXCOORD0; };
+[shader("vertex")]
+VO VSClip(uint id : SV_VertexID) { VO o; o.pos = float4(0, 0, 0, 1); o.uv = float2(id, 1); o.ca = 1; o.cb = 2; return o; }
+[shader("vertex")]
+VP VSPlain(uint id : SV_VertexID) { VP o; o.pos = float4(0, 0, 0, 1); o.uv = float2(id, 1); return o; }
+[shader("pixel")]
+float4 PSPlain(VP i) : SV_Target { return float4(i.uv, 0, 1); }
+[shader("pixel")]
+float4 PSFront(VP i, bool front : SV_IsFrontFace) : SV_Target { return front ? float4(i.uv, 0, 1) : 0; }
+`
+
+// The runtime links a vertex and a pixel shader by register: the interpolant must sit in the same one in both,
+// whatever else the stages declare (clip distances on the vertex side, the front-face flag on the pixel side).
+func TestDXILStageRegistersMatch(t *testing.T) {
+	dir := os.Getenv("ONESHADER_DXC")
+	if dir == "" {
+		t.Skip("ONESHADER_DXC is not set")
+	}
+	reg := func(entry, table string) string {
+		res, err := Compile([]byte(dxilLinkSample), WithName("l.hlsl"), WithTargets(TargetDXIL))
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := res.Find(entry, TargetDXIL)
+		file := filepath.Join(t.TempDir(), entry+".dxil")
+		if err := os.WriteFile(file, b.Data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(filepath.Join(dir, "bin", "dxc"), "-dumpbin", file)
+		cmd.Env = append(os.Environ(), "LD_LIBRARY_PATH="+filepath.Join(dir, "lib"))
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		on := false
+		for _, l := range strings.Split(string(out), "\n") {
+			if strings.HasPrefix(l, "; "+table+" signature:") {
+				on = true
+			} else if strings.HasPrefix(l, "; Input signature:") || strings.HasPrefix(l, "; Output signature:") {
+				on = false
+			}
+			if f := strings.Fields(strings.TrimPrefix(l, ";")); on && len(f) > 4 && f[0] == "TEXCOORD" {
+				return f[3]
+			}
+		}
+		t.Fatalf("no TEXCOORD in %s %s", entry, table)
+		return ""
+	}
+	for _, pair := range [][2]string{{"VSClip", "PSPlain"}, {"VSPlain", "PSFront"}} {
+		if v, p := reg(pair[0], "Output"), reg(pair[1], "Input"); v != p {
+			t.Errorf("%s writes TEXCOORD to register %s but %s reads it from %s", pair[0], v, pair[1], p)
+		}
+	}
+}
