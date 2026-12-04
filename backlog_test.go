@@ -181,3 +181,28 @@ func TestDescriptorHeapsAreUnboundedArrays(t *testing.T) {
 		t.Errorf("%d heaps reflected, want 2", heaps)
 	}
 }
+
+// Integer and bool matrices compile on every target (arrays of row vectors); a column-major one in a buffer, and any bool
+// matrix in a buffer, is OSH0332 as DXC refuses them.
+func TestIntAndBoolMatrices(t *testing.T) {
+	const src = `[[vk::binding(0)]] RWStructuredBuffer<int> O;
+[numthreads(1,1,1)] void main() {
+  int2x3 a = int2x3(O[1], 2, 3, 4, 5, 6);
+  int3x2 b = int3x2(1, 2, 3, 4, 5, 6);
+  int2x2 c = mul(a, b);
+  int3x2 tr = transpose(a);
+  bool2x2 m = bool2x2(O[2] > 0, true, false, true);
+  O[0] = c[1][1] + tr[2][1] + (m[1][1] ? 1 : 0);
+}`
+	backlogCompile(t, "m.hlsl", src, "cs_6_6", oneshader.TargetSPIRV, oneshader.TargetMSL, oneshader.TargetWGSL)
+	for _, ty := range []string{"int2x2", "bool2x2"} {
+		r, _ := oneshader.Compile([]byte("RWStructuredBuffer<"+ty+"> O;\n[numthreads(1,1,1)] void main() { O[0] = "+ty+"(1, 0, 0, 1); }"),
+			backlogStage("cs_6_6"), oneshader.WithTargets(oneshader.TargetSPIRV))
+		if r == nil || r.Success() || string(r.Diagnostics[0].Code) != "OSH0332" {
+			t.Errorf("%s in a buffer: want OSH0332, got %+v", ty, r)
+		}
+	}
+	backlogCompile(t, "rm.hlsl", `struct B { row_major int2x3 m; int k; };
+[[vk::binding(0)]] RWStructuredBuffer<B> O;
+[numthreads(1,1,1)] void main() { O[0].m = int2x3(1, 2, 3, 4, 5, 6); O[0].k = O[0].m[1][2]; }`, "cs_6_6", oneshader.TargetSPIRV, oneshader.TargetMSL, oneshader.TargetWGSL)
+}
