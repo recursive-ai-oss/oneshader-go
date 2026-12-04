@@ -132,6 +132,10 @@ func (e *emitter) analyse() {
 					} else {
 						e.subgroups = true
 					}
+				case ir.OpIntrinsic:
+					if k := ir.Intrinsic(in.Kind); k == ir.IntrDot4AddI8Packed || k == ir.IntrDot4AddU8Packed {
+						e.dot4 = true
+					}
 				case ir.OpDerivative:
 					e.derivDiag = true
 				case ir.OpTexSample, ir.OpTexSampleBias:
