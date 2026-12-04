@@ -56,7 +56,7 @@ func (c *checker) implicitGlobals() {
 
 // numberBindings gives every resource and constant buffer with neither a register nor [[vk::binding]] the lowest
 // binding of set 0 that no explicit binding uses, in declaration order, and every append or consume counter
-// without [[vk::counter_binding]] the next binding after all of those in its buffer's set. The numbers are stored
+// without [[vk::counter_binding]] the lowest binding of its buffer's set that nothing else uses. The numbers are stored
 // as VkBinding / CounterBinding so every later stage reads one source of truth.
 func (c *checker) numberBindings() {
 	type item struct {
@@ -84,12 +84,8 @@ func (c *checker) numberBindings() {
 		}
 		return 0, 0, false
 	}
-	maxIn := map[int]int{}
 	note := func(set, b int) {
 		taken[[2]int{set, b}] = true
-		if m, ok := maxIn[set]; !ok || b > m {
-			maxIn[set] = b
-		}
 	}
 	for _, it := range items {
 		var s, b int
@@ -135,11 +131,11 @@ func (c *checker) numberBindings() {
 		s, _, _ := explicit(it.v.VkBinding, it.v.Register)
 		if it.v.CounterBinding == nil {
 			n := 0
-			if m, ok := maxIn[s]; ok {
-				n = m + 1
+			for taken[[2]int{s, n}] {
+				n++
 			}
 			it.v.CounterBinding = &VkBinding{Binding: n}
-			note(s, n)
+			taken[[2]int{s, n}] = true
 		}
 		it.v.CounterBinding.Set = s
 	}

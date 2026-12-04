@@ -64,7 +64,7 @@ RWStructuredBuffer<float4> O : register(u2);
 	}
 }
 
-// A counter lives in its buffer's set; without [[vk::counter_binding]] it follows the highest binding of that set.
+// A counter lives in its buffer's set; without [[vk::counter_binding]] it takes the lowest binding of that set nothing else uses.
 func TestCounterBindings(t *testing.T) {
 	got := slotsOf(t, `
 [[vk::binding(2, 3)]] [[vk::counter_binding(6)]] AppendStructuredBuffer<float4> A;
@@ -73,7 +73,7 @@ func TestCounterBindings(t *testing.T) {
 	if got["A#counter"] != [2]uint32{3, 6} {
 		t.Errorf("A counter at %v, want {3 6}", got["A#counter"])
 	}
-	if got["C#counter"] != [2]uint32{3, 7} {
-		t.Errorf("C counter at %v, want {3 7}", got["C#counter"])
+	if got["C#counter"] != [2]uint32{3, 0} {
+		t.Errorf("C counter at %v, want {3 0}", got["C#counter"])
 	}
 }
