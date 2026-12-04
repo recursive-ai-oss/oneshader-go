@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"recursiveai.org/go/oneshader"
+	"recursiveai.org/go/oneshader/msl"
 	"recursiveai.org/go/oneshader/wgsl"
 )
 
@@ -24,14 +25,6 @@ var targetInfo = []struct {
 }
 
 const mslVertexBufferIndex = 30
-
-// mslFunctionName is the entry function's name in the MSL module: MSL reserves "main".
-func mslFunctionName(n string) string {
-	if n == "main" {
-		return "main0"
-	}
-	return n
-}
 
 func stageConst(s oneshader.Stage) string {
 	return "shader." + s.String()
@@ -354,7 +347,7 @@ func (g *generator) entryLit(u unit, ep *oneshader.EntryPoint) string {
 		fmt.Fprintf(&b, "\t\tBlobs: [shader.NumTargets][]byte{%s},\n", strings.Join(blobs, ", "))
 	}
 	if g.hasTarget(oneshader.TargetMSL) {
-		fmt.Fprintf(&b, "\t\tMSLFunction: %q,\n", mslFunctionName(ep.Name))
+		fmt.Fprintf(&b, "\t\tMSLFunction: %q,\n", msl.EntryFunctionName(ep.Name))
 		if ep.Stage == oneshader.StageVertex && ep.VertexStride > 0 {
 			fmt.Fprintf(&b, "\t\tMSLVertexBufferIndex: %d,\n", mslVertexBufferIndex)
 		}

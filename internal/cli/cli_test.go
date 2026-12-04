@@ -32,6 +32,11 @@ func TestExampleIsUpToDate(t *testing.T) {
 			t.Errorf("%s is generated but not checked in; run go generate in examples/particles", f.Name())
 			continue
 		}
+		switch filepath.Ext(f.Name()) {
+		case ".spv", ".wgsl", ".metal", ".ir":
+			// Compiler blobs change with the compiler; their presence and the Go source that embeds them are what is checked.
+			continue
+		}
 		got, _ := os.ReadFile(filepath.Join(out, f.Name()))
 		if !bytes.Equal(got, want) {
 			t.Errorf("%s differs from a fresh generate; run go generate in examples/particles", f.Name())
