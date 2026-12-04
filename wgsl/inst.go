@@ -325,7 +325,7 @@ func (fs *fstate) inst(in *ir.Inst) {
 		}
 	case ir.OpWave:
 		fs.wave(in)
-	case ir.OpTexSample, ir.OpTexSampleBias, ir.OpTexSampleLevel, ir.OpTexSampleGrad, ir.OpTexSampleCmp, ir.OpTexSampleCmpLvl0, ir.OpTexGather,
+	case ir.OpTexSample, ir.OpTexSampleBias, ir.OpTexSampleLevel, ir.OpTexSampleGrad, ir.OpTexSampleCmp, ir.OpTexSampleCmpLvl0, ir.OpTexGather, ir.OpTexGatherCmp,
 		ir.OpTexLoad, ir.OpTexStore, ir.OpTexQuerySize, ir.OpTexQueryLevels, ir.OpTexQuerySamples:
 		if x := e.texInst(in); x != "" {
 			fs.def(in, x)

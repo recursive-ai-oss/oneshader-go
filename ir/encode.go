@@ -268,7 +268,7 @@ func (e *encoder) module() {
 		e.i(int64(g.Component))
 		e.u(uint64(g.BuiltIn))
 		f := uint64(0)
-		for j, on := range []bool{g.Flat, g.NoPerspective, g.Centroid, g.Sample, g.Invariant, g.NonWritable, g.NonReadable} {
+		for j, on := range []bool{g.Flat, g.NoPerspective, g.Centroid, g.Sample, g.Invariant, g.NonWritable, g.NonReadable, g.Counter} {
 			if on {
 				f |= 1 << uint(j)
 			}

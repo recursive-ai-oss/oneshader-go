@@ -733,6 +733,8 @@ func (p *parser) varDef(s *sc) error {
 			g.NonWritable = true
 		case "nonreadable":
 			g.NonReadable = true
+		case "counter":
+			g.Counter = true
 		default:
 			return s.fail("unknown global attribute %q", w)
 		}

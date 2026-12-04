@@ -78,7 +78,7 @@ func (u *unit) analyze(f *ir.Func, order *[]*ir.Func) *funcInfo {
 					sset[s] = true
 				}
 			case ir.OpTexSample, ir.OpTexSampleBias, ir.OpTexSampleLevel, ir.OpTexSampleGrad, ir.OpTexGather,
-				ir.OpTexSampleCmp, ir.OpTexSampleCmpLvl0, ir.OpTexLoad, ir.OpTexStore:
+				ir.OpTexSampleCmp, ir.OpTexSampleCmpLvl0, ir.OpTexLoad, ir.OpTexStore, ir.OpTexGatherCmp, ir.OpTexQueryLod:
 				if len(in.Args) > 0 {
 					if g := rootGlobal(in.Args[0]); g != nil {
 						a := u.access[g]
@@ -87,7 +87,7 @@ func (u *unit) analyze(f *ir.Func, order *[]*ir.Func) *funcInfo {
 							a.read = true
 						case ir.OpTexStore:
 							a.write = true
-						case ir.OpTexSampleCmp, ir.OpTexSampleCmpLvl0:
+						case ir.OpTexSampleCmp, ir.OpTexSampleCmpLvl0, ir.OpTexGatherCmp:
 							a.cmp, a.sample = true, true
 						case ir.OpTexGather:
 							a.gather, a.sample = true, true

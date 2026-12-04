@@ -93,6 +93,9 @@ type Global struct {
 
 	Flat, NoPerspective, Centroid, Sample, Invariant bool
 	NonWritable, NonReadable                         bool
+	// Counter marks the hidden counter buffer of an append or consume structured buffer; a target without
+	// counters refuses it.
+	Counter bool
 	Init                                             *Const // Private and Output only
 	ImageFormat                                      string // overrides the image type's format, "" = none
 

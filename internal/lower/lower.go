@@ -159,7 +159,7 @@ func (l *lowerer) fail(sp core.Span, format string, a ...any) {
 	l.err = fmt.Errorf("lower: %s", msg)
 }
 
-func pos(sp core.Span) ir.Pos { return ir.Pos{Line: sp.Line, Col: sp.Column} }
+func pos(sp core.Span) ir.Pos { return ir.Pos{File: sp.File, Line: sp.Line, Col: sp.Column} }
 
 var _ = syntax.ModStatic
 

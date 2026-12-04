@@ -259,7 +259,7 @@ func (e *emitter) texInst(in *ir.Inst) string {
 	coord, layer := split(fs.val(a[2]), true)
 	off := ""
 	imm := in.Imm
-	if in.Op == ir.OpTexGather && len(imm) > 0 {
+	if (in.Op == ir.OpTexGather || in.Op == ir.OpTexGatherCmp) && len(imm) > 0 {
 		imm = imm[1:]
 	}
 	if len(imm) > 0 {
@@ -292,6 +292,8 @@ func (e *emitter) texInst(in *ir.Inst) string {
 		return "textureSampleCompare(" + args(tex, smp, coord, layer, fs.val(a[3]), off) + ")"
 	case ir.OpTexSampleCmpLvl0:
 		return "textureSampleCompareLevel(" + args(tex, smp, coord, layer, fs.val(a[3]), off) + ")"
+	case ir.OpTexGatherCmp:
+		return "textureGatherCompare(" + args(tex, smp, coord, layer, fs.val(a[3]), off) + ")"
 	case ir.OpTexGather:
 		comp := ""
 		if !depth {

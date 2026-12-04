@@ -181,13 +181,18 @@ func (f *fn) inst(in *ir.Inst) {
 		f.set(in, name+"("+arg(0)+")")
 	case ir.OpAtomic, ir.OpAtomicCompEx, ir.OpAtomicLoad, ir.OpAtomicStore:
 		f.atomic(in)
+	case ir.OpBufferLength:
+		f.bufferLength(in)
 	case ir.OpBarrier:
 		f.barrier(in)
 	case ir.OpWave:
 		f.wave(in)
 	case ir.OpTexSample, ir.OpTexSampleBias, ir.OpTexSampleLevel, ir.OpTexSampleGrad, ir.OpTexSampleCmp, ir.OpTexSampleCmpLvl0,
-		ir.OpTexGather, ir.OpTexLoad, ir.OpTexStore, ir.OpTexQuerySize, ir.OpTexQueryLevels, ir.OpTexQuerySamples:
+		ir.OpTexGather, ir.OpTexLoad, ir.OpTexStore, ir.OpTexQuerySize, ir.OpTexQueryLevels, ir.OpTexQuerySamples,
+		ir.OpTexGatherCmp, ir.OpTexQueryLod:
 		f.tex(in)
+	case ir.OpTexAtomic, ir.OpTexAtomicCompEx:
+		f.u.unsupported(in.Pos, "atomic operations on a texture are not available in Metal; use a buffer")
 	case ir.OpCoopLoad, ir.OpCoopStore, ir.OpCoopMulAdd, ir.OpCoopLength:
 		f.coop(in)
 	case ir.OpPhi:
@@ -419,6 +424,11 @@ func (f *fn) call(in *ir.Inst) {
 	} else {
 		f.ln("%s;", call)
 	}
+}
+
+// bufferLength refuses GetDimensions on a buffer: Metal does not tell a shader how long a bound buffer is.
+func (f *fn) bufferLength(in *ir.Inst) {
+	f.u.unsupported(in.Pos, "GetDimensions on a buffer is not available in Metal, which does not report buffer sizes; pass the element count in a constant buffer")
 }
 
 func (f *fn) barrier(in *ir.Inst) {

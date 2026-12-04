@@ -48,6 +48,9 @@ var badMessages = map[string]string{
 	"8-bit integer":      "8-bit integers are not available in WGSL; use 32-bit integers",
 	"bfloat16":           "bfloat16_t is not available in WGSL; use float",
 	"double":             "double is not available in WGSL; use float",
+	"level of detail":    "CalculateLevelOfDetail is not available in WGSL, which cannot query the level a sample would use; compute the level from derivatives of the coordinates",
+	"texture atomic":     "atomic operations on a texture are not available in WGSL; use a storage buffer",
+	"buffer length":      "GetDimensions on a buffer is not available in WGSL; pass the element count in a constant buffer",
 	"cooperative matrix": "cooperative matrices are not available in WGSL; use groupshared memory and a tiled loop, or compile for SPIR-V or MSL",
 }
 
@@ -64,6 +67,17 @@ func (e *emitter) instBad(in *ir.Inst) string {
 	switch in.Op {
 	case ir.OpCoopLoad, ir.OpCoopStore, ir.OpCoopMulAdd, ir.OpCoopLength:
 		return "cooperative matrix"
+	case ir.OpBufferLength:
+		for _, g := range e.m.Globals {
+			if g.Counter {
+				return "" // the counter's refusal already says what to change
+			}
+		}
+		return "buffer length"
+	case ir.OpTexQueryLod:
+		return "level of detail"
+	case ir.OpTexAtomic, ir.OpTexAtomicCompEx:
+		return "texture atomic"
 	}
 	return ""
 }
@@ -158,7 +172,7 @@ func (e *emitter) analyse() {
 					if g, ok := in.Args[0].(*ir.Global); ok {
 						e.texUse[g] = mixAccess(e.texUse[g], accessWrite)
 					}
-				case ir.OpTexSampleCmp, ir.OpTexSampleCmpLvl0:
+				case ir.OpTexSampleCmp, ir.OpTexSampleCmpLvl0, ir.OpTexGatherCmp:
 					if in.Op == ir.OpTexSampleCmp {
 						e.derivDiag = true
 					}
@@ -166,7 +180,7 @@ func (e *emitter) analyse() {
 						e.depthG[g] = true
 					}
 				}
-				if in.Op >= ir.OpTexSample && in.Op <= ir.OpTexQuerySamples && len(in.Args) > 0 {
+				if (in.Op >= ir.OpTexSample && in.Op <= ir.OpTexQuerySamples || in.Op == ir.OpTexGatherCmp) && len(in.Args) > 0 {
 					e.checkTexInst(in)
 				}
 				if in.Op == ir.OpCall && in.Callee == f {
@@ -226,9 +240,9 @@ func (e *emitter) checkTexInst(in *ir.Inst) {
 		return
 	}
 	switch in.Op {
-	case ir.OpTexSample, ir.OpTexSampleBias, ir.OpTexSampleLevel, ir.OpTexSampleGrad, ir.OpTexSampleCmp, ir.OpTexSampleCmpLvl0, ir.OpTexGather:
+	case ir.OpTexSample, ir.OpTexSampleBias, ir.OpTexSampleLevel, ir.OpTexSampleGrad, ir.OpTexSampleCmp, ir.OpTexSampleCmpLvl0, ir.OpTexGather, ir.OpTexGatherCmp:
 		imm := in.Imm
-		if in.Op == ir.OpTexGather && len(imm) > 0 {
+		if (in.Op == ir.OpTexGather || in.Op == ir.OpTexGatherCmp) && len(imm) > 0 {
 			imm = imm[1:]
 		}
 		if len(imm) > 0 && (img.Dim == ir.DimCube || img.Dim == ir.Dim1D) {
@@ -241,6 +255,16 @@ func (e *emitter) checkTexInst(in *ir.Inst) {
 func (e *emitter) checkGlobal(g *ir.Global) {
 	switch g.Space {
 	case ir.SpaceUniform, ir.SpaceStorage, ir.SpaceUniformConstant:
+		if g.Counter {
+			const msg = "append and consume buffers keep a hidden counter that WGSL has no binding for; use an RWStructuredBuffer and an atomic counter in a second buffer"
+			for _, x := range e.diags {
+				if x.Message == msg {
+					return // one report, at the first declaration
+				}
+			}
+			e.refuse(g.Pos, "%s", msg)
+			return
+		}
 		if g.Pointee.Kind == ir.KArray {
 			if g.Pointee.N == 0 {
 				e.refuse(g.Pos, "unbounded resource arrays are not available in WebGPU, which has no descriptor indexing; bind separate resources or use a texture array or a structured buffer")

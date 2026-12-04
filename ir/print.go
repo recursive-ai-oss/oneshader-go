@@ -183,7 +183,7 @@ func (p *printer) module(w *strings.Builder, m *Module) {
 			on   bool
 			name string
 		}{{g.Flat, "flat"}, {g.NoPerspective, "noperspective"}, {g.Centroid, "centroid"}, {g.Sample, "sample"}, {g.Invariant, "invariant"},
-			{g.NonWritable, "nonwritable"}, {g.NonReadable, "nonreadable"}} {
+			{g.NonWritable, "nonwritable"}, {g.NonReadable, "nonreadable"}, {g.Counter, "counter"}} {
 			if f.on {
 				w.WriteString(" " + f.name)
 			}

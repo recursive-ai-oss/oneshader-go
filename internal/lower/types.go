@@ -515,6 +515,8 @@ func (l *lowerer) declareResource(v *sema.Var) {
 			if x.Resource == layout.AppendStructuredBuffer || x.Resource == layout.ConsumeStructuredBuffer {
 				ct := l.ts.Struct(v.Name+"_counter", []ir.Member{{Name: "n", Type: l.ts.U32, Offset: 0}}, true, 4)
 				res.Counter = l.m.AddGlobal(v.Name+"_counter", ir.SpaceStorage, ct)
+				res.Counter.Counter = true
+				res.Counter.Pos = pos(v.Span)
 				if v.CounterBinding != nil {
 					res.Counter.Set, res.Counter.Binding = v.CounterBinding.Set, v.CounterBinding.Binding
 				}
