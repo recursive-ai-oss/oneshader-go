@@ -28,7 +28,6 @@ type field struct {
 	array        bool
 	offset       uint32
 	ty           goTy
-	note         string
 }
 
 type structDecl struct {
@@ -147,18 +146,6 @@ func scalarGo(k layout.ScalarKind, size uint32) (string, uint32, bool) {
 		return "float64", 8, true
 	}
 	return "", 0, false
-}
-
-func scalarSize(t *oneshader.ReflectedType) uint32 {
-	switch t.Kind {
-	case oneshader.TypeScalar:
-		return t.Size
-	case oneshader.TypeVector:
-		if t.Rows > 0 {
-			return t.Size / t.Rows
-		}
-	}
-	return 4
 }
 
 func roundUp(n, a uint32) uint32 {

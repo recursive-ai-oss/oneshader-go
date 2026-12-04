@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"recursiveai.org/go/oneshader"
-	"recursiveai.org/go/oneshader/layout"
 	"recursiveai.org/go/oneshader/wgsl"
 )
 
@@ -554,5 +553,3 @@ func formatGo(src []byte) []byte {
 	}
 	return out
 }
-
-var _ = layout.Float
