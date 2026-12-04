@@ -263,8 +263,8 @@ func isPure(in *ir.Inst) bool {
 		ir.OpConvert, ir.OpBitcast, ir.OpConstruct, ir.OpExtract, ir.OpInsert, ir.OpExtractDyn, ir.OpInsertDyn, ir.OpShuffle,
 		ir.OpIntrinsic, ir.OpDerivative,
 		ir.OpTexSample, ir.OpTexSampleBias, ir.OpTexSampleLevel, ir.OpTexSampleGrad, ir.OpTexSampleCmp, ir.OpTexSampleCmpLvl0,
-		ir.OpTexGather, ir.OpTexLoad, ir.OpTexQuerySize, ir.OpTexQueryLevels, ir.OpTexQuerySamples,
-		ir.OpCoopLength, ir.OpCoopMulAdd, ir.OpCoopLoad, ir.OpPhi:
+		ir.OpTexGather, ir.OpBufferLength, ir.OpTexGatherCmp, ir.OpTexQueryLod, ir.OpTexLoad, ir.OpTexQuerySize, ir.OpTexQueryLevels, ir.OpTexQuerySamples,
+		ir.OpCoopLength, ir.OpCoopMulAdd, ir.OpPhi: // OpCoopLoad stays: a subgroup-wide load is kept even when its matrix is unused
 		return true
 	}
 	return false

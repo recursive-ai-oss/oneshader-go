@@ -11,16 +11,20 @@ type loopCtx struct{ brk, cont *ir.Block }
 
 // fn is the state of lowering one function body.
 type fn struct {
-	l    *lowerer
-	sf   *sema.Func
-	body *sema.Body
-	f    *ir.Func
-	b    *ir.Builder
-	vars map[*sema.Var]ir.Value
-	this ir.Value
-	ret  *ir.Type
-	loop []loopCtx
-	cur0 *ir.Block // the block a function that falls off its end is in
+	l      *lowerer
+	sf     *sema.Func
+	body   *sema.Body
+	f      *ir.Func
+	b      *ir.Builder
+	vars   map[*sema.Var]ir.Value
+	this   ir.Value
+	ret    *ir.Type
+	loop   []loopCtx
+	cur0   *ir.Block          // the block a function that falls off its end is in
+	nuVars map[*sema.Var]bool // locals holding a NonUniformResourceIndex value
+	nest   int                // structured nesting depth (if, loops, switch) of the statement being lowered
+	// nestOf is the nesting depth where a rebindable resource variable was declared.
+	nestOf map[*sema.Var]int
 }
 
 // funcFor returns the IR function of a front-end function, scheduling its body.
@@ -38,7 +42,9 @@ func (l *lowerer) funcFor(sf *sema.Func) *ir.Func {
 	}
 	for _, p := range sf.Params {
 		t := l.irType(p.Type)
-		if p.Mods&syntax.ModOut != 0 {
+		if pt := l.handleParamType(p.Type); pt != nil {
+			t = pt
+		} else if p.Mods&syntax.ModOut != 0 {
 			t = l.ts.Pointer(ir.SpaceFunction, t)
 		}
 		ps = append(ps, &ir.Param{Name: p.Name, Ty: t})
@@ -109,7 +115,7 @@ func (l *lowerer) lowerFunc(sf *sema.Func) {
 	}
 	for i, p := range sf.Params {
 		ip := f.Params[pi+i]
-		if p.Mods&syntax.ModOut != 0 {
+		if p.Mods&syntax.ModOut != 0 || l.handleParamType(p.Type) != nil {
 			fc.vars[p] = ip
 			continue
 		}
@@ -121,7 +127,7 @@ func (l *lowerer) lowerFunc(sf *sema.Func) {
 	fc.cur0 = fc.b.B
 	fc.endFunction()
 	if err := fc.b.Err(); err != nil && l.err == nil {
-		l.fail(coreSpan{}, "%v", err)
+		l.fail(coreSpan{Line: fc.b.ErrPos().Line, Column: fc.b.ErrPos().Col}, "%v", err)
 	}
 }
 
@@ -261,6 +267,12 @@ func (fc *fn) declStmt(x *syntax.DeclStmt) {
 			fc.vars[v] = g
 			continue
 		}
+		if fc.l.handleParamType(v.Type) != nil {
+			if fc.nestOf == nil {
+				fc.nestOf = map[*sema.Var]int{}
+			}
+			fc.nestOf[v] = fc.nest
+		}
 		if _, isRes := v.Type.(*layout.ResourceType); isRes {
 			if dc.Init != nil {
 				fc.vars[v] = fc.handle(dc.Init)
@@ -276,6 +288,7 @@ func (fc *fn) declStmt(x *syntax.DeclStmt) {
 		a := fc.alloca(t, v.Name)
 		fc.vars[v] = a
 		if dc.Init != nil {
+			fc.noteNonUniform(v, dc.Init)
 			was := fc.b.Precise
 			fc.b.Precise = v.Mods&syntax.ModPrecise != 0
 			fc.b.Store(a, fc.initValue(dc.Init, v.Type))
@@ -317,6 +330,8 @@ func hintOf(attrs []*syntax.Attribute, loop bool) ir.Hint {
 }
 
 func (fc *fn) ifStmt(x *syntax.IfStmt) {
+	fc.nest++
+	defer func() { fc.nest-- }()
 	c := fc.rvAs(x.Cond, layout.Scalar(layout.Bool))
 	then, merge := fc.newBlock("then"), fc.newBlock("endif")
 	els := merge
@@ -342,6 +357,8 @@ func (fc *fn) ifStmt(x *syntax.IfStmt) {
 
 // loopShape lowers header/condition/body/continue blocks shared by the loops.
 func (fc *fn) loopShape(attrs []*syntax.Attribute, cond syntax.Expr, body syntax.Stmt, step syntax.Expr, bodyFirst bool) {
+	fc.nest++
+	defer func() { fc.nest-- }()
 	header, condB, bodyB, cont, merge := fc.newBlock("loop"), fc.newBlock("cond"), fc.newBlock("body"), fc.newBlock("cont"), fc.newBlock("endloop")
 	fc.b.Br(header)
 	fc.b.SetBlock(header)
@@ -394,6 +411,8 @@ func (fc *fn) whileStmt(x *syntax.WhileStmt) { fc.loopShape(x.Attrs, x.Cond, x.B
 func (fc *fn) doWhile(x *syntax.DoWhileStmt) { fc.loopShape(x.Attrs, x.Cond, x.Body, nil, true) }
 
 func (fc *fn) switchStmt(x *syntax.SwitchStmt) {
+	fc.nest++
+	defer func() { fc.nest-- }()
 	sel := fc.rv(x.Selector)
 	merge := fc.newBlock("endswitch")
 	var def *ir.Block

@@ -65,13 +65,21 @@ func (fc *fn) userCall(x *syntax.CallExpr, c *sema.Callee) ir.Value {
 	for i, p := range c.Func.Params {
 		if i >= len(x.Args) {
 			if p.Decl != nil && p.Decl.Init != nil {
+				// A default argument is checked with the declarations, not in the caller's body.
+				callerBody := fc.body
+				fc.body = fc.l.info.Init
 				args = append(args, fc.rvAs(p.Decl.Init, p.Type))
+				fc.body = callerBody
 				continue
 			}
 			args = append(args, fc.undef(p.Type))
 			continue
 		}
 		a := x.Args[i]
+		if fc.l.handleParamType(p.Type) != nil {
+			args = append(args, fc.handle(a))
+			continue
+		}
 		if p.Mods&syntax.ModOut != 0 {
 			pl, ok := fc.place(a)
 			if ok && pl.sw == nil && pl.img == nil && fc.it(fc.tt(a)) == fc.it(p.Type) {
@@ -112,6 +120,15 @@ func (fc *fn) castOrConstruct(x syntax.Expr, inner syntax.Expr) ir.Value {
 	t := fc.tt(x)
 	if _, isStruct := t.(*layout.Struct); isStruct {
 		return fc.rv(inner)
+	}
+	if fc.l.handleParamType(t) != nil {
+		// (Texture2D<float4>)ResourceDescriptorHeap[i]: the cast names the element type.
+		if ie, ok := inner.(*syntax.IndexExpr); ok && fc.body.Conv[ie] == nil {
+			if _, isHeap := fc.tt(ie.X).(*layout.DescriptorHeapType); isHeap {
+				fc.body.Conv[ie] = t
+			}
+		}
+		return fc.handle(inner)
 	}
 	return fc.rvAs(inner, t)
 }
@@ -292,10 +309,28 @@ func (fc *fn) intrinsic(x *syntax.CallExpr, c *sema.Callee) ir.Value {
 		cond := fc.rvAs(x.Args[0], layout.Vector(layout.Scalar(layout.Bool), vecN(fc.tt(x.Args[0]))))
 		return fc.b.Select(cond, fc.rvAs(x.Args[1], ret), fc.rvAs(x.Args[2], ret))
 	case "asfloat", "asint", "asuint":
+		if len(x.Args) == 3 {
+			// asuint(double, out lowbits, out highbits)
+			ts := fc.m().Types
+			sc := fc.scalars(fc.rv(x.Args[0]))
+			lo, hi := make([]ir.Value, len(sc)), make([]ir.Value, len(sc))
+			for i, d := range sc {
+				w := fc.b.Bitcast(ts.Vector(ts.U32, 2), fc.convScalar(d, ts.F64))
+				lo[i], hi[i] = fc.b.Extract(w, 0), fc.b.Extract(w, 1)
+			}
+			ut := fc.uintShape(fc.tt(x.Args[0]))
+			fc.storeOut(x.Args[1], fc.build(ut, lo, ts.U32), ut)
+			fc.storeOut(x.Args[2], fc.build(ut, hi, ts.U32), ut)
+			return nil
+		}
 		v := fc.rv(x.Args[0])
 		rt := fc.it(ret)
 		if v.Type() == rt {
 			return v
+		}
+		if _, isMat := fc.tt(x.Args[0]).(*layout.MatrixType); isMat && !isDegenerateMatrix(fc.tt(x.Args[0])) {
+			fc.l.refuse(fc.b.Pos, "%s of a whole matrix is not supported; reinterpret one row or element at a time", name)
+			return nil
 		}
 		if v.Type().ScalarOf().Kind == ir.KFloat == (rt.ScalarOf().Kind == ir.KFloat) && v.Type().ScalarOf().Width == rt.ScalarOf().Width && v.Type().ScalarOf().Signed == rt.ScalarOf().Signed {
 			return v
@@ -407,6 +442,13 @@ func (fc *fn) mul(x *syntax.CallExpr, ret layout.Type) ir.Value {
 	lt, rt := fc.tt(x.Args[0]), fc.tt(x.Args[1])
 	lk, _, _, _ := scalarShape(lt)
 	rk, _, _, _ := scalarShape(rt)
+	if lm, ok := lt.(*layout.MatrixType); ok {
+		if rm, ok := rt.(*layout.MatrixType); ok && isDegenerateMatrix(lm) != isDegenerateMatrix(rm) {
+			// SPIR-V has no one-row or one-column matrices, so the product of one with a real matrix has no direct form.
+			fc.l.refuse(fc.b.Pos, "mul of a matrix with a one-row or one-column matrix is not supported; use a vector (float4 instead of float4x1 or float1x4)")
+			return nil
+		}
+	}
 	// promote both to the result element type, keeping their own shapes
 	_, re, _, _ := scalarShape(ret)
 	shapeAs := func(t layout.Type) layout.Type {
@@ -443,7 +485,11 @@ func (fc *fn) interlocked(x *syntax.CallExpr, name string) ir.Value {
 	var old ir.Value
 	switch op {
 	case "CompareExchange", "CompareStore":
-		old = fc.b.Inst(ir.OpAtomicCompEx, 0, nil, nil, dest.ptr, val(1), val(2))
+		if dest.img != nil {
+			old = fc.b.Inst(ir.OpTexAtomicCompEx, 0, nil, nil, dest.img, dest.coord, val(1), val(2))
+		} else {
+			old = fc.b.Inst(ir.OpAtomicCompEx, 0, nil, nil, dest.ptr, val(1), val(2))
+		}
 		if op == "CompareExchange" && len(x.Args) > 3 {
 			if p, ok := fc.place(x.Args[3]); ok {
 				fc.storePlace(p, old)
@@ -458,7 +504,11 @@ func (fc *fn) interlocked(x *syntax.CallExpr, name string) ir.Value {
 		fc.fail(x, "'%s' is not lowered yet", name)
 		return nil
 	}
-	old = fc.b.Atomic(k, dest.ptr, val(1))
+	if dest.img != nil {
+		old = fc.b.Inst(ir.OpTexAtomic, uint8(k), nil, nil, dest.img, dest.coord, val(1))
+	} else {
+		old = fc.b.Atomic(k, dest.ptr, val(1))
+	}
 	if len(x.Args) > 2 {
 		if p, ok := fc.place(x.Args[2]); ok {
 			fc.storePlace(p, old)

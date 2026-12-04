@@ -161,6 +161,10 @@ func compile(src []byte, c *config) (*Result, error) {
 		generate(res, c, bag)
 	}
 	res.Diagnostics = bag.Items
+	if bag.HasErrors() {
+		// A compile that failed in any target hands out nothing: no target's blobs, no reflection.
+		res.Blobs, res.Reflection = nil, nil
+	}
 	if res.Success() {
 		return res, nil
 	}

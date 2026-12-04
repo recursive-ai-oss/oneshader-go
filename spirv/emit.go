@@ -68,11 +68,12 @@ type ptrKey struct {
 }
 
 type emitter struct {
-	m   *ir.Module
-	ts  *ir.Types
-	opt Options
-	ver uint32
-	err error
+	memberDec map[[2]uint32]bool // block member decorations already written (see blockMembers)
+	m         *ir.Module
+	ts        *ir.Types
+	opt       Options
+	ver       uint32
+	err       error
 
 	next uint32
 	caps map[uint32]bool

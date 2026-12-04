@@ -437,7 +437,7 @@ func (v *verifier) function(f *Func) {
 	}
 	for i, p := range f.Params {
 		if p == nil || !v.owns(p.Ty) || p.Ty.Kind == KVoid || p.Ty.Kind == KImage || p.Ty.Kind == KSampler ||
-			p.Ty.Kind == KPointer && p.Ty.Space != SpaceFunction || p.Index != i {
+			p.Ty.Kind == KPointer && p.Ty.Space != SpaceFunction && p.Ty.Space != SpaceUniformConstant && p.Ty.Space != SpaceStorage || p.Index != i {
 			v.report("parameter %d is nil, has a bad type (pointers must be in the function space) or a wrong index", i)
 			return
 		}
