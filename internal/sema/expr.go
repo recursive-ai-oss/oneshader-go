@@ -301,6 +301,15 @@ func (fc *fnCtx) undeclaredName(id syntax.Ident, isCall bool) {
 // the conversion, and reports a mismatch or a truncation warning.
 func (fc *fnCtx) convertTo(e syntax.Expr, op operand, target layout.Type) bool {
 	c := fc.c
+	if op.heap && !isErr(target) {
+		switch target.(type) {
+		case *layout.ResourceType, *layout.SamplerType:
+			fc.body.Conv[e] = target
+			return true
+		}
+		c.errorf(core.SemBadDescriptorHeap, e.Span(), "a descriptor heap element must be assigned to a texture, buffer or sampler variable, for example Texture2D t = ResourceDescriptorHeap[i];")
+		return false
+	}
 	if op.bad() || isErr(target) {
 		return true
 	}

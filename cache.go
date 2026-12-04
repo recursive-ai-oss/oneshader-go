@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"sync"
@@ -350,8 +351,26 @@ func cacheKey(src []byte, c *config) [32]byte {
 	num(uint64(len(c.targets)))
 	flag(c.enable16)
 	num(uint64(c.packing))
-	num(uint64(c.optLevel))
+	flag(c.noOptimize)
 	flag(c.dropNames)
+	num(uint64(c.debug))
+	for _, e := range c.entries {
+		str(e.Name)
+		num(uint64(e.Stage))
+	}
+	num(uint64(len(c.entries)))
+	for _, sp := range c.specs {
+		str(sp.name)
+		num(math.Float64bits(sp.value))
+	}
+	num(uint64(len(c.specs)))
+	for _, hp := range []*HeapBinding{c.resHeap, c.sampHeap} {
+		flag(hp != nil)
+		if hp != nil {
+			num(uint64(hp.Binding))
+			num(uint64(hp.Set))
+		}
+	}
 	num(uint64(len(src)))
 	h.Write(src)
 	var out [32]byte

@@ -19,6 +19,15 @@ type Options struct {
 	DefaultMatrixPacking layout.MatrixPacking
 	// MaxInstantiationDepth bounds nested template instantiation (default 64).
 	MaxInstantiationDepth int
+	// EntryPoints, when not empty, replaces discovery by [shader(...)] attributes: exactly these functions
+	// are entry points, with the given stages.
+	EntryPoints []EntryRequest
+}
+
+// EntryRequest names a function to compile as an entry point of the given stage.
+type EntryRequest struct {
+	Name  string
+	Stage Stage
 }
 
 // VarKind says where a variable lives.

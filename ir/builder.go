@@ -17,7 +17,9 @@ type Builder struct {
 	F   *Func
 	B   *Block
 	Pos Pos // attached to each new instruction
-	err error
+	// Precise marks each new arithmetic instruction (add, sub, mul, div, rem, neg, dot, matmul) precise.
+	Precise bool
+	err     error
 }
 
 // NewBuilder returns a builder for m.
@@ -51,6 +53,12 @@ func (b *Builder) fail(err error) {
 // Bitcast, Construct, Phi, CoopLoad, TexQuerySize) and ignored otherwise.
 func (b *Builder) Inst(op Op, kind uint8, ty *Type, imm []int64, args ...Value) *Inst {
 	in := &Inst{Op: op, Kind: kind, Ty: ty, Args: args, Imm: imm, Pos: b.Pos}
+	if b.Precise {
+		switch op {
+		case OpAdd, OpSub, OpMul, OpDiv, OpRem, OpNeg, OpDot, OpMatMul:
+			in.Precise = true
+		}
+	}
 	b.finish(in)
 	return in
 }

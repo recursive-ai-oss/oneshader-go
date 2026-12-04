@@ -18,7 +18,8 @@ func (fc *fn) resourceIndexPlace(x *syntax.IndexExpr, t *layout.ResourceType) (p
 		return place{}, false
 	}
 	if t.Resource.IsTexture() || t.Resource == layout.BufferResource || t.Resource == layout.RWBuffer {
-		return place{img: fc.handle(x.X), coord: fc.intCoord(fc.rv(x.Index)), imgT: t.Element}, true
+		h := fc.handle(x.X)
+		return place{img: h, coord: fc.coordFor(h, x.Index, false), imgT: t.Element}, true
 	}
 	return place{}, false
 }
@@ -101,8 +102,7 @@ func (fc *fn) method(x *syntax.CallExpr, c *sema.Callee) ir.Value {
 	i := strings.IndexByte(c.Intrinsic, '.')
 	kind, name := c.Intrinsic[:i], c.Intrinsic[i+1:]
 	if kind == "CooperativeMatrix" {
-		fc.fail(x, "cooperative matrices are not lowered yet")
-		return nil
+		return fc.coop(x, c, name)
 	}
 	recv := c.Receiver
 	rt, _ := fc.tt(recv).(*layout.ResourceType)
@@ -126,7 +126,7 @@ func (fc *fn) method(x *syntax.CallExpr, c *sema.Callee) ir.Value {
 	switch name {
 	case "Sample", "SampleBias", "SampleLevel", "SampleGrad", "SampleCmp", "SampleCmpLevelZero":
 		smp := fc.handle(arg(0))
-		coord := fc.rv(arg(1))
+		coord := fc.coordFor(h, arg(1), true)
 		ops := map[string]ir.Op{"Sample": ir.OpTexSample, "SampleBias": ir.OpTexSampleBias, "SampleLevel": ir.OpTexSampleLevel,
 			"SampleGrad": ir.OpTexSampleGrad, "SampleCmp": ir.OpTexSampleCmp, "SampleCmpLevelZero": ir.OpTexSampleCmpLvl0}
 		args := []ir.Value{h, smp, coord}
@@ -153,16 +153,20 @@ func (fc *fn) method(x *syntax.CallExpr, c *sema.Callee) ir.Value {
 		if len(x.Args) > 2 {
 			imm = append(imm, fc.offsetImm(arg(2))...)
 		}
-		return fc.b.Inst(ir.OpTexGather, 0, nil, imm, h, fc.handle(arg(0)), fc.rv(arg(1)))
+		return fc.b.Inst(ir.OpTexGather, 0, nil, imm, h, fc.handle(arg(0)), fc.coordFor(h, arg(1), true))
 	case "Load":
-		coord := fc.intCoord(fc.rv(arg(0)))
-		var args []ir.Value
 		isMS := rt.Resource == layout.Texture2DMS || rt.Resource == layout.Texture2DMSArray
+		extra := 1
+		if rt.Resource.IsReadWrite() || rt.Resource == layout.BufferResource || isMS {
+			extra = 0
+		}
+		coord := fc.coordForN(h, arg(0), false, extra)
+		var args []ir.Value
 		switch {
 		case rt.Resource.IsReadWrite() || rt.Resource == layout.BufferResource:
 			args = []ir.Value{h, coord}
 		case isMS:
-			args = []ir.Value{h, coord, fc.rv(arg(1))}
+			args = []ir.Value{h, coord, fc.convScalar(fc.rv(arg(1)), fc.m().Types.I32)}
 		default:
 			ct := coord.Type()
 			n := ct.N
@@ -203,10 +207,26 @@ func (fc *fn) getDimensions(x *syntax.CallExpr, rt *layout.ResourceType, h ir.Va
 			hasLevels = true
 		}
 		var size ir.Value
+		sty := ts.U32
+		if im := h.Type(); im != nil && im.Kind == ir.KPointer && im.Elem.Kind == ir.KImage {
+			n := 1
+			switch im.Elem.Dim {
+			case ir.Dim2D, ir.DimSubpass, ir.DimCube:
+				n = 2
+			case ir.Dim3D:
+				n = 3
+			}
+			if im.Elem.Arrayed {
+				n++
+			}
+			if n > 1 {
+				sty = ts.Vector(ts.U32, n)
+			}
+		}
 		if level != nil {
-			size = fc.b.Inst(ir.OpTexQuerySize, 0, nil, nil, h, level)
+			size = fc.b.Inst(ir.OpTexQuerySize, 0, sty, nil, h, level)
 		} else {
-			size = fc.b.Inst(ir.OpTexQuerySize, 0, nil, nil, h)
+			size = fc.b.Inst(ir.OpTexQuerySize, 0, sty, nil, h)
 		}
 		comps := fc.scalars(size)
 		for i, a := range args {
@@ -259,7 +279,11 @@ func (fc *fn) byteAddress(x *syntax.CallExpr, h ir.Value, name string) ir.Value 
 		if len(name) > 5 {
 			n = int(name[5] - '0')
 		}
-		v := fc.rvAs(x.Args[1], fc.tt(x.Args[1]))
+		vt := layout.Type(layout.Scalar(layout.UInt))
+		if n > 1 {
+			vt = layout.Vector(layout.Scalar(layout.UInt), n)
+		}
+		v := fc.rvAs(x.Args[1], vt)
 		sc := fc.scalars(v)
 		for k := 0; k < n && k < len(sc); k++ {
 			fc.b.Store(at(k), sc[k])
@@ -312,3 +336,83 @@ func (fc *fn) appendConsume(x *syntax.CallExpr, rt *layout.ResourceType, recv sy
 	fc.fail(x, "method '%s' is not lowered yet", name)
 	return nil
 }
+
+// coordFor evaluates e as the coordinate of the image h: floating point for sampling, 32-bit signed for
+// loads and stores, with as many components as the image has dimensions (plus one for arrays; cubes sample
+// with three).
+func (fc *fn) coordFor(h ir.Value, e syntax.Expr, float bool) ir.Value {
+	return fc.coordForN(h, e, float, 0)
+}
+
+// coordForN is coordFor with extra trailing components (the mip level of Load).
+func (fc *fn) coordForN(h ir.Value, e syntax.Expr, float bool, extra int) ir.Value {
+	v := fc.rv(e)
+	ts := fc.m().Types
+	im := h.Type()
+	if im == nil || im.Kind != ir.KPointer || im.Elem.Kind != ir.KImage {
+		return v
+	}
+	d := im.Elem
+	n := 1
+	switch d.Dim {
+	case ir.Dim2D, ir.DimSubpass:
+		n = 2
+	case ir.Dim3D:
+		n = 3
+	case ir.DimCube:
+		n = 3
+		if !float {
+			n = 2
+		}
+	}
+	if d.Arrayed {
+		n++
+	}
+	n += extra
+	el := ts.I32
+	if float {
+		el = ts.F32
+	}
+	want := el
+	if n > 1 {
+		want = ts.Vector(el, n)
+	}
+	return fc.fitTo(v, want)
+}
+
+// fitTo converts a scalar or vector value to the scalar or vector type want: a scalar splats, a longer vector
+// loses its trailing components.
+func (fc *fn) fitTo(v ir.Value, want *ir.Type) ir.Value {
+	t := v.Type()
+	if t == want {
+		return v
+	}
+	el := want.ScalarOf()
+	switch {
+	case t.Kind != ir.KVector && want.Kind != ir.KVector:
+		return fc.convScalar(v, el)
+	case t.Kind != ir.KVector:
+		s := fc.convScalar(v, el)
+		parts := make([]ir.Value, want.N)
+		for i := range parts {
+			parts[i] = s
+		}
+		return fc.b.Construct(want, parts...)
+	case want.Kind != ir.KVector:
+		return fc.convScalar(fc.b.Extract(v, 0), el)
+	}
+	if t.N > want.N {
+		idx := make([]int64, want.N)
+		for i := range idx {
+			idx[i] = int64(i)
+		}
+		v = fc.b.Shuffle(v, v, idx...)
+		t = v.Type()
+	}
+	if t.ScalarOf() != el {
+		v = fc.b.Convert(ts(fc).Vector(el, t.N), v)
+	}
+	return v
+}
+
+func ts(fc *fn) *ir.Types { return fc.m().Types }

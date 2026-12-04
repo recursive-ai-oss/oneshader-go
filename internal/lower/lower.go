@@ -22,6 +22,10 @@ type Options struct {
 	MatrixPacking    layout.MatrixPacking
 	// EntryPoints, when not empty, restricts lowering to the named entry points.
 	EntryPoints []string
+	// SpecOverrides fixes specialization constants by name: they become plain constants.
+	SpecOverrides map[string]float64
+	// ResourceHeap and SamplerHeap place the descriptor heaps; nil takes the first free binding of set 0.
+	ResourceHeap, SamplerHeap *[2]int
 }
 
 // Resource is a lowered global resource: the IR global and what reflection needs to know.
@@ -42,6 +46,8 @@ type Result struct {
 	Push      *Resource
 	// Entries pairs each IR entry point with its source entry point, in declaration order.
 	Entries []EntryInfo
+	// Heaps lists the descriptor heaps the shader reads: the resource heap, then the sampler heap.
+	Heaps []*Heap
 }
 
 // EntryInfo ties an IR entry point to its HLSL entry.
@@ -78,6 +84,8 @@ type lowerer struct {
 	funcs    map[*sema.Func]*ir.Func
 	pending  []*sema.Func
 	specs    map[*sema.Var]*ir.SpecConst
+	specVals map[*sema.Var]*ir.Const
+	heaps    [2]*Heap
 	err      error
 }
 
@@ -95,7 +103,7 @@ func Lower(info *sema.Info, opts Options, bag *core.Bag) (res *Result, err error
 		}
 	}()
 	l := &lowerer{info: info, opts: opts, bag: bag, m: ir.NewModule(), tcache: map[layout.Type]*ir.Type{}, scache: map[*layout.Struct]*ir.Type{},
-		globals: map[*sema.Var]*ir.Global{}, cbGlobal: map[*sema.Var]cbRef{}, funcs: map[*sema.Func]*ir.Func{}, specs: map[*sema.Var]*ir.SpecConst{}}
+		globals: map[*sema.Var]*ir.Global{}, cbGlobal: map[*sema.Var]cbRef{}, funcs: map[*sema.Func]*ir.Func{}, specs: map[*sema.Var]*ir.SpecConst{}, specVals: map[*sema.Var]*ir.Const{}}
 	l.ts = l.m.Types
 	l.res = &Result{Module: l.m}
 	l.declareGlobals()
@@ -114,8 +122,16 @@ func Lower(info *sema.Info, opts Options, bag *core.Bag) (res *Result, err error
 		l.pending = l.pending[1:]
 		l.lowerFunc(f)
 	}
+	if l.err == nil {
+		l.placeHeaps()
+	}
 	if l.err != nil {
 		return nil, l.err
+	}
+	for _, h := range l.heaps {
+		if h != nil {
+			l.res.Heaps = append(l.res.Heaps, h)
+		}
 	}
 	return l.res, nil
 }
@@ -158,4 +174,14 @@ func (l *lowerer) numberCounters() {
 			next++
 		}
 	}
+}
+
+// refuse reports a construct the back ends cannot express, as OSH5002, and stops lowering.
+func (l *lowerer) refuse(p ir.Pos, format string, a ...any) {
+	if l.err != nil {
+		return
+	}
+	msg := fmt.Sprintf(format, a...)
+	l.bag.Add(core.Diagnostic{Severity: core.Error, Code: core.Unsupported, Message: msg, Span: core.Span{Line: p.Line, Column: p.Col}})
+	l.err = fmt.Errorf("lower: %s", msg)
 }

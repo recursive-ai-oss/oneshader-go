@@ -15,16 +15,39 @@ var unsupportedStages = map[string]bool{
 // stage restrictions, push constants and binding collisions.
 func (c *checker) finish(unit *syntax.Unit) {
 	// Entry points in declaration order.
+	explicit := len(c.opts.EntryPoints) > 0
+	found := map[string]bool{}
 	for _, f := range c.allFuncs {
 		if f.tmpl != nil || f.Decl == nil || f.Owner != nil {
 			continue
 		}
-		if e := c.entryPoint(f); e != nil {
+		var forced *Stage
+		if explicit {
+			for i := range c.opts.EntryPoints {
+				if r := &c.opts.EntryPoints[i]; r.Name == f.Name {
+					if f.Decl.Body != nil {
+						forced = &r.Stage
+						found[f.Name] = true
+					}
+					break
+				}
+			}
+			if forced == nil {
+				continue
+			}
+		}
+		if e := c.entryPoint(f, forced); e != nil {
 			f.Entry = e
 			c.info.Entries = append(c.info.Entries, e)
 		}
 	}
-	if len(c.info.Entries) == 0 {
+	for _, r := range c.opts.EntryPoints {
+		if !found[r.Name] {
+			c.errorf(core.SemBadEntryPoint, core.Span{}, "entry point '%s' was requested but the file defines no function with that name; check the spelling or remove it from the entry point list", r.Name)
+			found[r.Name] = true
+		}
+	}
+	if len(c.info.Entries) == 0 && !explicit {
 		c.warnf(core.SemBadEntryPoint, core.Span{}, "the file has no entry point: mark a function with [shader(\"vertex\")], [shader(\"pixel\")] or [shader(\"compute\")] so it can be compiled")
 	}
 	for _, f := range c.allFuncs {
@@ -40,7 +63,7 @@ func (c *checker) finish(unit *syntax.Unit) {
 }
 
 // entryPoint validates the attributes of a function and returns its Entry if it is one.
-func (c *checker) entryPoint(f *Func) *Entry {
+func (c *checker) entryPoint(f *Func, forced *Stage) *Entry {
 	var shader *syntax.Attribute
 	var numthreads *syntax.Attribute
 	for _, a := range f.Decl.Attrs {
@@ -61,10 +84,14 @@ func (c *checker) entryPoint(f *Func) *Entry {
 			c.unknownAttr(a, "function")
 		}
 	}
-	if shader == nil {
+	if shader == nil && forced == nil {
 		return nil
 	}
 	e := &Entry{Func: f, Name: f.Name}
+	if forced != nil {
+		e.Stage = *forced
+		return c.finishEntry(e, f, numthreads)
+	}
 	name, ok := attrString(shader)
 	if !ok {
 		c.errorf(core.SemBadEntryPoint, shader.Span(), "[shader] needs a stage name: [shader(\"vertex\")], [shader(\"pixel\")] or [shader(\"compute\")]")
@@ -85,6 +112,10 @@ func (c *checker) entryPoint(f *Func) *Entry {
 		}
 		return nil
 	}
+	return c.finishEntry(e, f, numthreads)
+}
+
+func (c *checker) finishEntry(e *Entry, f *Func, numthreads *syntax.Attribute) *Entry {
 	if f.Decl.Body == nil {
 		return nil
 	}

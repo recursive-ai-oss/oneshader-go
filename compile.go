@@ -155,7 +155,7 @@ func compile(src []byte, c *config) (*Result, error) {
 	res.Files = pre.Files
 	res.Unit = syntax.Parse(pre.Tokens, bag, lim.MaxNesting)
 	if !bag.HasErrors() {
-		res.info = sema.Check(res.Unit, bag, sema.Options{Enable16BitTypes: c.enable16, DefaultMatrixPacking: c.packing})
+		res.info = sema.Check(res.Unit, bag, sema.Options{Enable16BitTypes: c.enable16, DefaultMatrixPacking: c.packing, EntryPoints: semaEntries(c.entries)})
 	}
 	if res.info != nil && !bag.HasErrors() {
 		generate(res, c, bag)
@@ -171,4 +171,12 @@ func compile(src []byte, c *config) (*Result, error) {
 		}
 	}
 	return res, &DiagnosticsError{Diagnostics: errs}
+}
+
+func semaEntries(eps []EntryRequest) []sema.EntryRequest {
+	var out []sema.EntryRequest
+	for _, e := range eps {
+		out = append(out, sema.EntryRequest{Name: e.Name, Stage: sema.Stage(e.Stage)})
+	}
+	return out
 }

@@ -74,6 +74,26 @@ func deriveReflection(src string, c *config, lr *lower.Result) *Reflection {
 		}
 		r.Resources = append(r.Resources, out)
 	}
+	for _, h := range lr.Heaps {
+		out := Resource{Name: h.Name, Count: 0, Slots: []Slot{{Target: TargetSPIRV, Set: uint32(h.Set), Binding: uint32(h.Binding)}}, Heap: HeapResource}
+		if h.Samplers {
+			out.Heap = HeapSampler
+		}
+		for _, t := range h.Types {
+			k := KindSampler
+			if rt, ok := t.(*layout.ResourceType); ok {
+				k = kindOfResource(rt.Resource)
+			}
+			out.HeapKinds = appendResKind(out.HeapKinds, k)
+		}
+		if len(out.HeapKinds) > 0 {
+			out.Kind = out.HeapKinds[0]
+		}
+		for _, g := range h.Globals {
+			out.Stages |= stagesOf(g)
+		}
+		r.Resources = append(r.Resources, out)
+	}
 	if lr.Push != nil {
 		pc := PushConstant{Name: lr.Push.Name, Stages: stagesOf(lr.Push.Global)}
 		for _, t := range c.targets {
@@ -126,6 +146,24 @@ func deriveReflection(src string, c *config, lr *lower.Result) *Reflection {
 				ep.UsedResources = append(ep.UsedResources, res.Name)
 			}
 		}
+		kinds := 0
+		for _, h := range lr.Heaps {
+			used := false
+			for _, g := range h.Globals {
+				used = used || uses[i][g]
+			}
+			if !used {
+				continue
+			}
+			ep.UsedResources = append(ep.UsedResources, h.Name)
+			if h.Samplers {
+				ep.DescriptorHeaps |= HeapSampler
+			} else {
+				ep.DescriptorHeaps |= HeapResource
+				kinds = len(heapKindsOf(h))
+			}
+		}
+		ep.RequiredFeatures, ep.SubgroupOperations = scanFeatures(e.IR, uses[i], kinds)
 		if lr.Push != nil && uses[i][lr.Push.Global] {
 			ep.PushConstant = lr.Push.Name
 		}
@@ -222,7 +260,7 @@ var builtInMap = map[ir.BuiltIn]BuiltIn{
 }
 
 func stageVar(g *ir.Global, si lower.SemInfo) StageVariable {
-	v := StageVariable{Name: si.Name, Semantic: si.Semantic, SemanticIndex: uint32(si.Index), Location: -1, Format: si.Format}
+	v := StageVariable{Name: si.Name, Semantic: canonicalSemantic(si.Semantic), SemanticIndex: uint32(si.Index), Location: -1, Format: si.Format}
 	if g.BuiltIn != ir.BuiltInNone {
 		v.BuiltIn = builtInMap[g.BuiltIn]
 	} else {
@@ -311,3 +349,59 @@ func reflectType(l *layout.Layout) *ReflectedType {
 }
 
 var _ = sema.StageVertex
+
+func appendResKind(ks []ResourceKind, k ResourceKind) []ResourceKind {
+	for _, x := range ks {
+		if x == k {
+			return ks
+		}
+	}
+	return append(ks, k)
+}
+
+func heapKindsOf(h *lower.Heap) []ResourceKind {
+	var ks []ResourceKind
+	for _, t := range h.Types {
+		k := KindSampler
+		if rt, ok := t.(*layout.ResourceType); ok {
+			k = kindOfResource(rt.Resource)
+		}
+		ks = appendResKind(ks, k)
+	}
+	return ks
+}
+
+// systemValues spells the SV_ semantics the way HLSL documents them, keyed by the ASCII-folded name.
+var systemValues = map[string]string{}
+
+func init() {
+	for _, n := range []string{"SV_Position", "SV_Target", "SV_Depth", "SV_DepthGreaterEqual", "SV_DepthLessEqual", "SV_Coverage", "SV_VertexID",
+		"SV_InstanceID", "SV_IsFrontFace", "SV_PrimitiveID", "SV_SampleIndex", "SV_RenderTargetArrayIndex", "SV_ViewportArrayIndex",
+		"SV_ClipDistance", "SV_CullDistance", "SV_DispatchThreadID", "SV_GroupID", "SV_GroupIndex", "SV_GroupThreadID", "SV_StencilRef",
+		"SV_InnerCoverage", "SV_ShadingRate", "SV_ViewID", "SV_Barycentrics"} {
+		systemValues[asciiLower(n)] = n
+	}
+}
+
+func asciiLower(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if c >= 'A' && c <= 'Z' {
+			b[i] = c + 32
+		}
+	}
+	return string(b)
+}
+
+// canonicalSemantic returns the documented spelling of a system-value semantic (SV_Position for sv_position or
+// SV_POSITION); other semantics keep the source spelling. A trailing index is kept.
+func canonicalSemantic(s string) string {
+	end := len(s)
+	for end > 0 && s[end-1] >= '0' && s[end-1] <= '9' {
+		end--
+	}
+	if n, ok := systemValues[asciiLower(s[:end])]; ok {
+		return n + s[end:]
+	}
+	return s
+}

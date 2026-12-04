@@ -25,7 +25,8 @@ func cacheFS(inc string) fstest.MapFS {
 func TestCacheKeyCoversConfig(t *testing.T) {
 	known := map[string]bool{"name": true, "defines": true, "resolver": true, "includeFS": true, "includeDirs": true,
 		"limits": true, "hlslVersion": true, "profile": true, "spirv": true, "spirvMinor": true, "targets": true,
-		"enable16": true, "packing": true, "optLevel": true, "dropNames": true}
+		"enable16": true, "packing": true, "noOptimize": true, "dropNames": true,
+		"debug": true, "entries": true, "specs": true, "resHeap": true, "sampHeap": true}
 	typ := reflect.TypeOf(config{})
 	for i := 0; i < typ.NumField(); i++ {
 		if !known[typ.Field(i).Name] {
@@ -72,7 +73,7 @@ func TestCacheHitAndInvalidate(t *testing.T) {
 		t.Fatal("a removed early file kept the old result")
 	}
 	// Options are part of the key.
-	if o, _ := c.CompileFS(ctx, fsys, "main.hlsl", WithTargets(TargetSPIRV), WithOptimize(OptOff)); o == n {
+	if o, _ := c.CompileFS(ctx, fsys, "main.hlsl", WithTargets(TargetSPIRV), WithOptimize(false)); o == n {
 		t.Fatal("WithOptimize is not part of the key")
 	}
 }
