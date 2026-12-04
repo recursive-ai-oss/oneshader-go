@@ -63,6 +63,7 @@ func generate(res *Result, c *config, bag *core.Bag) {
 	}
 	res.Reflection = deriveReflection(c.name, c, lr)
 	ver := spirv.V15
+	wgslFailed := false
 	for _, e := range lr.Module.Entries {
 		st := StageCompute
 		switch e.Stage {
@@ -81,8 +82,20 @@ func generate(res *Result, c *config, bag *core.Bag) {
 			res.Blobs = append(res.Blobs, Blob{Entry: e.Name, Stage: st, Target: TargetSPIRV, Data: data})
 		}
 		if wantsTarget(c, TargetWGSL) {
-			emitWGSL(res, c, bag, lr.Module, e.Name, st)
+			if !emitWGSL(res, c, bag, lr.Module, e.Name, st) {
+				wgslFailed = true
+			}
 		}
+	}
+	if wgslFailed {
+		// A refused compile yields no WGSL for any entry point, whichever ones were fine.
+		kept := res.Blobs[:0]
+		for _, b := range res.Blobs {
+			if b.Target != TargetWGSL {
+				kept = append(kept, b)
+			}
+		}
+		res.Blobs = kept
 	}
 }
 
