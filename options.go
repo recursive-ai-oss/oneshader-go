@@ -3,6 +3,7 @@ package oneshader
 import (
 	"io/fs"
 
+	"recursiveai.org/go/oneshader/layout"
 	"recursiveai.org/go/oneshader/preprocess"
 )
 
@@ -58,6 +59,8 @@ type config struct {
 	spirv       bool
 	spirvMinor  int
 	targets     []Target
+	enable16    bool
+	packing     layout.MatrixPacking
 }
 
 // Option configures Compile.
@@ -125,3 +128,12 @@ func WithSPIRVVersion(minor int) Option {
 func WithTargets(targets ...Target) Option {
 	return func(c *config) { c.targets = append([]Target(nil), targets...) }
 }
+
+// WithEnable16BitTypes allows int16_t, uint16_t and float16_t and stores half and the min-precision types
+// in 16 bits (DXC's -enable-16bit-types). Without it the 16-bit type names are error OSH0360 and half is a
+// 32-bit type.
+func WithEnable16BitTypes(on bool) Option { return func(c *config) { c.enable16 = on } }
+
+// WithMatrixPacking sets the packing of matrices that have no row_major or column_major qualifier. The
+// default is layout.ColumnMajor, as in HLSL.
+func WithMatrixPacking(p layout.MatrixPacking) Option { return func(c *config) { c.packing = p } }

@@ -95,6 +95,9 @@ type Global struct {
 	NonWritable, NonReadable                         bool
 	Init                                             *Const // Private and Output only
 	ImageFormat                                      string // overrides the image type's format, "" = none
+
+	// Pos is where the variable is declared, for diagnostics that name a declaration; the zero Pos means unknown.
+	Pos Pos
 }
 
 // Type returns the global's pointer type.

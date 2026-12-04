@@ -353,9 +353,10 @@ func (p *parser) parseSizeof() Expr {
 	p.pos++
 	s := &SizeofExpr{}
 	if p.at(LParen) {
-		if end, ok := p.scanType(p.pos + 1); ok && p.toks[end].Kind == RParen && p.isTypeAt(p.pos+1, end) {
+		if end, ok := p.scanType(p.pos + 1); ok && (p.toks[end].Kind == RParen || p.toks[end].Kind == LBracket) && p.isTypeAt(p.pos+1, end) {
 			p.pos++
 			s.Type = p.parseTypeSpec(true)
+			s.Dims = p.parseDims()
 			p.expect(RParen, "')' to close sizeof")
 			s.node = p.finish(start)
 			return s

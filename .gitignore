@@ -10,6 +10,8 @@
 !/preprocess/
 !/syntax/
 !/testdata/
+!/layout/
 !/ir/
 !/spirv/
 !/msl/
+!/wgsl/

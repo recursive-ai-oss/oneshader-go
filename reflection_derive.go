@@ -1,0 +1,286 @@
+package oneshader
+
+import (
+	"recursiveai.org/go/oneshader/internal/lower"
+	"recursiveai.org/go/oneshader/internal/sema"
+	"recursiveai.org/go/oneshader/ir"
+	"recursiveai.org/go/oneshader/layout"
+)
+
+// deriveReflection describes the lowered shader's interface for the SPIR-V target.
+func deriveReflection(src string, c *config, lr *lower.Result) *Reflection {
+	r := &Reflection{SourceName: src, Targets: append([]Target(nil), c.targets...)}
+	lo := layout.Options{Enable16BitTypes: c.enable16, DefaultMatrixPacking: c.packing}
+	uses := make([]map[ir.Value]bool, len(lr.Entries))
+	for i, e := range lr.Entries {
+		uses[i] = usedValues(e.IR.Func)
+	}
+	stagesOf := func(g *ir.Global) StageSet {
+		var s StageSet
+		for i, e := range lr.Entries {
+			if uses[i][g] {
+				s |= 1 << stageOf(e.IR.Stage)
+			}
+		}
+		return s
+	}
+	slot := func(g *ir.Global) []Slot {
+		return []Slot{{Target: TargetSPIRV, Set: uint32(g.Set), Binding: uint32(g.Binding)}}
+	}
+	for _, res := range lr.Resources {
+		out := Resource{Name: res.Name, Count: 1, Stages: stagesOf(res.Global), Slots: slot(res.Global)}
+		if res.Counter != nil {
+			out.CounterSlots = slot(res.Counter)
+		}
+		if res.CBuffer != nil {
+			out.Kind = KindConstantBuffer
+			out.HLSLType = "cbuffer"
+			out.Layout = reflectType(res.CBuffer.Layout)
+			out.Layout.Name = res.Name
+		} else {
+			t := res.Var.Type
+			for {
+				a, ok := t.(*layout.ArrayType)
+				if !ok {
+					break
+				}
+				out.Count *= uint32(a.Length)
+				t = a.Elem
+			}
+			out.HLSLType = t.String()
+			out.ImageFormat = res.Var.ImageFormat
+			switch x := t.(type) {
+			case *layout.SamplerType:
+				out.Kind = KindSampler
+			case *layout.ResourceType:
+				out.Kind = kindOfResource(x.Resource)
+				if res.Layout != nil && (res.Rules == layout.RulesStorage || res.Rules == layout.RulesConstant) {
+					if lay, err := layout.Compute(res.Layout, res.Rules, lo); err == nil {
+						out.Layout = reflectType(lay)
+					}
+				}
+			}
+		}
+		r.Resources = append(r.Resources, out)
+	}
+	if lr.Push != nil {
+		pc := PushConstant{Name: lr.Push.Name, Stages: stagesOf(lr.Push.Global), Slots: []Slot{{Target: TargetSPIRV}}}
+		if lay, err := layout.Compute(lr.Push.Layout, layout.RulesStorage, lo); err == nil {
+			pc.Layout = reflectType(lay)
+		}
+		r.PushConstants = append(r.PushConstants, pc)
+	}
+	for _, s := range lr.Module.Specs {
+		r.SpecConstants = append(r.SpecConstants, SpecConstant{Name: s.Name, ID: s.ID, Scalar: scalarKindOf(s.Ty), DefaultBits: uint32(s.Default),
+			Slots: []SpecSlot{{Target: TargetSPIRV, Index: s.ID, Name: s.Name}}})
+	}
+	for i, e := range lr.Entries {
+		ep := EntryPoint{Name: e.IR.Name, Stage: stageOf(e.IR.Stage)}
+		if e.IR.Stage == ir.StageCompute {
+			ep.WorkgroupSize = [3]uint32{uint32(e.IR.WorkgroupSize[0]), uint32(e.IR.WorkgroupSize[1]), uint32(e.IR.WorkgroupSize[2])}
+		}
+		var off uint32
+		for k, g := range e.Inputs {
+			v := stageVar(g, e.InSems[k])
+			if ep.Stage == StageVertex && v.BuiltIn == BuiltInNone {
+				v.Offset = off
+				off += formatSize(v)
+			}
+			ep.Inputs = append(ep.Inputs, v)
+		}
+		if ep.Stage == StageVertex {
+			ep.VertexStride = off
+		}
+		for k, g := range e.Outputs {
+			ep.Outputs = append(ep.Outputs, stageVar(g, e.OutSems[k]))
+		}
+		for _, res := range lr.Resources {
+			if uses[i][res.Global] {
+				ep.UsedResources = append(ep.UsedResources, res.Name)
+			}
+		}
+		if lr.Push != nil && uses[i][lr.Push.Global] {
+			ep.PushConstant = lr.Push.Name
+		}
+		for _, s := range lr.Module.Specs {
+			if uses[i][s] {
+				ep.UsedSpecConstants = append(ep.UsedSpecConstants, s.Name)
+			}
+		}
+		r.EntryPoints = append(r.EntryPoints, ep)
+	}
+	return r
+}
+
+func stageOf(s ir.Stage) Stage {
+	switch s {
+	case ir.StageVertex:
+		return StageVertex
+	case ir.StageFragment:
+		return StagePixel
+	}
+	return StageCompute
+}
+
+func kindOfResource(k layout.ResourceKind) ResourceKind {
+	switch k {
+	case layout.ConstantBuffer:
+		return KindConstantBuffer
+	case layout.BufferResource:
+		return KindUniformTexelBuffer
+	case layout.RWBuffer:
+		return KindStorageTexelBuffer
+	case layout.StructuredBuffer, layout.ByteAddressBuffer:
+		return KindReadOnlyStorageBuffer
+	case layout.RWStructuredBuffer, layout.AppendStructuredBuffer, layout.ConsumeStructuredBuffer, layout.RWByteAddressBuffer:
+		return KindStorageBuffer
+	}
+	if k.IsReadWrite() {
+		return KindStorageTexture
+	}
+	return KindSampledTexture
+}
+
+func scalarKindOf(t *ir.Type) layout.ScalarKind {
+	switch {
+	case t.Kind == ir.KBool:
+		return layout.Bool
+	case t.Kind == ir.KFloat && t.Width == 64:
+		return layout.Double
+	case t.Kind == ir.KFloat:
+		return layout.Float
+	case t.Kind == ir.KInt && t.Signed:
+		return layout.Int
+	}
+	return layout.UInt
+}
+
+// usedValues returns every global and specialization constant the function or what it calls refers to.
+func usedValues(f *ir.Func) map[ir.Value]bool {
+	seen := map[*ir.Func]bool{}
+	out := map[ir.Value]bool{}
+	var walk func(f *ir.Func)
+	walk = func(f *ir.Func) {
+		if seen[f] {
+			return
+		}
+		seen[f] = true
+		for _, b := range f.Blocks {
+			for _, in := range b.Insts {
+				for _, a := range in.Args {
+					switch a.(type) {
+					case *ir.Global, *ir.SpecConst:
+						out[a] = true
+					}
+				}
+				if in.Callee != nil {
+					walk(in.Callee)
+				}
+			}
+		}
+	}
+	walk(f)
+	return out
+}
+
+var builtInMap = map[ir.BuiltIn]BuiltIn{
+	ir.BuiltInPosition: BuiltInPosition, ir.BuiltInFragCoord: BuiltInFragCoord, ir.BuiltInVertexIndex: BuiltInVertexIndex,
+	ir.BuiltInInstanceIndex: BuiltInInstanceIndex, ir.BuiltInFrontFacing: BuiltInFrontFacing, ir.BuiltInFragDepth: BuiltInFragDepth,
+	ir.BuiltInSampleID: BuiltInSampleIndex, ir.BuiltInSampleMask: BuiltInSampleMask, ir.BuiltInPrimitiveID: BuiltInPrimitiveIndex,
+	ir.BuiltInLayer: BuiltInLayer, ir.BuiltInViewportIndex: BuiltInViewportIndex, ir.BuiltInClipDistance: BuiltInClipDistance,
+	ir.BuiltInCullDistance: BuiltInCullDistance, ir.BuiltInGlobalInvocationID: BuiltInGlobalInvocationID,
+	ir.BuiltInLocalInvocationID: BuiltInLocalInvocationID, ir.BuiltInWorkgroupID: BuiltInWorkgroupID,
+	ir.BuiltInLocalInvocationIndex: BuiltInLocalInvocationIndex, ir.BuiltInSubgroupLocalInvocationID: BuiltInSubgroupLocalInvocationID,
+	ir.BuiltInSubgroupSize: BuiltInSubgroupSize,
+}
+
+func stageVar(g *ir.Global, si lower.SemInfo) StageVariable {
+	v := StageVariable{Name: si.Name, Semantic: si.Semantic, SemanticIndex: uint32(si.Index), Location: -1, Format: si.Format}
+	if g.BuiltIn != ir.BuiltInNone {
+		v.BuiltIn = builtInMap[g.BuiltIn]
+	} else {
+		v.Location = g.Location
+	}
+	if g.Flat {
+		v.Interpolation = layout.InterpFlat
+	} else if g.NoPerspective {
+		v.Interpolation = layout.InterpNoPerspective
+	} else if g.Centroid {
+		v.Interpolation = layout.InterpCentroid
+	} else if g.Sample {
+		v.Interpolation = layout.InterpSample
+	}
+	v.Components = 1
+	switch x := si.Type.(type) {
+	case *layout.ScalarType:
+		v.Scalar = x.ScalarKind()
+	case *layout.VectorType:
+		v.Scalar, v.Components = x.Elem.ScalarKind(), uint32(x.Count)
+	case *layout.MatrixType:
+		v.Scalar, v.Components = x.Elem.ScalarKind(), uint32(x.Cols)
+	}
+	if v.Format == "" && v.BuiltIn == BuiltInNone {
+		pre := "float"
+		switch {
+		case v.Scalar == layout.Int || v.Scalar == layout.Int16:
+			pre = "sint"
+		case v.Scalar == layout.UInt || v.Scalar == layout.UInt16:
+			pre = "uint"
+		}
+		v.Format = pre + "32"
+		if v.Components > 1 {
+			v.Format += "x" + string(rune('0'+v.Components))
+		}
+	}
+	return v
+}
+
+// formatSize is the byte size of a vertex format name such as "float32x3" or "unorm8x4".
+func formatSize(v StageVariable) uint32 {
+	f := v.Format
+	i := 0
+	for i < len(f) && (f[i] < '0' || f[i] > '9') {
+		i++
+	}
+	w := uint32(0)
+	for i < len(f) && f[i] >= '0' && f[i] <= '9' {
+		w = w*10 + uint32(f[i]-'0')
+		i++
+	}
+	n := uint32(1)
+	if i < len(f) && f[i] == 'x' {
+		n = uint32(f[i+1] - '0')
+	}
+	if f == "unorm10-10-10-2" {
+		return 4
+	}
+	if w == 0 {
+		return 4 * v.Components
+	}
+	return w / 8 * n
+}
+
+// reflectType converts a buffer layout to its reflected form.
+func reflectType(l *layout.Layout) *ReflectedType {
+	t := &ReflectedType{Size: uint32(l.Size), Alignment: uint32(l.Align)}
+	switch x := l.Type.(type) {
+	case *layout.ScalarType:
+		t.Kind, t.Scalar = TypeScalar, x.ScalarKind()
+	case *layout.VectorType:
+		t.Kind, t.Scalar, t.Rows = TypeVector, x.Elem.ScalarKind(), uint32(x.Count)
+	case *layout.MatrixType:
+		t.Kind, t.Scalar, t.Rows, t.Cols = TypeMatrix, x.Elem.ScalarKind(), uint32(x.Rows), uint32(x.Cols)
+		t.MatrixStride, t.Packing = uint32(l.MatrixStride), l.Packing
+	case *layout.ArrayType:
+		t.Kind, t.ArrayLength, t.ArrayStride = TypeArray, uint32(l.Length), uint32(l.Stride)
+		t.Element = reflectType(l.Element)
+	case *layout.Struct:
+		t.Kind, t.Name = TypeStruct, x.Name
+		for _, m := range l.Members {
+			t.Members = append(t.Members, ReflectedMember{Name: m.Name, Offset: uint32(m.Offset), Type: reflectType(m.Layout)})
+		}
+	}
+	return t
+}
+
+var _ = sema.StageVertex
