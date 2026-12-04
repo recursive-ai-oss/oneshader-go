@@ -21,8 +21,9 @@ type frame struct {
 	flag      string // loop: variable that carries a break out of a switch inside it
 	flagUsed  bool
 	header    *ir.Block
-	breakIf   string   // loop: condition of the "break if" that ends the continuing block
-	crossings []*frame // switch: loops a break passed through it to reach
+	breakIf   string    // loop: condition of the "break if" that ends the continuing block
+	exitFrom  *ir.Block // loop: the block whose test became the break if; its phi copies into merge run in the continuing block
+	crossings []*frame  // switch: loops a break passed through it to reach
 }
 
 // fstate is the state of one function being written.
@@ -532,13 +533,13 @@ func (fs *fstate) condBr(b *ir.Block, t *ir.Inst, fall *ir.Block) *ir.Block {
 	// "break if" that ends the continuing block, when no phi needs assigning on either edge.
 	if n := len(fs.frames); n > 0 && fs.frames[n-1].loop && fall != nil {
 		fr := fs.frames[n-1]
-		if fall == fr.cont && fr.breakIf == "" && !hasPhi(fr.merge) && !hasPhi(fr.header) && !hasPhi(fr.cont) && fs.predCount(fr.cont) == 1 {
+		if fall == fr.cont && fr.breakIf == "" && !hasPhi(fr.cont) && fs.predCount(fr.cont) == 1 && fs.phisStayInside(fr) {
 			switch {
 			case then == fr.merge && els == fr.cont:
-				fr.breakIf = cond
+				fr.breakIf, fr.exitFrom = cond, b
 				return nil
 			case els == fr.merge && then == fr.cont:
-				fr.breakIf = "!(" + cond + ")"
+				fr.breakIf, fr.exitFrom = "!("+cond+")", b
 				return nil
 			}
 		}
@@ -691,6 +692,10 @@ func (fs *fstate) loop(h, fall *ir.Block) *ir.Block {
 				fs.pos = in.Pos
 				fs.inst(in)
 			}
+			if fr.exitFrom != nil {
+				// runs every iteration; the last one is the exit, and nothing reads the variable before it
+				fs.copies(fr.exitFrom, fr.merge)
+			}
 			fs.copies(cont, h)
 			if fr.breakIf != "" {
 				fs.line("break if %s;", fr.breakIf)
@@ -730,4 +735,44 @@ func (fs *fstate) predCount(b *ir.Block) int {
 		}
 	}
 	return n
+}
+
+// phisStayInside reports whether a test at the end of a loop body can become the loop's "break if" even
+// though the header has phis: the continuing block assigns them (and the merge's phis) before the test, so
+// no instruction outside the loop may read a header phi, which would see the next iteration's value.
+func (fs *fstate) phisStayInside(fr *frame) bool {
+	if !hasPhi(fr.header) {
+		return true
+	}
+	inside := map[*ir.Block]bool{}
+	stack := []*ir.Block{fr.header}
+	for len(stack) > 0 {
+		b := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if inside[b] || b == fr.merge || !fs.live[b] {
+			continue
+		}
+		inside[b] = true
+		stack = append(stack, b.Successors()...)
+	}
+	phis := map[ir.Value]bool{}
+	for _, in := range fr.header.Insts {
+		if in.Op != ir.OpPhi {
+			break
+		}
+		phis[in] = true
+	}
+	for _, b := range fs.f.Blocks {
+		if !fs.live[b] || inside[b] {
+			continue
+		}
+		for _, in := range b.Insts {
+			for _, a := range in.Args {
+				if phis[a] {
+					return false
+				}
+			}
+		}
+	}
+	return true
 }

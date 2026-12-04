@@ -13,4 +13,5 @@
 !/layout/
 !/ir/
 !/spirv/
+!/msl/
 !/wgsl/

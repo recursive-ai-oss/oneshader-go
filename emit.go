@@ -2,6 +2,7 @@ package oneshader
 
 import (
 	"math"
+	"sort"
 	"strconv"
 
 	"recursiveai.org/go/oneshader/internal/core"
@@ -32,7 +33,8 @@ func wantsTarget(c *config, t Target) bool {
 
 // generate lowers the checked source to IR and emits the selected targets.
 func generate(res *Result, c *config, bag *core.Bag) {
-	if !wantsTarget(c, TargetSPIRV) && !wantsTarget(c, TargetWGSL) {
+	wantSPIRV, wantWGSL, wantIR := wantsTarget(c, TargetSPIRV), wantsTarget(c, TargetWGSL), wantsTarget(c, TargetIR)
+	if !wantSPIRV && !wantWGSL && !wantIR && !wantsTarget(c, TargetMSL) {
 		return
 	}
 	over, ok := specOverrides(res, c, bag)
@@ -50,10 +52,16 @@ func generate(res *Result, c *config, bag *core.Bag) {
 			Span: Span{File: c.name, Line: 1, Column: 1}})
 		return
 	}
+	// Reflection is read before the optimizer runs: a resource the optimizer removes is still part of the
+	// shader's interface.
+	res.Reflection = deriveReflection(c.name, c, lr)
 	if !c.noOptimize {
 		// The optimizer works in place so reflection keeps its references into the module. If it ever fails the
 		// module is unusable, so lower again and go on without it.
 		if _, err := opt.Run(lr.Module, opt.Options{}); err != nil {
+			bag.Add(Diagnostic{Severity: SeverityWarning, Code: core.OptimizerFallback,
+				Message: "the optimizer failed (" + err.Error() + "); the unoptimized shader was emitted",
+				Span:    Span{File: c.name, Line: 1, Column: 1}})
 			scratch := core.NewBag(0)
 			lr, err = lower.Lower(res.info, lopts, scratch)
 			if err != nil {
@@ -61,9 +69,19 @@ func generate(res *Result, c *config, bag *core.Bag) {
 			}
 		}
 	}
-	res.Reflection = deriveReflection(c.name, c, lr)
+	mod := lr.Module
+	var irBlob []byte
+	if wantIR {
+		var err error
+		if irBlob, err = ir.Encode(mod); err != nil {
+			bag.Add(Diagnostic{Severity: SeverityError, Code: core.SemInternal, Message: "internal error: " + err.Error(),
+				Span: Span{File: c.name, Line: 1, Column: 1}})
+			return
+		}
+	}
 	ver := spirv.V15
-	for _, e := range lr.Module.Entries {
+	wgslFailed := false
+	for _, e := range mod.Entries {
 		st := StageCompute
 		switch e.Stage {
 		case ir.StageVertex:
@@ -71,8 +89,12 @@ func generate(res *Result, c *config, bag *core.Bag) {
 		case ir.StageFragment:
 			st = StagePixel
 		}
-		if wantsTarget(c, TargetSPIRV) {
-			data, err := spirv.Emit(lr.Module, spirv.Options{Version: ver, EntryPoint: e.Name, DebugNames: c.keepNames()})
+		if wantIR {
+			// The IR blob holds the whole module; Entry names the entry point to run.
+			res.Blobs = append(res.Blobs, Blob{Entry: e.Name, Stage: st, Target: TargetIR, Data: irBlob})
+		}
+		if wantSPIRV {
+			data, err := spirv.Emit(mod, spirv.Options{Version: ver, EntryPoint: e.Name, DebugNames: c.keepNames()})
 			if err != nil {
 				bag.Add(Diagnostic{Severity: SeverityError, Code: core.SemInternal, Message: "internal error: " + err.Error(),
 					Span: Span{File: c.name, Line: 1, Column: 1}})
@@ -80,9 +102,77 @@ func generate(res *Result, c *config, bag *core.Bag) {
 			}
 			res.Blobs = append(res.Blobs, Blob{Entry: e.Name, Stage: st, Target: TargetSPIRV, Data: data})
 		}
-		if wantsTarget(c, TargetWGSL) {
-			emitWGSL(res, c, bag, lr.Module, e.Name, st)
+		if wantWGSL {
+			if !emitWGSL(res, c, bag, mod, e.Name, st) {
+				wgslFailed = true
+			}
 		}
+	}
+	if wantsTarget(c, TargetMSL) && !bag.HasErrors() {
+		emitMSL(res, c, bag, lr)
+	}
+	if wgslFailed {
+		// A refused compile yields no WGSL for any entry point, whichever ones were fine.
+		kept := res.Blobs[:0]
+		for _, b := range res.Blobs {
+			if b.Target != TargetWGSL {
+				kept = append(kept, b)
+			}
+		}
+		res.Blobs = kept
+	}
+	orderBlobs(res, c, lr.Module)
+	dropUnselectedSlots(res.Reflection)
+}
+
+// orderBlobs lists blobs entry point by entry point in source order and, within one, in target order.
+func orderBlobs(res *Result, c *config, m *ir.Module) {
+	entry := func(name string) int {
+		for i, e := range m.Entries {
+			if e.Name == name {
+				return i
+			}
+		}
+		return len(m.Entries)
+	}
+	sort.SliceStable(res.Blobs, func(a, b int) bool {
+		x, y := res.Blobs[a], res.Blobs[b]
+		if ex, ey := entry(x.Entry), entry(y.Entry); ex != ey {
+			return ex < ey
+		}
+		return targetRank(c.targets, x.Target) < targetRank(c.targets, y.Target)
+	})
+}
+
+// dropUnselectedSlots removes the slots of targets the compile did not select.
+func dropUnselectedSlots(r *Reflection) {
+	if r == nil {
+		return
+	}
+	keep := func(s []Slot) []Slot {
+		out := s[:0]
+		for _, x := range s {
+			if targetRank(r.Targets, x.Target) < len(r.Targets) {
+				out = append(out, x)
+			}
+		}
+		return out
+	}
+	for i := range r.Resources {
+		r.Resources[i].Slots = keep(r.Resources[i].Slots)
+		r.Resources[i].CounterSlots = keep(r.Resources[i].CounterSlots)
+	}
+	for i := range r.PushConstants {
+		r.PushConstants[i].Slots = keep(r.PushConstants[i].Slots)
+	}
+	for i := range r.SpecConstants {
+		out := r.SpecConstants[i].Slots[:0]
+		for _, x := range r.SpecConstants[i].Slots {
+			if targetRank(r.Targets, x.Target) < len(r.Targets) {
+				out = append(out, x)
+			}
+		}
+		r.SpecConstants[i].Slots = out
 	}
 }
 
