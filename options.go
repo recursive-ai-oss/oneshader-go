@@ -1,0 +1,118 @@
+package oneshader
+
+import (
+	"io/fs"
+
+	"recursiveai.org/go/oneshader/preprocess"
+)
+
+// Target is an output format.
+type Target int
+
+// Output formats. The zero Target is invalid.
+const (
+	TargetSPIRV Target = iota + 1
+	TargetMSL
+	TargetWGSL
+)
+
+// String returns "SPIR-V", "MSL" or "WGSL".
+func (t Target) String() string {
+	switch t {
+	case TargetSPIRV:
+		return "SPIR-V"
+	case TargetMSL:
+		return "MSL"
+	case TargetWGSL:
+		return "WGSL"
+	}
+	return "Target(invalid)"
+}
+
+func (t Target) valid() bool { return t >= TargetSPIRV && t <= TargetWGSL }
+
+// IncludeResolver finds the files an #include names; see the preprocess package.
+type IncludeResolver = preprocess.IncludeResolver
+
+// Define is a macro defined before the first line of the source; see the preprocess package.
+type Define = preprocess.Define
+
+type config struct {
+	name        string
+	defines     []Define
+	resolver    IncludeResolver
+	includeFS   fs.FS
+	includeDirs []string
+	limits      Limits
+	hlslVersion int
+	profile     string
+	spirv       bool
+	spirvMinor  int
+	targets     []Target
+}
+
+// Option configures Compile.
+type Option func(*config)
+
+// WithName sets the name of the main source, used in diagnostics and as the base folder of quoted
+// includes. The default is "main.hlsl". CompileFile and CompileFS set it from the path.
+func WithName(name string) Option { return func(c *config) { c.name = name } }
+
+// WithDefine defines the macro name as value before the first line, like a -D option. An empty value
+// defines it as empty. A name with a parameter list, "SQ(x)", defines a function-like macro. Defines
+// apply in order and replace earlier ones and the predefined macros.
+func WithDefine(name, value string) Option {
+	return func(c *config) { c.defines = append(c.defines, Define{Name: name, Value: value, HasValue: true}) }
+}
+
+// WithFlag defines the macro name as 1, like "-D name".
+func WithFlag(name string) Option {
+	return func(c *config) { c.defines = append(c.defines, Define{Name: name}) }
+}
+
+// WithDefines adds several defines at once.
+func WithDefines(defs ...Define) Option {
+	return func(c *config) { c.defines = append(c.defines, defs...) }
+}
+
+// WithIncludeFS resolves #include through fsys: a quoted include looks in the including file's folder
+// first, then in dirs in order (paths inside fsys); an angled include tries dirs first. WithIncludeFS
+// replaces an earlier WithIncludeResolver and the reverse.
+func WithIncludeFS(fsys fs.FS, dirs ...string) Option {
+	return func(c *config) {
+		c.includeFS, c.includeDirs, c.resolver = fsys, dirs, nil
+	}
+}
+
+// WithIncludeResolver resolves #include through r, which replaces the standard lookup entirely.
+func WithIncludeResolver(r IncludeResolver) Option {
+	return func(c *config) { c.resolver, c.includeFS = r, nil }
+}
+
+// WithIncludeDirs adds include directories to the lookup CompileFile and WithIncludeFS use.
+func WithIncludeDirs(dirs ...string) Option {
+	return func(c *config) { c.includeDirs = append(c.includeDirs, dirs...) }
+}
+
+// WithLimits sets the limits on untrusted input; zero fields keep their defaults.
+func WithLimits(l Limits) Option { return func(c *config) { c.limits = l } }
+
+// WithHLSLVersion sets the value of __HLSL_VERSION (default 2021).
+func WithHLSLVersion(v int) Option { return func(c *config) { c.hlslVersion = v } }
+
+// WithTargetProfile sets a shader profile such as "cs_6_6", which defines __SHADER_TARGET_STAGE,
+// __SHADER_TARGET_MAJOR and __SHADER_TARGET_MINOR.
+func WithTargetProfile(profile string) Option { return func(c *config) { c.profile = profile } }
+
+// WithSPIRVVersion marks the compile as a Vulkan SPIR-V compile of SPIR-V 1.minor, which defines
+// __spirv__, __SPIRV_MAJOR_VERSION__ and __SPIRV_MINOR_VERSION__.
+func WithSPIRVVersion(minor int) Option {
+	return func(c *config) { c.spirv, c.spirvMinor = true, minor }
+}
+
+// WithTargets selects the output formats. A value that is not a Target is the error OSH0002. Code
+// generation is not available in this release: a valid target is the error OSH0001. Without WithTargets
+// the compile stops after parsing.
+func WithTargets(targets ...Target) Option {
+	return func(c *config) { c.targets = append([]Target(nil), targets...) }
+}
