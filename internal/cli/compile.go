@@ -463,7 +463,7 @@ func runCompile(args []string, env *Env) int {
 		}
 	}
 	if c.reflect != "" && res.Reflection != nil {
-		if err := writeOutput(c.reflect, res.Reflection.JSON()); err != nil {
+		if err := writeOutput(c.reflect, reflectionDoc(res.Reflection)); err != nil {
 			fmt.Fprintf(env.Stderr, "oneshader: error: cannot write %s: %v\n", c.reflect, err)
 			return ExitFailed
 		}
@@ -519,4 +519,10 @@ func depfile(targets []string, input string, files []string) []byte {
 	}
 	b.WriteByte('\n')
 	return b.Bytes()
+}
+
+// reflectionDoc is the reflection JSON document with its final newline, the bytes every consumer embeds or writes.
+func reflectionDoc(r *oneshader.Reflection) []byte {
+	b, _ := r.MarshalJSON()
+	return append(b, 0x0a)
 }

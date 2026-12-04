@@ -60,6 +60,7 @@ func (c *checker) finish(unit *syntax.Unit) {
 		c.stageRules(e)
 	}
 	c.bindingCollisions()
+	c.numberBindings()
 }
 
 // entryPoint validates the attributes of a function and returns its Entry if it is one.

@@ -251,7 +251,7 @@ func (g *generator) emitVariants() error {
 		for k := range r.EntryPoints {
 			g.w("\t\t\t%s,\n", g.entryLit(u, &r.EntryPoints[k]))
 		}
-		g.w("\t\t},\n\t\tReflectionJSON: %s,\n\t},\n", g.embedData(g.stem+"_"+fileStem(u.name)+"_reflection.json", r.JSON()))
+		g.w("\t\t},\n\t\tReflectionJSON: %s,\n\t},\n", g.embedData(g.stem+"_"+fileStem(u.name)+"_reflection.json", reflectionDoc(r)))
 	}
 	g.w("}\n\n")
 	byName, err := g.ident("VariantByName", "the variant lookup")
@@ -282,3 +282,9 @@ func (g *generator) emitVariants() error {
 }
 
 var _ = oneshader.TargetSPIRV
+
+// reflectionDoc is the reflection JSON document with its final newline, the bytes every consumer embeds or writes.
+func reflectionDoc(r *oneshader.Reflection) []byte {
+	b, _ := r.MarshalJSON()
+	return append(b, 0x0a)
+}

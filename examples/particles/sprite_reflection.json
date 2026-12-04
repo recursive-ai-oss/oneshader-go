@@ -6,8 +6,8 @@
     {
       "name": "Frame",
       "kind": "ConstantBuffer",
-      "hlslType": "cbuffer",
-      "resourceType": "cbuffer",
+      "hlslType": "",
+      "resourceType": "",
       "count": 1,
       "stages": ["Vertex"],
       "slots": [
@@ -94,7 +94,7 @@
       "vertexStride": 32,
       "inputs": [
         {
-          "name": "VSMain.i.Position",
+          "name": "Position",
           "semantic": "POSITION",
           "semanticIndex": 0,
           "location": 0,
@@ -106,7 +106,7 @@
           "interpolation": "Default"
         },
         {
-          "name": "VSMain.i.Uv",
+          "name": "Uv",
           "semantic": "TEXCOORD",
           "semanticIndex": 0,
           "location": 1,
@@ -118,7 +118,7 @@
           "interpolation": "Default"
         },
         {
-          "name": "VSMain.i.Color",
+          "name": "Color",
           "semantic": "COLOR",
           "semanticIndex": 0,
           "location": 2,
@@ -132,7 +132,7 @@
       ],
       "outputs": [
         {
-          "name": "VSMain.result.Position",
+          "name": "Position",
           "semantic": "SV_Position",
           "semanticIndex": 0,
           "builtIn": "Position",
@@ -142,7 +142,7 @@
           "interpolation": "Default"
         },
         {
-          "name": "VSMain.result.Uv",
+          "name": "Uv",
           "semantic": "TEXCOORD",
           "semanticIndex": 0,
           "location": 0,
@@ -154,7 +154,7 @@
           "interpolation": "Default"
         },
         {
-          "name": "VSMain.result.Color",
+          "name": "Color",
           "semantic": "COLOR",
           "semanticIndex": 0,
           "location": 1,
@@ -173,7 +173,7 @@
       "stage": "Pixel",
       "inputs": [
         {
-          "name": "PSMain.i.Position",
+          "name": "Position",
           "semantic": "SV_Position",
           "semanticIndex": 0,
           "builtIn": "FragCoord",
@@ -183,7 +183,7 @@
           "interpolation": "Default"
         },
         {
-          "name": "PSMain.i.Uv",
+          "name": "Uv",
           "semantic": "TEXCOORD",
           "semanticIndex": 0,
           "location": 0,
@@ -195,7 +195,7 @@
           "interpolation": "Default"
         },
         {
-          "name": "PSMain.i.Color",
+          "name": "Color",
           "semantic": "COLOR",
           "semanticIndex": 0,
           "location": 1,
@@ -209,7 +209,7 @@
       ],
       "outputs": [
         {
-          "name": "PSMain.result",
+          "name": "result",
           "semantic": "SV_Target",
           "semanticIndex": 0,
           "location": 0,
