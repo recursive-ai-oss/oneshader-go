@@ -143,11 +143,22 @@ func (e *emitter) intrinsic(in *ir.Inst, res uint32) {
 	}
 }
 
+// deviceScope is the scope of everything visible to the whole dispatch. Under the Vulkan memory model Device scope
+// needs the VulkanMemoryModelDeviceScope capability, which Vulkan only offers when the vulkanMemoryModelDeviceScope
+// feature is present; QueueFamily scope (SPIR-V 3.27, value 5) covers the same invocations of one dispatch and needs
+// nothing, so it is used there, as DXC does.
+func (e *emitter) deviceScope() uint32 {
+	if e.vmm {
+		return e.u32(5)
+	}
+	return e.u32(1)
+}
+
 func (e *emitter) scopeFor(sp ir.Space) uint32 {
 	if sp == ir.SpaceWorkgroup {
 		return e.u32(2)
 	}
-	return e.u32(1)
+	return e.deviceScope()
 }
 
 func (e *emitter) atomic(in *ir.Inst, res uint32) {
@@ -227,7 +238,7 @@ func (e *emitter) barrier(f ir.BarrierFlags) {
 	}
 	if f&ir.BarrierDevice != 0 {
 		sem |= 0x40 | 0x2 // UniformMemory (buffers) and AcquireRelease below
-		memScope = e.u32(1)
+		memScope = e.deviceScope()
 	}
 	if f&ir.BarrierImage != 0 {
 		sem |= 0x800
@@ -394,7 +405,7 @@ func (e *emitter) texture(in *ir.Inst, res uint32) {
 		return
 	case ir.OpTexAtomic, ir.OpTexAtomicCompEx:
 		ptr := e.texelPointer(img, e.val(a[0]), e.val(a[1]))
-		scope, none := e.u32(1), e.u32(0)
+		scope, none := e.deviceScope(), e.u32(0)
 		if in.Op == ir.OpTexAtomicCompEx {
 			e.emit(opAtomicCompareExchange, rt, res, ptr, scope, none, none, e.val(a[3]), e.val(a[2]))
 		} else {
