@@ -21,9 +21,6 @@ type Result struct {
 	Diagnostics []Diagnostic
 	// Files lists the files read: the main file first, then includes in the order first opened.
 	Files []string
-	// Unit is the syntax tree of the preprocessed source; after errors it holds Bad nodes where the
-	// parser recovered.
-	Unit *syntax.Unit
 
 	// Blobs holds the compiled code, one per entry point and target, entry points in source order.
 	Blobs []Blob
@@ -47,8 +44,15 @@ func (r *Result) Success() bool {
 // DiagnosticsError is the error Compile returns when there are errors in the source. It lists the error
 // diagnostics (not the warnings).
 type DiagnosticsError struct {
+	// Diagnostics lists the errors, in the order they were found; Result.Errors returns the same list.
 	Diagnostics []Diagnostic
+	cause       error
 }
+
+// Unwrap returns the first I/O error behind the diagnostics: the error reading the main file, or the error
+// an include resolver gave for a file it could not find. errors.Is(err, fs.ErrNotExist) therefore works on
+// a missing file. It is nil when no diagnostic came from I/O.
+func (e *DiagnosticsError) Unwrap() error { return e.cause }
 
 // Error implements error: it describes what went wrong.
 func (e *DiagnosticsError) Error() string {
@@ -111,9 +115,7 @@ func CompileContext(ctx context.Context, src []byte, opts ...Option) (*Result, e
 func CompileFS(fsys fs.FS, name string, opts ...Option) (*Result, error) {
 	src, err := fs.ReadFile(fsys, name)
 	if err != nil {
-		d := Diagnostic{Severity: SeverityError, Code: diag.CodeFileNotReadable,
-			Message: "cannot read " + name + ": " + err.Error()}
-		return &Result{Diagnostics: []Diagnostic{d}, Files: []string{name}}, &DiagnosticsError{Diagnostics: []Diagnostic{d}}
+		return unreadable(name, err)
 	}
 	c := config{name: name, includeFS: fsys}
 	for _, o := range opts {
@@ -146,9 +148,7 @@ func CompileFSContext(ctx context.Context, fsys fs.FS, name string, opts ...Opti
 func CompileFile(path string, opts ...Option) (*Result, error) {
 	src, err := os.ReadFile(path)
 	if err != nil {
-		d := Diagnostic{Severity: SeverityError, Code: diag.CodeFileNotReadable,
-			Message: "cannot read " + path + ": " + err.Error()}
-		return &Result{Diagnostics: []Diagnostic{d}, Files: []string{path}}, &DiagnosticsError{Diagnostics: []Diagnostic{d}}
+		return unreadable(path, err)
 	}
 	c := config{name: filepath.ToSlash(path)}
 	for _, o := range opts {
@@ -203,22 +203,13 @@ func compile(ctx context.Context, src []byte, c *config) (res *Result, err error
 
 func unreadable(path string, err error) (*Result, error) {
 	d := Diagnostic{Severity: SeverityError, Code: diag.CodeFileNotReadable, Message: "cannot read " + path + ": " + err.Error()}
-	return &Result{Diagnostics: []Diagnostic{d}, Files: []string{path}}, &DiagnosticsError{Diagnostics: []Diagnostic{d}}
+	return &Result{Diagnostics: []Diagnostic{d}, Files: []string{path}}, &DiagnosticsError{Diagnostics: []Diagnostic{d}, cause: err}
 }
 
 func compileRun(ctx context.Context, src []byte, c *config) (*Result, error) {
 	lim := c.limits.WithDefaults()
 	bag := diag.NewBag(lim.MaxErrors)
-	if done := ctx.Done(); done != nil {
-		bag.Stop = func() bool {
-			select {
-			case <-done:
-				return true
-			default:
-				return false
-			}
-		}
-	}
+	bag.Context = ctx
 	res := &Result{}
 	for _, t := range c.targets {
 		if !t.Valid() {
@@ -231,8 +222,9 @@ func compileRun(ctx context.Context, src []byte, c *config) (*Result, error) {
 				Span:    Span{File: c.name, Line: 1, Column: 1}})
 		}
 	}
+	checkOptions(c, bag)
 	popts := preprocess.Options{Defines: c.defines, HLSLVersion: c.hlslVersion, TargetProfile: c.profile,
-		SPIRV: c.spirv, SPIRVMinor: c.spirvMinor,
+		SPIRVMinor: preprocess.NoSPIRV, Bag: bag,
 		Limits: preprocess.Limits{MaxIncludeDepth: c.limits.MaxIncludeDepth, MaxIncludeCount: c.limits.MaxIncludeCount,
 			MaxExpansionSteps: c.limits.MaxExpansionSteps, MaxOutputTokens: c.limits.MaxOutputTokens,
 			MaxMacroNesting: c.limits.MaxMacroNesting, MaxErrors: c.limits.MaxErrors}}
@@ -242,12 +234,25 @@ func compileRun(ctx context.Context, src []byte, c *config) (*Result, error) {
 	case c.includeFS != nil:
 		popts.Resolver = preprocess.FSResolver(c.includeFS, c.includeDirs...)
 	}
-	pre := preprocess.Preprocess(c.name, src, &popts, bag)
+	var ioCause error // the first error an include lookup gave
+	if r := popts.Resolver; r != nil {
+		popts.Resolver = preprocess.ResolverFunc(func(req preprocess.IncludeRequest) (preprocess.IncludeFile, error) {
+			f, err := r.Resolve(req)
+			if err != nil && ioCause == nil {
+				ioCause = err
+			}
+			return f, err
+		})
+	}
+	if c.spirv {
+		popts.SPIRVMinor = c.spirvMinor
+	}
+	pre := preprocess.Preprocess(c.name, src, &popts)
 	res.Files = pre.Files
 	res.srcs = pre.Sources
-	res.Unit = syntax.Parse(pre.Tokens, bag, lim.MaxNesting)
+	unit := syntax.Parse(pre.Tokens, &syntax.ParseOptions{MaxNesting: lim.MaxNesting, Bag: bag})
 	if !bag.HasErrors() && !bag.Stopped() {
-		res.info = sema.Check(res.Unit, bag, sema.Options{Enable16BitTypes: c.enable16, DefaultMatrixPacking: c.packing, EntryPoints: semaEntries(c.entries),
+		res.info = sema.Check(unit, bag, sema.Options{Enable16BitTypes: c.enable16, DefaultMatrixPacking: c.packing, EntryPoints: semaEntries(c.entries),
 			MaxTemplateInstantiations: lim.MaxTemplateInstantiations, MaxArrayBytes: lim.MaxArrayBytes,
 			WarnSharedWebGPU: wantsTarget(c, TargetWGSL), WarnSharedMetal: wantsTarget(c, TargetMSL),
 			PartitionedWaves: len(c.targets) > 0 && onlyTarget(c, TargetDXIL)})
@@ -263,13 +268,27 @@ func compileRun(ctx context.Context, src []byte, c *config) (*Result, error) {
 	if res.Success() {
 		return res, nil
 	}
+	errs := res.Errors()
+	de := &DiagnosticsError{Diagnostics: errs}
+	for _, d := range errs {
+		if d.Code == diag.CodeIncludeNotFound {
+			de.cause = ioCause
+			break
+		}
+	}
+	return res, de
+}
+
+// Errors returns the error diagnostics of the compile, in the order they were found: the list a
+// *DiagnosticsError carries. It is empty when the compile succeeded.
+func (r *Result) Errors() []Diagnostic {
 	var errs []Diagnostic
-	for _, d := range res.Diagnostics {
+	for _, d := range r.Diagnostics {
 		if d.Severity == SeverityError {
 			errs = append(errs, d)
 		}
 	}
-	return res, &DiagnosticsError{Diagnostics: errs}
+	return errs
 }
 
 func semaEntries(eps []EntryRequest) []sema.EntryRequest {
@@ -278,4 +297,30 @@ func semaEntries(eps []EntryRequest) []sema.EntryRequest {
 		out = append(out, sema.EntryRequest{Name: e.Name, Stage: sema.Stage(e.Stage)})
 	}
 	return out
+}
+
+// checkOptions reports option values outside their range as OSH0005, each at the start of the main file.
+func checkOptions(c *config, bag *diag.Bag) {
+	bad := func(msg string) {
+		bag.Add(Diagnostic{Severity: SeverityError, Code: diag.CodeBadOption, Message: msg, Span: Span{File: c.name, Line: 1, Column: 1}})
+	}
+	if c.hlslVersion < 0 {
+		bad("WithHLSLVersion(" + strconv.Itoa(c.hlslVersion) + ") is negative; use 0 for the default (2021) or a year such as 2018")
+	}
+	if c.spirv && (c.spirvMinor < 0 || c.spirvMinor > 6) {
+		bad("WithSPIRVVersion(" + strconv.Itoa(c.spirvMinor) + ") is not a SPIR-V 1.x version; use 0 to 6")
+	}
+	for _, h := range []*HeapBinding{c.resHeap, c.sampHeap} {
+		if h != nil && (h.Binding < 0 || h.Set < 0) {
+			bad("a descriptor heap binding or set is negative; use zero or more")
+		}
+	}
+	for _, e := range c.entries {
+		if e.Name == "" {
+			bad("WithEntryPoints has an entry with no function name; name the function to compile")
+		}
+		if e.Stage > StageCompute {
+			bad("entry point " + strconv.Quote(e.Name) + " has stage " + strconv.Itoa(int(e.Stage)) + ", which is not StageVertex, StagePixel or StageCompute")
+		}
+	}
 }

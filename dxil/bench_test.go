@@ -16,7 +16,7 @@ func BenchmarkEmit(b *testing.B) {
 		}
 	}
 	for _, c := range mods {
-		out, err := emitOne(c.build(newTB(b)), dxil.Options{Enable16: true})
+		out, err := emitOne(c.build(newTB(b)), dxil.Options{Enable16BitTypes: true})
 		if err != nil || !bytes.HasPrefix(out, []byte("DXBC")) {
 			b.Fatalf("%s: %v", c.name, err)
 		}
@@ -27,7 +27,7 @@ func BenchmarkEmit(b *testing.B) {
 	for b.Loop() {
 		for _, c := range built {
 			m := c.build(newTB(b))
-			if _, err := emitOne(m, dxil.Options{Enable16: true}); err != nil {
+			if _, err := emitOne(m, dxil.Options{Enable16BitTypes: true}); err != nil {
 				b.Fatal(err)
 			}
 		}
@@ -37,12 +37,12 @@ func BenchmarkEmit(b *testing.B) {
 // BenchmarkEmitCompute emits one compute module over and over, to isolate the back end from module building.
 func BenchmarkEmitCompute(b *testing.B) {
 	m := modCases[0].build(newTB(b))
-	if out, err := emitOne(m, dxil.Options{Enable16: true}); err != nil || !bytes.HasPrefix(out, []byte("DXBC")) {
+	if out, err := emitOne(m, dxil.Options{Enable16BitTypes: true}); err != nil || !bytes.HasPrefix(out, []byte("DXBC")) {
 		b.Fatalf("%v", err)
 	}
 	b.ReportAllocs()
 	for b.Loop() {
-		if _, err := emitOne(m, dxil.Options{Enable16: true}); err != nil {
+		if _, err := emitOne(m, dxil.Options{Enable16BitTypes: true}); err != nil {
 			b.Fatal(err)
 		}
 	}

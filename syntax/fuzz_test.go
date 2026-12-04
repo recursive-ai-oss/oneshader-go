@@ -34,7 +34,7 @@ func synFuzzSeeds(f *testing.F) {
 func FuzzLex(f *testing.F) {
 	synFuzzSeeds(f)
 	f.Fuzz(func(t *testing.T, src []byte) {
-		toks := Lex("fuzz.hlsl", src, diag.NewBag(20))
+		toks := synLex("fuzz.hlsl", src, diag.NewBag(20))
 		if len(toks) == 0 || toks[len(toks)-1].Kind != EndOfFile {
 			t.Fatal("token list does not end with EndOfFile")
 		}
@@ -52,8 +52,8 @@ func FuzzParse(f *testing.F) {
 	synFuzzSeeds(f)
 	f.Fuzz(func(t *testing.T, src []byte) {
 		bag := diag.NewBag(20)
-		toks := Lex("fuzz.hlsl", src, bag)
-		u := Parse(toks, bag, 32)
+		toks := synLex("fuzz.hlsl", src, bag)
+		u := Parse(toks, &ParseOptions{Bag: bag, MaxNesting: 32})
 		if u == nil {
 			t.Fatal("nil unit")
 		}

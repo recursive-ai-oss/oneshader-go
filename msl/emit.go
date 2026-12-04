@@ -166,6 +166,16 @@ func EntryFunctionName(name string) string {
 	return newNamer().fresh(name, "entry")
 }
 
+// SlotByName returns the slot of the global called name, or nil.
+func (r *Result) SlotByName(name string) *Slot {
+	for i := range r.Slots {
+		if r.Slots[i].Global != nil && r.Slots[i].Global.Name == name {
+			return &r.Slots[i]
+		}
+	}
+	return nil
+}
+
 // SlotOf returns the slot of a global, or nil.
 func (r *Result) SlotOf(g *ir.Global) *Slot {
 	for i := range r.Slots {

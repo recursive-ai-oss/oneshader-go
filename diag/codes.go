@@ -7,8 +7,11 @@ const (
 	CodeTargetNotAvailable Code = "OSH0002"
 	CodeFileNotReadable    Code = "OSH0003"
 	CodeTooManyErrors      Code = "OSH0004"
+	// CodeBadOption is an option value outside its range, such as a SPIR-V minor version of 99.
+	CodeBadOption Code = "OSH0005"
 
 	// Lexer and preprocessor.
+
 	CodeUnterminatedString      Code = "OSH0100"
 	CodeUnterminatedChar        Code = "OSH0101"
 	CodeUnterminatedComment     Code = "OSH0102"
@@ -38,6 +41,7 @@ const (
 	CodeStringifyNeedsParameter Code = "OSH0132"
 
 	// Syntax.
+
 	CodeSyntaxExpected           Code = "OSH0200"
 	CodeSyntaxExpectedExpression Code = "OSH0201"
 	CodeSyntaxUnexpectedToken    Code = "OSH0202"
@@ -49,6 +53,7 @@ const (
 	CodeSyntaxUnsupported        Code = "OSH0208"
 
 	// Semantics (produced by later stages; the values are published now).
+
 	CodeUndeclared           Code = "OSH0300"
 	CodeRedefinition         Code = "OSH0301"
 	CodeTypeMismatch         Code = "OSH0302"
@@ -87,11 +92,13 @@ const (
 	CodeInternal             Code = "OSH0399"
 
 	// WGSL back end.
+
 	CodeLowerUnsupported Code = "OSH5002"
 	CodeWGSLUnsupported  Code = "OSH5202"
 	CodeWGSLPrecise      Code = "OSH5205"
 
 	// Optimizer and internal.
+
 	CodeOptimizerFallback Code = "OSH6001"
 	CodeInternalError     Code = "OSH7000"
 )

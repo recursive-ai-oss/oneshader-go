@@ -74,7 +74,10 @@ type specOverride struct {
 
 // EntryRequest names a function to compile as an entry point of the given stage.
 type EntryRequest struct {
-	Name  string
+	// Name is the function to compile.
+	Name string
+	// Stage is the pipeline stage. Its zero value is StageVertex, a valid stage, so an EntryRequest that
+	// leaves it unset asks for a vertex entry point; a value that is not a Stage constant is rejected.
 	Stage Stage
 }
 
@@ -107,11 +110,6 @@ func WithDefine(name, value string) Option {
 	return func(c *config) { c.defines = append(c.defines, Define{Name: name, Value: value, HasValue: true}) }
 }
 
-// WithFlag defines the macro name as 1, like "-D name".
-func WithFlag(name string) Option {
-	return func(c *config) { c.defines = append(c.defines, Define{Name: name}) }
-}
-
 // WithDefines adds several defines at once.
 func WithDefines(defs ...Define) Option {
 	return func(c *config) { c.defines = append(c.defines, defs...) }
@@ -139,7 +137,8 @@ func WithIncludeDirs(dirs ...string) Option {
 // WithLimits sets the limits on untrusted input; zero fields keep their defaults.
 func WithLimits(l Limits) Option { return func(c *config) { c.limits = l } }
 
-// WithHLSLVersion sets the value of __HLSL_VERSION (default 2021).
+// WithHLSLVersion sets the value of __HLSL_VERSION (default 2021; 0 means the default). A negative version
+// is the error OSH0005.
 func WithHLSLVersion(v int) Option { return func(c *config) { c.hlslVersion = v } }
 
 // WithTargetProfile sets a shader profile such as "cs_6_6", which defines __SHADER_TARGET_STAGE,
@@ -147,7 +146,8 @@ func WithHLSLVersion(v int) Option { return func(c *config) { c.hlslVersion = v 
 func WithTargetProfile(profile string) Option { return func(c *config) { c.profile = profile } }
 
 // WithSPIRVVersion marks the compile as a Vulkan SPIR-V compile of SPIR-V 1.minor, which defines
-// __spirv__, __SPIRV_MAJOR_VERSION__ and __SPIRV_MINOR_VERSION__.
+// __spirv__, __SPIRV_MAJOR_VERSION__ and __SPIRV_MINOR_VERSION__. A minor outside 0 to 6 is the error
+// OSH0005.
 func WithSPIRVVersion(minor int) Option {
 	return func(c *config) { c.spirv, c.spirvMinor = true, minor }
 }
@@ -166,19 +166,17 @@ func WithEnable16BitTypes(on bool) Option { return func(c *config) { c.enable16 
 
 // WithDXILShaderModel sets the minor version of shader model 6 the DXIL target writes (6.minor, 0 to 8). The
 // default, 0, picks for each entry point the lowest model that has every feature it uses. A model too low for
-// the shader is an error diagnostic naming the feature that needs more. Other targets ignore it.
+// the shader is an error diagnostic naming the feature that needs more; a minor above 8 or below 0 is an
+// error. Other targets ignore it.
 func WithDXILShaderModel(minor int) Option { return func(c *config) { c.dxilModel = minor } }
 
 // WithMatrixPacking sets the packing of matrices that have no row_major or column_major qualifier. The
 // default is layout.ColumnMajor, as in HLSL.
 func WithMatrixPacking(p layout.MatrixPacking) Option { return func(c *config) { c.packing = p } }
 
-// WithKeepNames chooses whether the WGSL and MSL targets keep the shader's own names for structures, members,
-// resources and local variables (the default, true) or replaces them with generated ones. Entry function
-// names are always kept, except where WGSL reserves them (see the wgsl package). Other targets ignore it.
 // WithEntryPoints replaces discovery by [shader(...)] attributes: exactly the listed functions are compiled,
 // each with the given stage, whether or not they carry the attribute. A name the file does not define is
-// the error OSH0320. Blobs and reflection list entry points in source order, not list order.
+// the error OSH0320; a stage that is not one of the Stage constants, or an empty name, is OSH0005. Blobs and reflection list entry points in source order, not list order.
 func WithEntryPoints(eps ...EntryRequest) Option {
 	return func(c *config) { c.entries = append(c.entries, eps...) }
 }
@@ -193,7 +191,7 @@ func WithSpecConstant(name string, value float64) Option {
 }
 
 // WithResourceHeapBinding places ResourceDescriptorHeap at the given Vulkan binding and set. Without it the
-// heap takes the first free binding of set 0.
+// heap takes the first free binding of set 0. A negative binding or set is the error OSH0005.
 func WithResourceHeapBinding(binding, set int) Option {
 	return func(c *config) { c.resHeap = &HeapBinding{binding, set} }
 }
@@ -204,12 +202,12 @@ func WithSamplerHeapBinding(binding, set int) Option {
 	return func(c *config) { c.sampHeap = &HeapBinding{binding, set} }
 }
 
-// WithKeepNames chooses whether SPIR-V blobs name types, variables, functions and members (OpName,
-// OpMemberName) and whether the WGSL target keeps the shader's own names for structures, members, resources
-// and local variables (the default, true) or replaces them with generated ones. Entry function names are
-// always kept, except where WGSL reserves them (see the wgsl package). Reflection and behaviour do not
-// depend on it.
-func WithKeepNames(keep bool) Option { return func(c *config) { c.dropNames = !keep } }
+// WithKeepNames chooses whether blobs keep the shader's own names (the default, true) or replace them with
+// generated ones: SPIR-V names types, variables, functions and members (OpName, OpMemberName), and the WGSL
+// and MSL targets keep the names of structures, members, resources and local variables. Entry function
+// names are always kept, except where WGSL reserves them (see the wgsl package). Reflection and behaviour do
+// not depend on it. Other targets ignore it.
+func WithKeepNames(on bool) Option { return func(c *config) { c.dropNames = !on } }
 
 // WithDebugInfo sets the source information carried by blobs (default DebugNone). For MSL, DebugLines and
 // DebugFull both add #line directives.

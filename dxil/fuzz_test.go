@@ -32,7 +32,7 @@ func FuzzEmit(f *testing.F) {
 		if ir.Verify(m) != nil {
 			return
 		}
-		out, err := dxil.Emit(m, dxil.Options{Enable16: true})
+		out, err := dxil.Emit(m, dxil.Options{Enable16BitTypes: true})
 		var de *dxil.Error
 		if errors.As(err, &de) {
 			for _, e := range de.Refusals() {
@@ -42,7 +42,7 @@ func FuzzEmit(f *testing.F) {
 			}
 			return
 		}
-		again, err := dxil.Emit(m, dxil.Options{Enable16: true})
+		again, err := dxil.Emit(m, dxil.Options{Enable16BitTypes: true})
 		if err != nil || len(again.Entries) != len(out.Entries) {
 			t.Fatalf("second emit differs: %v", err)
 		}

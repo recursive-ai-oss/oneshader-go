@@ -79,15 +79,19 @@ func (e *IncompatibleError) Error() string {
 // Is reports whether target is ErrIncompatible.
 func (e *IncompatibleError) Is(target error) bool { return target == ErrIncompatible }
 
+// ErrNilReflection is what Compatible returns when either reflection is nil, for instance the Reflection of a
+// compile that failed.
+var ErrNilReflection = errors.New("oneshader: Compatible needs two reflections")
+
 // Compatible reports whether a program built against the old reflection can use the new one without
 // recreating its pipeline layouts, buffers or vertex setups, which is the question hot reload asks after
 // an edit. It returns nil when it can, and otherwise an *IncompatibleError (errors.Is ErrIncompatible)
 // listing every difference. Edits that leave the interface alone, new entry points, new specialization
 // constants, changed specialization defaults and resources visible to fewer stages are compatible. A nil
-// argument is an error that is not an *IncompatibleError.
+// argument is ErrNilReflection, which is not an *IncompatibleError.
 func Compatible(old, updated *Reflection) error {
 	if old == nil || updated == nil {
-		return errors.New("oneshader: Compatible needs two reflections")
+		return ErrNilReflection
 	}
 	diffs := Differences(old, updated)
 	if len(diffs) == 0 {
@@ -166,7 +170,7 @@ func (c *comparer) vertex(o, n *EntryPoint) {
 		case nv.Location != ov.Location:
 			c.add(DiffVertexInput, pre+" moved from location "+strconv.Itoa(ov.Location)+" to "+strconv.Itoa(nv.Location))
 		case nv.Format != ov.Format:
-			c.add(DiffVertexInput, pre+" changed format from "+ov.Format+" to "+nv.Format)
+			c.add(DiffVertexInput, pre+" changed format from "+string(ov.Format)+" to "+string(nv.Format))
 		case nv.Offset != ov.Offset:
 			c.add(DiffVertexInput, pre+" moved from offset "+u(ov.Offset)+" to "+u(nv.Offset))
 		}
@@ -313,7 +317,7 @@ func (c *comparer) typ(path string, o, n *ReflectedType, depth int) {
 	if depth > maxTypeDepth {
 		return
 	}
-	if o.Kind != n.Kind || o.Scalar != n.Scalar || o.Rows != n.Rows || o.Cols != n.Cols {
+	if o.Kind != n.Kind || o.Scalar != n.Scalar || o.Components != n.Components || o.Rows != n.Rows || o.Cols != n.Cols {
 		c.add(DiffBufferLayout, path+" changed type from "+typeText(o)+" to "+typeText(n))
 		return
 	}
@@ -375,7 +379,7 @@ func typeText(t *ReflectedType) string {
 	case TypeScalar:
 		return t.Scalar.String()
 	case TypeVector:
-		return t.Scalar.String() + u(t.Rows)
+		return t.Scalar.String() + u(t.Components)
 	case TypeMatrix:
 		return t.Scalar.String() + u(t.Rows) + "x" + u(t.Cols)
 	case TypeArray:

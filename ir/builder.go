@@ -17,11 +17,9 @@ type Builder struct {
 	Precise bool
 	// Relaxed marks each new instruction whose result is a 32-bit integer or float scalar or vector as Inst.Relaxed.
 	Relaxed bool
-	// Budget, when not nil, is the number of instructions the builder may still add (shared by every builder
-	// that points at it). Adding one past it records ErrBudget; the lowering stops at the next statement.
-	Budget *int
-	err    error
-	errPos Pos
+	budget  *int // instructions that may still be added; nil is unlimited
+	err     error
+	errPos  Pos
 }
 
 // ErrBudget is the error a Builder records when its Budget runs out.
@@ -29,6 +27,24 @@ var ErrBudget = errors.New("ir: instruction budget exhausted")
 
 // NewBuilder returns a builder for m.
 func NewBuilder(m *Module) *Builder { return &Builder{M: m} }
+
+// SetBudget limits the builder to n more instructions; adding one past it records ErrBudget, which the
+// lowering notices at the next statement. A builder has no limit until SetBudget is called. The limit is the
+// builder's own: use ShareBudget to count several builders against one.
+func (b *Builder) SetBudget(n int) { b.budget = &n }
+
+// ShareBudget makes b count its instructions against the budget of from, so the two builders (and any other
+// that shares it) have n instructions between them. If from has no budget, b is unlimited again.
+func (b *Builder) ShareBudget(from *Builder) { b.budget = from.budget }
+
+// Budget returns the number of instructions the builder may still add, and false when it has no limit. It
+// goes below zero by the number of instructions added past the limit.
+func (b *Builder) Budget() (remaining int, limited bool) {
+	if b.budget == nil {
+		return 0, false
+	}
+	return *b.budget, true
+}
 
 // Err returns the first error a builder method recorded.
 func (b *Builder) Err() error { return b.err }
@@ -73,8 +89,8 @@ func (b *Builder) Inst(op Op, kind uint8, ty *Type, imm []int64, args ...Value) 
 }
 
 func (b *Builder) finish(in *Inst) {
-	if b.Budget != nil {
-		if *b.Budget--; *b.Budget < 0 {
+	if b.budget != nil {
+		if *b.budget--; *b.budget < 0 {
 			b.fail(ErrBudget)
 		}
 	}

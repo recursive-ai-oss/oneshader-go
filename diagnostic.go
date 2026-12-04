@@ -25,12 +25,6 @@ type Diagnostic = diag.Diagnostic
 // Code is a stable diagnostic code; see [diag.Code]. The published codes are the diag.Code constants.
 type Code = diag.Code
 
-// Bag collects diagnostics up to a cap on errors; see [diag.Bag].
-type Bag = diag.Bag
-
-// NewBag returns a Bag that keeps at most maxErrors errors; 0 means 100.
-func NewBag(maxErrors int) *Bag { return diag.NewBag(maxErrors) }
-
 // Limits bounds what untrusted HLSL can make the compiler do. A zero field means its default, and limits
 // cannot be switched off. A negative field also means the default, except MaxIncludeCount and
 // MaxIncludeDepth where a negative value means no include is allowed.

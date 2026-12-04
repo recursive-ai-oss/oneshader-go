@@ -101,7 +101,7 @@ type lowerer struct {
 	specVals map[*sema.Var]*ir.Const
 	heaps    [2]*Heap
 	err      error
-	budget   int
+	counter  *ir.Builder // holds the instruction budget every function builder shares
 	maxInsts int
 }
 
@@ -121,11 +121,12 @@ func Lower(info *sema.Info, opts Options, bag *diag.Bag) (res *Result, err error
 	l := &lowerer{info: info, opts: opts, bag: bag, m: ir.NewModule(), tcache: map[layout.Type]*ir.Type{}, scache: map[*layout.Struct]*ir.Type{},
 		globals: map[*sema.Var]*ir.Global{}, cbGlobal: map[*sema.Var]cbRef{}, funcs: map[*sema.Func]*ir.Func{}, specs: map[*sema.Var]*ir.SpecConst{}, specVals: map[*sema.Var]*ir.Const{}}
 	l.ts = l.m.Types
-	l.budget = opts.MaxInstructions
-	if l.budget <= 0 {
-		l.budget = core.DefaultMaxIRInstructions
+	l.maxInsts = opts.MaxInstructions
+	if l.maxInsts <= 0 {
+		l.maxInsts = core.DefaultMaxIRInstructions
 	}
-	l.maxInsts = l.budget
+	l.counter = ir.NewBuilder(l.m)
+	l.counter.SetBudget(l.maxInsts)
 	l.res = &Result{Module: l.m, Packing: opts.MatrixPacking}
 	l.declareGlobals()
 	for _, e := range info.Entries {
@@ -169,7 +170,7 @@ func contains(s []string, x string) bool {
 // fail records the first internal failure; lowering stops after it.
 func (l *lowerer) newBuilder() *ir.Builder {
 	b := ir.NewBuilder(l.m)
-	b.Budget = &l.budget
+	b.ShareBudget(l.counter)
 	return b
 }
 

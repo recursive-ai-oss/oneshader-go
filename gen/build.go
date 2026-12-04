@@ -38,6 +38,19 @@ type structDecl struct {
 	doc    string
 }
 
+// layoutCheck is what the compile-time checks assert about one generated type: its size and, for a struct
+// that mirrors a shader type, the offset of each field.
+type layoutCheck struct {
+	typ    string
+	size   uint32
+	fields []fieldOffset
+}
+
+type fieldOffset struct {
+	name   string
+	offset uint32
+}
+
 type structEntry struct {
 	body   string
 	goName string
@@ -62,6 +75,7 @@ type generator struct {
 	embeds   []string // "//go:embed" declarations
 	body     strings.Builder
 	tests    []string // statements for the generated test
+	checks   []layoutCheck
 	targets  []oneshader.Target
 }
 
@@ -70,7 +84,7 @@ func newGenerator(o Options, src string, units []unit) *generator {
 		mats: map[string]goTy{}, matBase: map[string]int{}, pads: map[string]goTy{}}
 	class := o.Class
 	if class == "" {
-		class = PascalName(baseStem(src))
+		class = pascalName(baseStem(src))
 	}
 	if o.Unexported {
 		class = lowerFirst(class)
@@ -165,11 +179,11 @@ func (g *generator) typeOf(t *oneshader.ReflectedType, what string) (goTy, error
 		}
 		return goTy{s, a, a}, nil
 	case oneshader.TypeVector:
-		s, a, ok := scalarGo(t.Scalar, t.Size/maxU(t.Rows, 1))
+		s, a, ok := scalarGo(t.Scalar, t.Size/maxU(t.Components, 1))
 		if !ok {
 			return goTy{}, errf(CodeUnsupportedMember, "%s has the type %s, which has no buffer layout", what, t.Scalar)
 		}
-		return goTy{"[" + strconv.Itoa(int(t.Rows)) + "]" + s, a * t.Rows, a}, nil
+		return goTy{"[" + strconv.Itoa(int(t.Components)) + "]" + s, a * t.Components, a}, nil
 	case oneshader.TypeMatrix:
 		return g.matrixOf(t, what)
 	case oneshader.TypeArray:
@@ -213,10 +227,13 @@ func (g *generator) padded(el goTy, stride uint32, what string) (goTy, error) {
 	if roundUp(stride, el.align) != stride {
 		return goTy{}, errf(CodeUnsupportedMember, "%s: the array stride %d is not a multiple of its element's alignment %d", what, stride, el.align)
 	}
-	name := g.class + "Padded" + strconv.Itoa(len(g.pads))
-	if _, err := g.ident("Padded"+strconv.Itoa(len(g.pads)), "an array element wrapper"); err != nil {
-		return goTy{}, err
+	// The wrapper is an implementation detail of one field's type, so it is not exported.
+	name := lowerFirst(g.class) + "Padded" + strconv.Itoa(len(g.pads))
+	if prev, ok := g.names[name]; ok {
+		return goTy{}, errf(CodeNameClash, "the generated name %s is used for both %s and an array element wrapper; rename one of them or choose another class name", name, prev)
 	}
+	g.names[name] = "an array element wrapper"
+	g.checks = append(g.checks, layoutCheck{typ: name, size: stride})
 	t := goTy{name, stride, el.align}
 	g.pads[key] = t
 	g.padDecls = append(g.padDecls, fmt.Sprintf("// %s is an array element of %s followed by %d bytes of padding, the array's stride being %d.\ntype %s struct {\n\tV %s\n\t_ [%d]byte\n}\n",
@@ -274,9 +291,10 @@ func (g *generator) matrixOf(t *oneshader.ReflectedType, what string) (goTy, err
 		index = fmt.Sprintf("i*%d + j", stride)
 	}
 	fmt.Fprintf(&b, "func (m *%s) at(i, j int) int {\n\tif uint(i) >= %d || uint(j) >= %d {\n\t\tpanic(\"matrix index out of range\")\n\t}\n\treturn %s\n}\n\n", name, t.Rows, t.Cols, index)
-	fmt.Fprintf(&b, "// At returns element (i, j), counting from zero; it panics outside the matrix.\nfunc (m *%s) At(i, j int) %s { return m.raw[m.at(i, j)] }\n\n", name, sg)
-	fmt.Fprintf(&b, "// Set stores element (i, j), counting from zero; it panics outside the matrix.\nfunc (m *%s) Set(i, j int, v %s) { m.raw[m.at(i, j)] = v }\n", name, sg)
+	fmt.Fprintf(&b, "// At returns element (i, j), counting from zero; it panics outside the matrix, as indexing a slice does.\nfunc (m *%s) At(i, j int) %s { return m.raw[m.at(i, j)] }\n\n", name, sg)
+	fmt.Fprintf(&b, "// Set stores element (i, j), counting from zero; it panics outside the matrix, as indexing a slice does.\nfunc (m *%s) Set(i, j int, v %s) { m.raw[m.at(i, j)] = v }\n", name, sg)
 	g.matDecls = append(g.matDecls, b.String())
+	g.checks = append(g.checks, layoutCheck{typ: name, size: words * 4})
 	m := goTy{name, words * 4, 4}
 	g.mats[key] = m
 	// The generated test sets every element and finds it at the expected word.
@@ -373,6 +391,11 @@ func (g *generator) declareStruct(hlsl, what string, ms []field, size uint32) (g
 	}
 	g.structs[key] = append(g.structs[key], structEntry{body, name, size})
 	g.decls = append(g.decls, structDecl{goName: name, hlsl: hlsl, body: body, size: size, doc: what})
+	chk := layoutCheck{typ: name, size: size}
+	for _, f := range ms {
+		chk.fields = append(chk.fields, fieldOffset{f.goName, f.offset})
+	}
+	g.checks = append(g.checks, chk)
 	// Test lines: size and offsets through reflect.
 	var tb strings.Builder
 	fmt.Fprintf(&tb, "\tt.Run(%q, func(t *testing.T) {\n\t\ttyp := reflect.TypeOf(%s{})\n\t\tif typ.Size() != %d {\n\t\t\tt.Errorf(\"size %%d, want %d\", typ.Size())\n\t\t}\n\t\tif %sSize != %d {\n\t\t\tt.Errorf(\"%sSize = %%d, want %d\", %sSize)\n\t\t}\n", name, name, size, size, name, size, name, size, name)

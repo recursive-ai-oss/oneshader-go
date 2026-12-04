@@ -135,7 +135,8 @@ func parseEntries(s string) ([]oneshader.EntryRequest, error) {
 const compileUsage = `usage: oneshader [compile] [options] file.hlsl
        oneshader gen [flags] file.hlsl...     (Go bindings; see 'oneshader gen -h')
 
-Compiles one HLSL file to SPIR-V (Vulkan 1.2+), Metal Shading Language or WGSL. DXC's core options work unchanged.
+Compiles one HLSL file to SPIR-V (Vulkan 1.2+), Metal Shading Language, WGSL, DXIL (shader model 6) or the
+binary intermediate representation. DXC's core options work unchanged.
 
 DXC-compatible options:
   -T profile              vs_6_x, ps_6_x or cs_6_x (also _5_x); the stage comes from the profile
@@ -563,8 +564,7 @@ func depfile(targets []string, input string, files []string) []byte {
 
 // reflectionDoc is the reflection JSON document with its final newline, the bytes every consumer embeds or writes.
 func reflectionDoc(r *oneshader.Reflection) []byte {
-	b, _ := r.MarshalJSON()
-	return append(b, 0x0a)
+	return append(r.AppendJSON(nil), 0x0a)
 }
 
 // context returns the compile's context, never nil.

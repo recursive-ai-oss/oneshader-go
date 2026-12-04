@@ -132,7 +132,7 @@ func jsonType(t *ReflectedType) jsonObj {
 		o.add("scalar", t.Scalar.String())
 	case TypeVector:
 		o.add("scalar", t.Scalar.String())
-		o.add("components", t.Rows)
+		o.add("components", t.Components)
 	case TypeMatrix:
 		o.add("scalar", t.Scalar.String())
 		o.add("rows", t.Rows)
@@ -171,7 +171,7 @@ func jsonVars(vs []StageVariable) []any {
 		o.add("scalar", v.Scalar.String())
 		o.add("components", v.Components)
 		if v.Format != "" {
-			o.add("format", v.Format)
+			o.add("format", string(v.Format))
 		}
 		o.add("offset", v.Offset)
 		o.add("interpolation", jsonInterp[v.Interpolation])

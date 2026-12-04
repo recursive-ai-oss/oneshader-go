@@ -39,7 +39,7 @@ func ExampleCache() {
 		"main.hlsl": {Data: []byte("#include \"a.hlsli\"\nRWStructuredBuffer<uint> Out : register(u0);\n[shader(\"compute\")] [numthreads(1, 1, 1)] void CSMain() { Out[0] = A; }\n")},
 		"a.hlsli":   {Data: []byte("static const uint A = 1u;\n")},
 	}
-	cache, _ := oneshader.NewCache(oneshader.DefaultCacheEntries)
+	cache := oneshader.NewCache(oneshader.DefaultCacheEntries)
 	ctx := context.Background()
 	compile := func() *oneshader.Result {
 		res, _ := cache.CompileFS(ctx, files, "main.hlsl", oneshader.WithTargets(oneshader.TargetSPIRV))
@@ -54,4 +54,44 @@ func ExampleCache() {
 	// same result again: true
 	// after the include changed: false
 	// {Hits:1 Misses:2}
+}
+
+// A hot-reload loop: recompile through a Cache when a file changes, and ask Compatible whether the program
+// can keep its pipeline layouts and buffers or must recreate them.
+func ExampleCache_hotReload() {
+	const shaderText = `cbuffer Frame : register(b0) { float4 Tint; %s };
+RWStructuredBuffer<float> Out : register(u1);
+[shader("compute")] [numthreads(8, 1, 1)] void CSMain(uint3 id : SV_DispatchThreadID) { Out[id.x] = Tint.x; }
+`
+	files := fstest.MapFS{}
+	cache := oneshader.NewCache(0)
+	ctx := context.Background()
+	var current *oneshader.Reflection
+	for _, edit := range []string{"float Time;", "float Time; /* only a comment changed */", "float4 Extra; float Time;"} {
+		files["main.hlsl"] = &fstest.MapFile{Data: []byte(fmt.Sprintf(shaderText, edit))}
+		res, err := cache.CompileFS(ctx, files, "main.hlsl", oneshader.WithTargets(oneshader.TargetSPIRV))
+		if err != nil {
+			fmt.Println("keep running the old shader:", err)
+			continue
+		}
+		switch {
+		case current == nil:
+			fmt.Println("first load")
+		case oneshader.Compatible(current, res.Reflection) == nil:
+			fmt.Println("swap the code, keep the layouts")
+		default:
+			fmt.Println("recreate the layouts")
+		}
+		current = res.Reflection
+	}
+	// Output:
+	// first load
+	// swap the code, keep the layouts
+	// recreate the layouts
+}
+
+func ExampleCompatible_nilReflection() {
+	res, _ := oneshader.Compile([]byte("void f( {"), oneshader.WithTargets(oneshader.TargetSPIRV))
+	fmt.Println(errors.Is(oneshader.Compatible(res.Reflection, res.Reflection), oneshader.ErrNilReflection))
+	// Output: true
 }

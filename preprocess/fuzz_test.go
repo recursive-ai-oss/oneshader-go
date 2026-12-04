@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"recursiveai.org/go/oneshader/syntax"
 )
 
 // ppFuzzResolver serves two small files whose includes point back at each other, so the fuzzer can reach
@@ -45,7 +47,7 @@ func FuzzPreprocess(f *testing.F) {
 	lim := Limits{MaxIncludeDepth: 8, MaxIncludeCount: 32, MaxExpansionSteps: 20000, MaxOutputTokens: 20000, MaxMacroNesting: 16, MaxErrors: 20}
 	f.Fuzz(func(t *testing.T, src []byte) {
 		opts := Options{Resolver: ppFuzzResolver(), Limits: lim, Defines: []Define{{Name: "X"}, {Name: "G(a)", Value: "a+a", HasValue: true}}}
-		r := Preprocess("fuzz.hlsl", src, &opts, nil)
+		r := Preprocess("fuzz.hlsl", src, &opts)
 		if len(r.Tokens) == 0 || len(r.Files) == 0 {
 			t.Fatal("no tokens or files")
 		}
@@ -53,8 +55,8 @@ func FuzzPreprocess(f *testing.F) {
 			t.Fatalf("%d tokens exceed the output limit", len(r.Tokens))
 		}
 		// Same input, same output.
-		r2 := Preprocess("fuzz.hlsl", src, &opts, nil)
-		if ToText(r.Tokens) != ToText(r2.Tokens) {
+		r2 := Preprocess("fuzz.hlsl", src, &opts)
+		if syntax.ToText(r.Tokens) != syntax.ToText(r2.Tokens) {
 			t.Fatal("not deterministic")
 		}
 	})

@@ -3,6 +3,7 @@ package oneshader_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -109,7 +110,17 @@ func ExampleReflectedTypeFromLayout() {
 		fmt.Println(err)
 		return
 	}
-	r := oneshader.ReflectedTypeFromLayout(l, false)
-	fmt.Println(r.Kind, r.Size, r.ArrayLength, r.ArrayStride, r.Element.Kind, r.Element.Rows)
+	r := oneshader.ReflectedTypeFromLayout(l)
+	fmt.Println(r.Kind, r.Size, r.ArrayLength, r.ArrayStride, r.Element.Kind, r.Element.Components)
 	// Output: Array 64 4 16 Vector 3
+}
+
+// The JSON document is the form `oneshader --reflect` writes; encoding/json reads it back.
+func ExampleReflection_AppendJSON() {
+	res, _ := oneshader.Compile([]byte(flowShader), oneshader.WithTargets(oneshader.TargetSPIRV))
+	doc := res.Reflection.AppendJSON(nil)
+	var back oneshader.Reflection
+	err := json.Unmarshal(doc, &back)
+	fmt.Println(err, back.Equal(res.Reflection))
+	// Output: <nil> true
 }

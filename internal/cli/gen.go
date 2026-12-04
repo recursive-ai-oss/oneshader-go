@@ -25,23 +25,27 @@ const genUsage = `usage: oneshader gen [flags] file.hlsl...
 A file argument may be a pattern: * ? [..] as in path.Match, and dir/**/*.hlsl for a whole tree
 (go generate does not expand patterns itself). Matches are processed in sorted order.
 
-Compiles each HLSL file and writes Go bindings next to it: <name>_shader.go, a layout test
-<name>_shader_test.go and the compiled blobs the source embeds. Run it from //go:generate.
+Compiles each HLSL file and writes Go bindings next to it: <name>_shader.go, the layout checks
+<name>_shader_layout.go (or a test, see -layout-checks) and the compiled blobs the source embeds. Run it from
+//go:generate. Lists are separated by commas; flags may be written with one dash or two.
 
 flags:
   -pkg name            package of the generated files (default $GOPACKAGE, else the directory's name)
-  -targets list        spirv, msl, wgsl, ir, dxil separated by ',' or ';' (default spirv)
+  -targets list        spirv, msl, wgsl, ir, dxil separated by ',' (';' is accepted too; default spirv)
   -accessibility mode  exported (default) or unexported
   -class name          identifier prefix instead of the file name in PascalCase
   -D NAME[=VALUE]      define a macro (repeatable)
   -I dir               #include search directory (repeatable)
   -entries list        VSMain:vertex,PSMain:pixel,CSMain:compute instead of [shader("...")] attributes
   -16bit               enable 16-bit types
-  -O=false             turn the optimizer off
+  -optimize            run the optimizer (default true; -optimize=false turns it off)
+  -layout-checks mode  compile (default): constant assertions on struct sizes and offsets in <name>_shader_layout.go,
+                       which imports unsafe for constants only; test: a test through reflect instead, so the
+                       generated package imports no unsafe; none: no checks
   -debug level         none (default), lines or full source information in SPIR-V and MSL
   -debug-root dir      file names in debug information are relative to dir (default .)
-  -axes list           variants: ALPHA_TEST;LIGHTING=NONE|LAMBERT|PBR (flags and choices, first axis slowest)
-  -variant Name=defs   a hand-named variant with macros A;B=2 (repeatable; not with -axes)
+  -axes list           variants: ALPHA_TEST,LIGHTING=NONE|LAMBERT|PBR (flags and choices, first axis slowest)
+  -variant Name=defs   a hand-named variant with macros A,B=2 (repeatable; not with -axes)
   -max-variants n      variant limit (default 64)
   -o dir               directory for the generated files (default .)
 `
@@ -57,7 +61,8 @@ func runGen(args []string, env *Env) int {
 		class  = fs.String("class", "", "")
 		ents   = fs.String("entries", "", "")
 		w16    = fs.Bool("16bit", false, "")
-		opt    = fs.Bool("O", true, "")
+		opt    = fs.Bool("optimize", true, "")
+		lchk   = fs.String("layout-checks", "compile", "")
 		debug  = fs.String("debug", "none", "")
 		droot  = fs.String("debug-root", ".", "")
 		axes   = fs.String("axes", "", "")
@@ -87,7 +92,7 @@ func runGen(args []string, env *Env) int {
 	default:
 		return cliErrorf(env, "OSH0901: -accessibility %q is not exported or unexported", *access)
 	}
-	targets, err := parseTargets(splitList(*tgts))
+	targets, err := parseTargets(splitTargets(*tgts))
 	if err != nil {
 		return cliErrorf(env, "%v", err)
 	}
@@ -101,6 +106,10 @@ func runGen(args []string, env *Env) int {
 	level, ok := debugLevel(*debug)
 	if !ok {
 		return cliErrorf(env, "-debug %q is not none, lines or full", *debug)
+	}
+	checks, ok := gen.ParseLayoutChecks(*lchk)
+	if !ok {
+		return cliErrorf(env, "-layout-checks %q is not compile, test or none", *lchk)
 	}
 	co := compileOpts{ctx: env.Context, targets: targets, w16: *w16, noOpt: !*opt, debug: level, debugDir: *droot, includes: incs}
 	for _, d := range defs {
@@ -127,7 +136,7 @@ func runGen(args []string, env *Env) int {
 		return cliErrorf(env, "%v", err)
 	}
 	for _, path := range inputs {
-		files, ok := genOne(path, co, gen.Options{Package: *pkg, Unexported: unexported, Class: *class}, *axes, vars, *maxv, env)
+		files, ok := genOne(path, co, gen.Options{Package: *pkg, Unexported: unexported, Class: *class, LayoutChecks: checks}, *axes, vars, *maxv, env)
 		if !ok {
 			failed = true
 			continue
@@ -221,7 +230,7 @@ func genOne(path string, co compileOpts, o gen.Options, axesFlag string, vars mu
 		}
 		for _, s := range vars {
 			name, defs, _ := strings.Cut(s, "=")
-			combos = append(combos, gen.AxisCombination{Name: name, Defines: splitDefs(defs)})
+			combos = append(combos, gen.AxisCombination{Name: name, Defines: splitList(defs)})
 		}
 	}
 	// Errors common to every variant are reported once, with the variants they occurred under.
@@ -268,8 +277,6 @@ func genOne(path string, co compileOpts, o gen.Options, axesFlag string, vars mu
 	}
 	return files, true
 }
-
-func splitDefs(s string) []string { return splitList(strings.ReplaceAll(s, ",", ";")) }
 
 func printGenDiag(env *Env, path string, d oneshader.Diagnostic) {
 	if d.Severity == oneshader.SeverityInfo {

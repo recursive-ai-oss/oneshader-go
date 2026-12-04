@@ -261,16 +261,3 @@ func mergeMembers(q *PushBlock, p PushBlock, entry string) error {
 	}
 	return nil
 }
-
-func stageNames(s shader.StageSet) []string {
-	var out []string
-	for _, st := range []shader.Stage{shader.Vertex, shader.Pixel, shader.Compute} {
-		if s.Has(st) {
-			out = append(out, st.String())
-		}
-	}
-	return out
-}
-
-// StageNames lists the stages of a set by name, in stage order.
-func StageNames(s shader.StageSet) []string { return stageNames(s) }

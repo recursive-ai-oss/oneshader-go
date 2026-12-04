@@ -23,10 +23,10 @@ func (m *ParticlesMatrix4x4ColFloat32) at(i, j int) int {
 	return j*4 + i
 }
 
-// At returns element (i, j), counting from zero; it panics outside the matrix.
+// At returns element (i, j), counting from zero; it panics outside the matrix, as indexing a slice does.
 func (m *ParticlesMatrix4x4ColFloat32) At(i, j int) float32 { return m.raw[m.at(i, j)] }
 
-// Set stores element (i, j), counting from zero; it panics outside the matrix.
+// Set stores element (i, j), counting from zero; it panics outside the matrix, as indexing a slice does.
 func (m *ParticlesMatrix4x4ColFloat32) Set(i, j int, v float32) { m.raw[m.at(i, j)] = v }
 
 // ParticlesMatrix3x3ColFloat32 holds a 3x3 float32 matrix in the shader's col-major buffer layout (48 bytes). At and Set take HLSL's
@@ -42,14 +42,14 @@ func (m *ParticlesMatrix3x3ColFloat32) at(i, j int) int {
 	return j*4 + i
 }
 
-// At returns element (i, j), counting from zero; it panics outside the matrix.
+// At returns element (i, j), counting from zero; it panics outside the matrix, as indexing a slice does.
 func (m *ParticlesMatrix3x3ColFloat32) At(i, j int) float32 { return m.raw[m.at(i, j)] }
 
-// Set stores element (i, j), counting from zero; it panics outside the matrix.
+// Set stores element (i, j), counting from zero; it panics outside the matrix, as indexing a slice does.
 func (m *ParticlesMatrix3x3ColFloat32) Set(i, j int, v float32) { m.raw[m.at(i, j)] = v }
 
-// ParticlesPadded0 is an array element of float32 followed by 12 bytes of padding, the array's stride being 16.
-type ParticlesPadded0 struct {
+// particlesPadded0 is an array element of float32 followed by 12 bytes of padding, the array's stride being 16.
+type particlesPadded0 struct {
 	V float32
 	_ [12]byte
 }
@@ -61,7 +61,7 @@ type ParticlesFrame struct {
 	Eye            [3]float32                   `hlsl:"Eye"`
 	Time           float32                      `hlsl:"Time"`
 	Palette        [4][4]float32                `hlsl:"Palette" array:"true"`
-	Weights        [3]ParticlesPadded0          `hlsl:"Weights" array:"true"`
+	Weights        [3]particlesPadded0          `hlsl:"Weights" array:"true"`
 }
 
 // ParticlesFrameSize is the size of ParticlesFrame in bytes.
@@ -87,29 +87,19 @@ type ParticlesPushConstants struct {
 // ParticlesPushConstantsSize is the size of ParticlesPushConstants in bytes.
 const ParticlesPushConstantsSize = 8
 
-// Binding constants of the ConstantBuffer Frame: Vulkan set 0 binding 0.
-const (
-	ParticlesFrameSet     = 0
-	ParticlesFrameBinding = 0
-	ParticlesFrameCount   = 1
-	ParticlesFrameKind    = shader.ConstantBuffer
-)
+// ParticlesFrameBinding says where the ConstantBuffer Frame binds on each selected target (Vulkan set 0 binding 0). Treat it as read-only.
+var ParticlesFrameBinding = shader.Resource{Name: "Frame", Kind: shader.ConstantBuffer, Count: 1, Stages: shader.StagesCompute, Slots: [shader.NumTargets]shader.Slot{shader.SPIRV: {Valid: true, Set: 0, Binding: 0}, shader.WGSL: {Valid: true, Set: 0, Binding: 0}}}
 
-// Binding constants of the StorageBuffer Particles: Vulkan set 0 binding 1.
-const (
-	ParticlesParticlesSet     = 0
-	ParticlesParticlesBinding = 1
-	ParticlesParticlesCount   = 1
-	ParticlesParticlesKind    = shader.StorageBuffer
-)
+// ParticlesParticlesBinding says where the StorageBuffer Particles binds on each selected target (Vulkan set 0 binding 1). Treat it as read-only.
+var ParticlesParticlesBinding = shader.Resource{Name: "Particles", Kind: shader.StorageBuffer, Count: 1, Stages: shader.StagesCompute, Slots: [shader.NumTargets]shader.Slot{shader.SPIRV: {Valid: true, Set: 0, Binding: 1}, shader.WGSL: {Valid: true, Set: 0, Binding: 1}}}
 
 // ParticlesBindings lists every resource of the shader in declaration order, with the stages that use each.
 var ParticlesBindings = []shader.Resource{
-	{Name: "Frame", Kind: shader.ConstantBuffer, Count: 1, Stages: shader.StagesCompute, Slots: [shader.NumTargets]shader.Slot{shader.SPIRV: {Valid: true, Set: 0, Binding: 0}, shader.WGSL: {Valid: true, Set: 0, Binding: 0}}},
-	{Name: "Particles", Kind: shader.StorageBuffer, Count: 1, Stages: shader.StagesCompute, Slots: [shader.NumTargets]shader.Slot{shader.SPIRV: {Valid: true, Set: 0, Binding: 1}, shader.WGSL: {Valid: true, Set: 0, Binding: 1}}},
+	ParticlesFrameBinding,
+	ParticlesParticlesBinding,
 }
 
-// ParticlesReflectionJSON is the shader's reflection as the JSON document Reflection.MarshalJSON writes; read it with json.Unmarshal into a oneshader.Reflection.
+// ParticlesReflectionJSON is the shader's reflection as the JSON document Reflection.AppendJSON writes; read it with json.Unmarshal into a oneshader.Reflection.
 var ParticlesReflectionJSON = genParticlesBlob0
 
 // ParticlesPushConstantsBlock says how the push-constant block Params is delivered on each target.

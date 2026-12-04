@@ -15,8 +15,8 @@ import (
 // check runs the front end on src and returns what Check learned and every error code it reported.
 func check(src string, opts sema.Options) (*sema.Info, []string) {
 	bag := diag.NewBag(0)
-	pre := preprocess.Preprocess("t.hlsl", []byte(src), nil, bag)
-	unit := syntax.Parse(pre.Tokens, bag, 0)
+	pre := preprocess.Preprocess("t.hlsl", []byte(src), &preprocess.Options{Bag: bag})
+	unit := syntax.Parse(pre.Tokens, &syntax.ParseOptions{Bag: bag})
 	var info *sema.Info
 	if !bag.HasErrors() {
 		info = sema.Check(unit, bag, opts)
@@ -154,8 +154,8 @@ func FuzzCheck(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, src []byte) {
 		bag := diag.NewBag(50)
-		pre := preprocess.Preprocess("fuzz.hlsl", src, nil, bag)
-		unit := syntax.Parse(pre.Tokens, bag, 0)
+		pre := preprocess.Preprocess("fuzz.hlsl", src, &preprocess.Options{Bag: bag})
+		unit := syntax.Parse(pre.Tokens, &syntax.ParseOptions{Bag: bag})
 		if bag.HasErrors() {
 			return
 		}
@@ -180,8 +180,8 @@ func BenchmarkCheck(b *testing.B) {
 		}
 	}
 	bag := diag.NewBag(0)
-	pre := preprocess.Preprocess("b.hlsl", src, nil, bag)
-	unit := syntax.Parse(pre.Tokens, bag, 0)
+	pre := preprocess.Preprocess("b.hlsl", src, &preprocess.Options{Bag: bag})
+	unit := syntax.Parse(pre.Tokens, &syntax.ParseOptions{Bag: bag})
 	if bag.HasErrors() || sema.Check(unit, diag.NewBag(0), sema.Options{}) == nil {
 		b.Fatalf("corpus shader does not check clean: %v", bag.Items)
 	}
@@ -204,8 +204,8 @@ func BenchmarkParseAndCheck(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		bag := diag.NewBag(0)
-		pre := preprocess.Preprocess("b.hlsl", src, nil, bag)
-		sema.Check(syntax.Parse(pre.Tokens, bag, 0), bag, sema.Options{})
+		pre := preprocess.Preprocess("b.hlsl", src, &preprocess.Options{Bag: bag})
+		sema.Check(syntax.Parse(pre.Tokens, &syntax.ParseOptions{Bag: bag}), bag, sema.Options{})
 	}
 }
 

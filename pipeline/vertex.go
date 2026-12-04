@@ -42,7 +42,7 @@ func (v *VertexLayout) clone() *VertexLayout {
 }
 
 func checkAttribute(a VertexAttribute, orig shader.VertexFormat, stride uint32, what string) error {
-	size, ok := FormatSize(a.Format)
+	size, ok := shader.FormatSize(a.Format)
 	if !ok {
 		return errf(InvalidVertexInput, "pipeline: location %d: unknown vertex format %q", a.Location, string(a.Format))
 	}
@@ -267,9 +267,9 @@ func (v *VertexLayout) Split(streams []VertexStream, o VertexOverrides) (*Stream
 		if err := checkAttribute(a, orig, streams[si].Stride, "stride of its stream"); err != nil {
 			return nil, err
 		}
-		sz, _ := FormatSize(a.Format)
+		sz, _ := shader.FormatSize(a.Format)
 		for _, b := range out.Streams[si].Attributes {
-			bs, _ := FormatSize(b.Format)
+			bs, _ := shader.FormatSize(b.Format)
 			if a.Offset < b.Offset+bs && b.Offset < a.Offset+sz {
 				return nil, errf(InvalidVertexInput, "pipeline: locations %d and %d overlap in stream %d (bytes %d..%d and %d..%d)",
 					b.Location, a.Location, si, b.Offset, b.Offset+bs, a.Offset, a.Offset+sz)

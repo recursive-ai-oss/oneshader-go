@@ -36,10 +36,7 @@ func TestCacheKeyCoversConfig(t *testing.T) {
 }
 
 func TestCacheHitAndInvalidate(t *testing.T) {
-	c, err := NewCache(4)
-	if err != nil {
-		t.Fatal(err)
-	}
+	c := NewCache(4)
 	ctx := context.Background()
 	fsys := cacheFS("static const uint A = 1u;\n")
 	opts := []Option{WithTargets(TargetSPIRV)}
@@ -79,10 +76,14 @@ func TestCacheHitAndInvalidate(t *testing.T) {
 }
 
 func TestCacheBounds(t *testing.T) {
-	if _, err := NewCache(0); !errors.Is(err, ErrCacheSize) {
-		t.Fatalf("NewCache(0) = %v", err)
+	if c := NewCache(0); c.max != DefaultCacheEntries {
+		t.Fatalf("NewCache(0) keeps %d, want the default", c.max)
 	}
-	c, _ := NewCache(2)
+	var zero Cache
+	if _, err := zero.Compile(context.Background(), []byte("int x;")); err != nil || zero.Len() != 1 || zero.max != DefaultCacheEntries {
+		t.Fatalf("zero Cache: err=%v len=%d max=%d", err, zero.Len(), zero.max)
+	}
+	c := NewCache(2)
 	ctx := context.Background()
 	src := []byte("RWStructuredBuffer<uint> O : register(u0);\n[shader(\"compute\")] [numthreads(1,1,1)] void M() { O[0] = V; }\n")
 	get := func(v string) *Result {
@@ -113,7 +114,7 @@ func TestCacheBounds(t *testing.T) {
 }
 
 func TestCacheCancelAndShare(t *testing.T) {
-	c, _ := NewCache(4)
+	c := NewCache(4)
 	var calls atomic.Int32
 	gate := make(chan struct{})
 	res := ResolverFunc(func(req IncludeRequest) (IncludeFile, error) {
@@ -148,7 +149,7 @@ func TestCacheCancelAndShare(t *testing.T) {
 	}
 
 	// Cancelled before the call.
-	c2, _ := NewCache(4)
+	c2 := NewCache(4)
 	cctx, cancel := context.WithCancel(ctx)
 	cancel()
 	if _, err := c2.Compile(cctx, []byte(cacheSrc), opts...); !errors.Is(err, context.Canceled) || c2.Len() != 0 {

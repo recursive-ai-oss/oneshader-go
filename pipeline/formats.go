@@ -71,26 +71,11 @@ func lookupFormat(f shader.VertexFormat) (vertexFormat, bool) {
 	return vertexFormat{}, false
 }
 
-// FormatSize returns the size in bytes of a vertex format and false for an unknown one.
-func FormatSize(f shader.VertexFormat) (uint32, bool) {
-	x, ok := lookupFormat(f)
-	return x.size, ok
-}
-
 // VulkanFormat returns the VkFormat number of a vertex format, 0 (VK_FORMAT_UNDEFINED) for an unknown one.
 func VulkanFormat(f shader.VertexFormat) uint32 { x, _ := lookupFormat(f); return x.vulkan }
 
 // MetalFormat returns the MTLVertexFormat number of a vertex format, 0 (invalid) for an unknown one.
 func MetalFormat(f shader.VertexFormat) uint32 { x, _ := lookupFormat(f); return x.metal }
-
-// VertexFormats lists every vertex format name, in a fixed order.
-func VertexFormats() []shader.VertexFormat {
-	out := make([]shader.VertexFormat, len(vertexFormats))
-	for i, x := range vertexFormats {
-		out[i] = shader.VertexFormat(x.name)
-	}
-	return out
-}
 
 // class: 0 float-like, 1 unsigned integer, 2 signed integer, as a shader input sees the value.
 func formatClass(f shader.VertexFormat) int {

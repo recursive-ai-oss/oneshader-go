@@ -248,9 +248,6 @@ const (
 	SubgroupQuad
 )
 
-// Float16 is the raw bits of an IEEE half-precision value, the Go type of a generated `half` member.
-type Float16 uint16
-
 // Entry is one compiled entry point. Generated code declares one per entry point as a package-level
 // variable; its methods make it a Shader.
 type Entry struct {

@@ -5,6 +5,7 @@ import (
 	"recursiveai.org/go/oneshader/internal/sema"
 	"recursiveai.org/go/oneshader/ir"
 	"recursiveai.org/go/oneshader/layout"
+	"recursiveai.org/go/oneshader/shader"
 	"recursiveai.org/go/oneshader/wgsl"
 )
 
@@ -295,7 +296,7 @@ func stageVars(g *ir.Global, si lower.SemInfo, enable16 bool) []StageVariable {
 }
 
 func stageVar(g *ir.Global, si lower.SemInfo, enable16 bool) StageVariable {
-	v := StageVariable{Name: stageVarName(si.Name), Semantic: canonicalSemantic(si.Semantic), SemanticIndex: uint32(si.Index), Location: -1, Format: si.Format}
+	v := StageVariable{Name: stageVarName(si.Name), Semantic: canonicalSemantic(si.Semantic), SemanticIndex: uint32(si.Index), Location: -1, Format: shader.VertexFormat(si.Format)}
 	if g.BuiltIn != ir.BuiltInNone {
 		v.BuiltIn = builtInMap[g.BuiltIn]
 	} else {
@@ -335,17 +336,18 @@ func stageVar(g *ir.Global, si lower.SemInfo, enable16 bool) StageVariable {
 				width = "16"
 			}
 		}
-		v.Format = pre + width
+		f := pre + width
 		if v.Components > 1 {
-			v.Format += "x" + string(rune('0'+v.Components))
+			f += "x" + string(rune('0'+v.Components))
 		}
+		v.Format = shader.VertexFormat(f)
 	}
 	return v
 }
 
 // formatSize is the byte size of a vertex format name such as "float32x3" or "unorm8x4".
 func formatSize(v StageVariable) uint32 {
-	f := v.Format
+	f := string(v.Format)
 	i := 0
 	for i < len(f) && (f[i] < '0' || f[i] > '9') {
 		i++
@@ -375,11 +377,11 @@ func reflectType(l *layout.Layout, enable16 bool) *ReflectedType {
 	case *layout.ScalarType:
 		t.Kind, t.Scalar = TypeScalar, reflectScalar(x.ScalarKind(), enable16)
 	case *layout.VectorType:
-		t.Kind, t.Scalar, t.Rows = TypeVector, reflectScalar(x.Elem.ScalarKind(), enable16), uint32(x.Count)
+		t.Kind, t.Scalar, t.Components = TypeVector, reflectScalar(x.Elem.ScalarKind(), enable16), uint32(x.Count)
 	case *layout.MatrixType:
 		if x.Rows == 1 || x.Cols == 1 {
 			// A matrix with one row or one column is a vector in memory, whatever its packing.
-			t.Kind, t.Scalar, t.Rows = TypeVector, reflectScalar(x.Elem.ScalarKind(), enable16), uint32(x.Rows*x.Cols)
+			t.Kind, t.Scalar, t.Components = TypeVector, reflectScalar(x.Elem.ScalarKind(), enable16), uint32(x.Rows*x.Cols)
 			break
 		}
 		t.Kind, t.Scalar, t.Rows, t.Cols = TypeMatrix, reflectScalar(x.Elem.ScalarKind(), enable16), uint32(x.Rows), uint32(x.Cols)

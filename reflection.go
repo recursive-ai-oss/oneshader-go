@@ -153,7 +153,8 @@ type ReflectedMember struct {
 type ReflectedType struct {
 	Kind         TypeKind
 	Scalar       layout.ScalarKind // Scalar, Vector, Matrix: the element type
-	Rows, Cols   uint32            // Vector: Rows is the component count; Matrix: HLSL rows and columns
+	Components   uint32            // Vector: the component count
+	Rows, Cols   uint32            // Matrix: HLSL rows and columns
 	Name         string            // Struct
 	Size         uint32
 	Alignment    uint32
@@ -182,6 +183,20 @@ type Resource struct {
 	Heap         Heap
 	HeapKinds    []ResourceKind // for a heap: the kinds it was indexed as
 	Layout       *ReflectedType // buffer element or constant-buffer block; nil for textures and samplers
+}
+
+// Slot returns the first of the resource's slots for target t. A descriptor heap that DXIL splits by element
+// type has several Dxil slots; range over Slots to see them all. ok is false when the compile did not
+// select t.
+func (r *Resource) Slot(t Target) (s Slot, ok bool) { return findSlot(r.Slots, t) }
+
+func findSlot(slots []Slot, t Target) (Slot, bool) {
+	for _, s := range slots {
+		if s.Target == t {
+			return s, true
+		}
+	}
+	return Slot{}, false
 }
 
 // PushConstant is the push-constant block of the shader.
@@ -217,8 +232,8 @@ type StageVariable struct {
 	BuiltIn       BuiltIn
 	Scalar        layout.ScalarKind
 	Components    uint32
-	Format        string // a vertex input's vertex format name ("float32x3"), "" otherwise
-	Offset        uint32 // a vertex input's byte offset in its vertex
+	Format        shader.VertexFormat // a vertex input's vertex format name ("float32x3"), "" otherwise
+	Offset        uint32              // a vertex input's byte offset in its vertex
 	Interpolation Interpolation
 }
 
@@ -262,8 +277,8 @@ func (r *Reflection) UsesSubgroups() bool {
 }
 
 // ReflectedTypeFromLayout describes l, a layout computed with layout.Compute, the way reflection describes a
-// buffer's element type: kind, size, alignment, member offsets, array and matrix strides. enable16 must match
-// the layout.Options the layout was computed with; it says whether half-precision types are 16 bits wide.
-func ReflectedTypeFromLayout(l *layout.Layout, enable16 bool) *ReflectedType {
-	return reflectType(l, enable16)
+// buffer's element type: kind, size, alignment, member offsets, array and matrix strides. Whether
+// half-precision types are 16 bits wide is the layout's own Enable16BitTypes.
+func ReflectedTypeFromLayout(l *layout.Layout) *ReflectedType {
+	return reflectType(l, l.Enable16BitTypes)
 }

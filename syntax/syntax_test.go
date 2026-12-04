@@ -10,8 +10,8 @@ import (
 
 func synParse(src string, maxNest int) (*Unit, []diag.Diagnostic) {
 	bag := diag.NewBag(0)
-	toks := Lex("t.hlsl", []byte(src), bag)
-	u := Parse(toks, bag, maxNest)
+	toks := synLex("t.hlsl", []byte(src), bag)
+	u := Parse(toks, &ParseOptions{Bag: bag, MaxNesting: maxNest})
 	return u, bag.Items
 }
 
@@ -24,7 +24,7 @@ func synCodes(ds []diag.Diagnostic) diag.Code {
 }
 
 func TestLexKindsAndSpans(t *testing.T) {
-	toks := Lex("t.hlsl", []byte("a += 0x1Fu;\n  1.5e-3f >>= 'c' \"s\" // x\n/* y */ ::"), nil)
+	toks := synLex("t.hlsl", []byte("a += 0x1Fu;\n  1.5e-3f >>= 'c' \"s\" // x\n/* y */ ::"), nil)
 	type kt struct {
 		k    Kind
 		text string
@@ -48,14 +48,14 @@ func TestLexKindsAndSpans(t *testing.T) {
 
 func TestLexUTF16Columns(t *testing.T) {
 	// U+1F600 takes two UTF-16 units; the identifier after it starts at column 6.
-	toks := Lex("t.hlsl", []byte("\"\U0001F600\" x"), nil)
+	toks := synLex("t.hlsl", []byte("\"\U0001F600\" x"), nil)
 	if toks[1].Text != "x" || toks[1].Span.Column != 6 || toks[1].Span.Offset != 5 {
 		t.Fatalf("got %+v", toks[1])
 	}
 }
 
 func TestLexLineBreaks(t *testing.T) {
-	toks := Lex("t.hlsl", []byte("a\r\nb\rc\nd"), nil)
+	toks := synLex("t.hlsl", []byte("a\r\nb\rc\nd"), nil)
 	var lines []int
 	for _, tk := range toks[:4] {
 		lines = append(lines, tk.Span.Line)
@@ -78,7 +78,7 @@ func TestLexDiagnostics(t *testing.T) {
 	}
 	for _, c := range cases {
 		bag := diag.NewBag(0)
-		Lex("t.hlsl", []byte(c.src), bag)
+		synLex("t.hlsl", []byte(c.src), bag)
 		if !strings.Contains(string(synCodes(bag.Items)), string(c.code)) {
 			t.Errorf("%q: got %q, want %s", c.src, synCodes(bag.Items), c.code)
 		}
@@ -199,7 +199,7 @@ func BenchmarkLex(b *testing.B) {
 	b.SetBytes(int64(len(src)))
 	b.ReportAllocs()
 	for b.Loop() {
-		Lex("loop_exits.hlsl", src, nil)
+		synLex("loop_exits.hlsl", src, nil)
 	}
 }
 
@@ -208,12 +208,12 @@ func BenchmarkParse(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	toks := Lex("loop_exits.hlsl", src, nil)
+	toks := synLex("loop_exits.hlsl", src, nil)
 	b.SetBytes(int64(len(src)))
 	b.ReportAllocs()
 	for b.Loop() {
 		bag := diag.NewBag(0)
-		if u := Parse(toks, bag, 0); len(u.Decls) == 0 || len(bag.Items) != 0 {
+		if u := Parse(toks, &ParseOptions{Bag: bag, MaxNesting: 0}); len(u.Decls) == 0 || len(bag.Items) != 0 {
 			b.Fatal("parse failed")
 		}
 	}
@@ -238,3 +238,6 @@ func TestParseTruncatedInput(t *testing.T) {
 		}
 	}
 }
+
+// synLex returns every token of src; bag may be nil.
+func synLex(file string, src []byte, bag *diag.Bag) []Token { return NewLexer(file, src, bag).Tokens() }

@@ -48,6 +48,10 @@ type Layout struct {
 	Type  Type
 	Size  int
 	Align int
+	// Enable16BitTypes is the Options.Enable16BitTypes the layout was computed with, so that code reading the
+	// layout later (a reflection of it, say) need not be told again whether half is 16 bits wide. Every
+	// nested layout carries the same value.
+	Enable16BitTypes bool
 	// Members are a struct's members in declaration order, with explicit byte offsets.
 	Members []Member
 	// Element, Length, Stride and Unsized describe an array. Length is 0 and Unsized true for a runtime
@@ -96,7 +100,24 @@ const maxLayoutDepth = 64
 // explicit field offsets that make two fields share bytes.
 func Compute(t Type, rules Rules, opts Options) (*Layout, error) {
 	c := computer{rules: rules, opts: opts}
-	return c.of(t, opts.DefaultMatrixPacking, 0)
+	l, err := c.of(t, opts.DefaultMatrixPacking, 0)
+	if err == nil {
+		markEnable16(l, opts.Enable16BitTypes)
+	}
+	return l, err
+}
+
+// markEnable16 records the option in l and every layout nested in it. The depth is bounded by maxLayoutDepth,
+// which Compute enforces while building.
+func markEnable16(l *Layout, on bool) {
+	if l == nil {
+		return
+	}
+	l.Enable16BitTypes = on
+	for i := range l.Members {
+		markEnable16(l.Members[i].Layout, on)
+	}
+	markEnable16(l.Element, on)
 }
 
 type computer struct {

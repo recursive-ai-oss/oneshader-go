@@ -3,6 +3,11 @@
 // The lexer turns source bytes into tokens without allocating per token; the parser takes the tokens the
 // preprocessor (package preprocess) produces and builds a tree of the declarations, statements and
 // expressions of modern HLSL, leaving Bad nodes where it recovered from an error.
+//
+// The syntax tree is public so that tools can read HLSL, but it follows the language: a release may add node
+// types, fields and token kinds, so a type switch over Node, Decl, Stmt or Expr needs a default case, and
+// composite literals of tree nodes should use field names. Existing fields keep their meaning within a major
+// version.
 package syntax
 
 import "recursiveai.org/go/oneshader/diag"

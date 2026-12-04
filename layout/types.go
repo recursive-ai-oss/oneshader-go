@@ -12,7 +12,6 @@ package layout
 
 import (
 	"strconv"
-	"strings"
 )
 
 // Kind is the category of a Type.
@@ -706,19 +705,4 @@ func equalOrBothNil(a, b Type) bool {
 		return a == nil && b == nil
 	}
 	return Equal(a, b)
-}
-
-// Describe returns a multi-line outline of a struct's fields, for messages and tests.
-func Describe(t Type) string {
-	s, ok := t.(*Struct)
-	if !ok {
-		return t.String()
-	}
-	var b strings.Builder
-	b.WriteString("struct " + s.Name + " {")
-	for _, f := range s.Fields {
-		b.WriteString(" " + f.Type.String() + " " + f.Name + ";")
-	}
-	b.WriteString(" }")
-	return b.String()
 }

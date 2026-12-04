@@ -24,4 +24,8 @@
 //
 // Constructs Metal cannot express are refused with an Error whose Code is one of the Code constants,
 // never emitted as wrong code.
+//
+// Emit reads the module and changes nothing in it, so one verified module may be emitted by several
+// goroutines at once (also by different back ends), as long as nobody modifies it meanwhile. The output
+// depends only on the module and the Options.
 package msl

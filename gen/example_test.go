@@ -7,8 +7,8 @@ import (
 	"recursiveai.org/go/oneshader/gen"
 )
 
-// Files returns what the oneshader command writes next to the HLSL file: the Go source, its layout test and
-// the compiled blobs the source embeds. The same compile result and options always give the same bytes.
+// Files returns what the oneshader command writes next to the HLSL file: the Go source, its compile-time layout
+// checks and the compiled blobs the source embeds. The same compile result and options always give the same bytes.
 func ExampleFiles() {
 	src := []byte(`cbuffer Params { float4 Scale; };
 RWStructuredBuffer<float4> Data;
@@ -28,7 +28,7 @@ RWStructuredBuffer<float4> Data;
 	}
 	// Output:
 	// scale_shader.go
-	// scale_shader_test.go
+	// scale_shader_layout.go
 	// scale_reflection.json
 	// scale_Scale4.spv
 }
