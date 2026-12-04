@@ -12,11 +12,12 @@ const (
 )
 
 // Limits bounds what untrusted HLSL can make the compiler do. A zero field means its default, and limits
-// cannot be switched off. A negative field also means the default, except MaxIncludeCount where a
-// negative value means no include is allowed.
+// cannot be switched off. A negative field also means the default, except MaxIncludeCount and
+// MaxIncludeDepth where a negative value means no include is allowed.
 type Limits struct {
 	// MaxIncludeDepth is the deepest chain of nested #include directives (default 64). The main file is
-	// depth 0; an include that would make the chain longer than the limit is OSH0122.
+	// depth 0; an include that would make the chain longer than the limit is OSH0122. A negative value allows
+	// no include at all (the first one is OSH0122).
 	MaxIncludeDepth int
 	// MaxIncludeCount is the most files one compile may open through #include, counting repeats
 	// (default 4096; a negative value allows none). Exceeding it is OSH0128.
@@ -39,7 +40,7 @@ type Limits struct {
 }
 
 // WithDefaults returns l with every unset field replaced by its default. In the result MaxIncludeCount
-// is never negative (0 then means no includes).
+// and MaxIncludeDepth are never negative (0 then means no includes).
 func (l Limits) WithDefaults() Limits {
 	def := func(v *int, d int) {
 		if *v <= 0 {
@@ -52,7 +53,12 @@ func (l Limits) WithDefaults() Limits {
 	case l.MaxIncludeCount < 0:
 		l.MaxIncludeCount = 0
 	}
-	def(&l.MaxIncludeDepth, DefaultMaxIncludeDepth)
+	switch {
+	case l.MaxIncludeDepth == 0:
+		l.MaxIncludeDepth = DefaultMaxIncludeDepth
+	case l.MaxIncludeDepth < 0:
+		l.MaxIncludeDepth = 0
+	}
 	def(&l.MaxExpansionSteps, DefaultMaxExpansionSteps)
 	def(&l.MaxOutputTokens, DefaultMaxOutputTokens)
 	def(&l.MaxMacroNesting, DefaultMaxMacroNesting)

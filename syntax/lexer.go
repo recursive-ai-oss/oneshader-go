@@ -54,6 +54,14 @@ func Lex(file string, src []byte, bag *core.Bag) []Token {
 	toks := make([]Token, 0, len(src)/4+1)
 	for {
 		t := l.Next()
+		if len(toks) == cap(toks) {
+			// A token takes at least one byte, so len(src)+1 can never be outgrown. Growing straight to
+			// it, rather than by repeated doubling, keeps a flood of one-byte tokens from leaving a
+			// heap of discarded copies.
+			grown := make([]Token, len(toks), len(src)+2)
+			copy(grown, toks)
+			toks = grown
+		}
 		toks = append(toks, t)
 		if t.Kind == EndOfFile {
 			return toks
@@ -379,6 +387,9 @@ func (l *Lexer) next(inLine bool) Token {
 	case c == '\'':
 		kind = l.scanQuoted('\'', UnterminatedChar, CharLiteral, core.UnterminatedChar,
 			"this character literal is not closed on its line; add the closing quote", start)
+		if kind == CharLiteral && l.pos == startPos+2 {
+			l.report(core.Error, core.EmptyChar, "this character literal has no character; put one between the quotes", start)
+		}
 	case c == '<' && l.prevInclude:
 		if l.scanHeader() {
 			kind = HeaderName

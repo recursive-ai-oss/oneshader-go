@@ -411,6 +411,10 @@ func (c *checker) structVar(ms *scope, st *Struct, v *syntax.VarDecl, fields []l
 			c.errorf(core.SemBadType, dc.Name.Span, "struct '%s' cannot contain itself; use an array index or another struct instead", st.Type.Name)
 			t = tErr
 		}
+		if isIncomplete(t) {
+			c.errorf(core.SemBadType, dc.Name.Span, "member '%s' has a struct type that is declared but not yet defined; define the struct before this one", name)
+			t = tErr
+		}
 		if containsResource(t) {
 			c.errorf(core.SemBadVariable, dc.Name.Span, "'%s' cannot be a member: resources (textures, samplers, buffers) cannot live in a struct; declare them as globals or pass them as parameters", name)
 		}
@@ -484,6 +488,19 @@ func (c *checker) fieldAnnotations(sc *scope, v *syntax.VarDecl, dc *syntax.Decl
 			c.errorf(core.SemBadResource, x.Span(), "register(...) is only allowed on globals, cbuffers and resources, not on a struct member")
 		}
 	}
+}
+
+// isIncomplete reports whether t is, or is an array of, a struct that is only forward-declared at this point.
+func isIncomplete(t layout.Type) bool {
+	for n := 0; n < 64; n++ {
+		if x, ok := t.(*layout.ArrayType); ok {
+			t = x.Elem
+			continue
+		}
+		break
+	}
+	si := structInfo(t)
+	return si != nil && si.Decl != nil && si.Decl.Forward
 }
 
 // isBuilding reports whether t is, or is an array of, a struct whose fields are still being resolved.

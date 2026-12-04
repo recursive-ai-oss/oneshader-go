@@ -69,6 +69,7 @@ func TestLexDiagnostics(t *testing.T) {
 	cases := []struct{ src, code string }{
 		{`"open`, core.UnterminatedString},
 		{`'x`, core.UnterminatedChar},
+		{`''`, core.EmptyChar},
 		{`/* open`, core.UnterminatedComment},
 		{`0x`, core.BadNumber},
 	}

@@ -417,11 +417,46 @@ type InlineSite struct {
 
 // JoinInlineSite returns the chain inner extended outward by site: the instruction came from inner's
 // innermost callee, and the code it sits in was inlined at site.
+//
+// A chain is at most MaxInlineChain sites long: a call chain thousands deep would otherwise copy a
+// chain that long for every instruction it inlines. The outermost sites are the ones dropped.
 func JoinInlineSite(inner, site *InlineSite) *InlineSite {
 	if inner == nil {
 		return site
 	}
-	c := *inner
-	c.Outer = JoinInlineSite(inner.Outer, site)
-	return &c
+	n := inlineChainLen(inner)
+	if n >= MaxInlineChain {
+		return inner // already full: nothing more is kept, and the chain is shared rather than copied
+	}
+	var head, tail *InlineSite
+	add := func(s *InlineSite) {
+		c := *s
+		c.Outer = nil
+		if tail == nil {
+			head = &c
+		} else {
+			tail.Outer = &c
+		}
+		tail = &c
+	}
+	for s := inner; s != nil; s = s.Outer {
+		add(s)
+	}
+	k := 0
+	for s := site; s != nil && n+k < MaxInlineChain; s = s.Outer {
+		add(s)
+		k++
+	}
+	return head
+}
+
+// MaxInlineChain is the most InlineSites one instruction's chain keeps.
+const MaxInlineChain = 32
+
+func inlineChainLen(s *InlineSite) int {
+	n := 0
+	for ; s != nil && n <= MaxInlineChain; s = s.Outer {
+		n++
+	}
+	return n
 }

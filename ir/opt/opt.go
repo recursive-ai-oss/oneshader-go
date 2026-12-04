@@ -56,6 +56,9 @@ type Options struct {
 	// MaxFuncInsts stops inlining into a function once it would exceed this many instructions (default
 	// 1<<16).
 	MaxFuncInsts int
+	// MaxModuleInsts is how many instructions inlining may add to the whole module in all (default
+	// 1<<19); calls past it stay calls.
+	MaxModuleInsts int
 	// MaxRounds bounds the per-function cleanup rounds (default 8).
 	MaxRounds int
 	// Limits bound the verifier, which Run calls on its input and output.
@@ -68,6 +71,9 @@ func (o Options) withDefaults() Options {
 	}
 	if o.MaxFuncInsts <= 0 {
 		o.MaxFuncInsts = 1 << 16
+	}
+	if o.MaxModuleInsts <= 0 {
+		o.MaxModuleInsts = 1 << 19
 	}
 	if o.MaxRounds <= 0 {
 		o.MaxRounds = 8

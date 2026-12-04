@@ -75,6 +75,9 @@ type SemInfo struct {
 }
 
 type lowerer struct {
+	funcNames  map[string]bool    // names of the module's functions, so a new name is found without a scan
+	suffix     map[string]int     // the last numeric suffix uniqueName gave each base name
+	funcSeen   int                // how many of the module functions funcNames covers
 	atomicImgs map[*sema.Var]bool // storage images that Interlocked calls target (see imageFormatOf)
 	passed     map[string]bool    // block names of buffers passed to functions (see passedToFunction)
 	info       *sema.Info

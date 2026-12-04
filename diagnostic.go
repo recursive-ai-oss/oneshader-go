@@ -50,6 +50,7 @@ const (
 	CodeUnterminatedChar        = core.UnterminatedChar
 	CodeUnterminatedComment     = core.UnterminatedComment
 	CodeBadNumber               = core.BadNumber
+	CodeEmptyChar               = core.EmptyChar
 	CodeUnterminatedConditional = core.UnterminatedConditional
 	CodeStrayDirective          = core.StrayDirective
 	CodeElseAfterElse           = core.ElseAfterElse
