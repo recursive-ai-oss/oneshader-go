@@ -264,9 +264,6 @@ func usage(e *sigElem, out bool) int {
 // dropDeadInputs removes the signature reads nothing uses (the entry point's wrapper reads every parameter, DXC reads
 // only what the shader needs) and recomputes the components each input element reports as read.
 func (x *fx) dropDeadInputs() {
-	if x.si.kind == kindCompute {
-		return
-	}
 	uses := map[*linst]int{}
 	count := func(delta int) {
 		for _, b := range x.lf.blocks {
@@ -285,7 +282,9 @@ func (x *fx) dropDeadInputs() {
 		case kBin, kCast, kSelect, kCmp, kExtractVal:
 			return true
 		case kCall:
-			return in.callee != nil && strings.HasPrefix(in.callee.name, "dx.op.loadInput")
+			// Reads without effects: a result nobody uses is dropped, as DXC does (a struct copy loads every member, and a long run
+			// of unused resource loads is not worth emitting).
+			return in.callee != nil && pureCall(in.callee.name)
 		}
 		return false
 	}
@@ -308,6 +307,9 @@ func (x *fx) dropDeadInputs() {
 			b.insts = kept
 		}
 	}
+	if x.si.kind == kindCompute {
+		return
+	}
 	for _, e := range x.si.inputs {
 		e.use = 0
 	}
@@ -325,4 +327,14 @@ func (x *fx) dropDeadInputs() {
 			}
 		}
 	}
+}
+
+// pureCall reports whether a DXIL operation only reads: input, buffer, texture and constant-buffer loads.
+func pureCall(name string) bool {
+	for _, p := range [...]string{"dx.op.loadInput", "dx.op.bufferLoad", "dx.op.cbufferLoad", "dx.op.textureLoad"} {
+		if strings.HasPrefix(name, p) {
+			return true
+		}
+	}
+	return false
 }

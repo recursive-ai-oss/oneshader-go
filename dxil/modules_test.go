@@ -527,6 +527,20 @@ var modCases = []modCase{
 		x.m.AddEntry("main", ir.StageCompute, f).WorkgroupSize = [3]int{4, 1, 1}
 		return x.done()
 	}},
+	{"struct_copy_dead_loads", func(x *tb) *ir.Module {
+		// A whole structure is loaded and one member used: the loads of the others have no users.
+		ts := x.ts
+		el := x.lay("Item", 48, ir.Member{Name: "a", Type: x.vec(ts.F32, 4), Offset: 0}, ir.Member{Name: "b", Type: x.vec(ts.F32, 4), Offset: 16}, ir.Member{Name: "c", Type: x.vec(ts.F32, 4), Offset: 32})
+		in := x.buf("items", 0, 0, el, 48)
+		out := x.buf("out", 0, 1, ts.F32, 4)
+		f := x.fn("main", ts.Void)
+		b := x.b
+		s := b.Load(b.Chain(in, x.i(0), x.i(0)))
+		b.Store(b.Chain(out, x.i(0), x.i(0)), b.Extract(b.Extract(s, 0), 0))
+		b.Ret(nil)
+		x.m.AddEntry("main", ir.StageCompute, f).WorkgroupSize = [3]int{1, 1, 1}
+		return x.done()
+	}},
 	{"dot4_packed", func(x *tb) *ir.Module {
 		ts := x.ts
 		out := x.buf("out", 0, 0, ts.I32, 4)

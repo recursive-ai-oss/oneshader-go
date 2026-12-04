@@ -98,13 +98,13 @@ var golden = map[string]string{
 	"control_flow":        "7fc8da8955b54084",
 	"descriptors_atomics": "b4d0a7c9482a04fa",
 	"dot4_packed":         "5b7d527ea5fc3db8",
-	"intrinsics":          "2be3946ffe5f1711",
-	"matrices":            "8cf9b3d9049b0d69",
+	"intrinsics":          "0da4ab51c0d14085",
+	"matrices":            "6d294c0aaf5bd41f",
 	"pixel_textures":      "7bfabc509ba6bf7d",
 	"spec_constants":      "43ed838bf6bb9872",
 	"types_16_64":         "fd5321a8693f0d8b",
 	"vertex_cbuffer_push": "ec86c8b55e6bee23",
-	"wave_ops":            "0bb32c00ba9e264c",
+	"wave_ops":            "120c0015dc897978",
 }
 
 var _ = ir.OpAdd
@@ -157,6 +157,36 @@ func TestConstantBufferLoadsAreRows(t *testing.T) {
 		}
 		if bytes.Contains(out, []byte("@dx.op.cbufferLoad.")) {
 			t.Errorf("%s reads a constant buffer with dx.op.cbufferLoad", c.name)
+		}
+	}
+}
+
+// TestUnusedLoadsAreDropped checks, when ONESHADER_DXC names a DXC directory, that the loads of members nobody reads are not emitted.
+func TestUnusedLoadsAreDropped(t *testing.T) {
+	dir := os.Getenv("ONESHADER_DXC")
+	if dir == "" {
+		t.Skip("ONESHADER_DXC is not set")
+	}
+	for _, c := range modCases {
+		if c.name != "struct_copy_dead_loads" {
+			continue
+		}
+		data, err := dxil.Emit(c.build(newTB(t)), dxil.Options{Enable16: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		file := filepath.Join(t.TempDir(), "shader.dxil")
+		if err := os.WriteFile(file, data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(filepath.Join(dir, "bin", "dxc"), "-dumpbin", file)
+		cmd.Env = append(os.Environ(), "LD_LIBRARY_PATH="+filepath.Join(dir, "lib"))
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := bytes.Count(out, []byte("= call %dx.types.ResRet.f32 @dx.op.bufferLoad.f32")); n != 1 {
+			t.Errorf("%d buffer loads, want 1 (the member that is used)", n)
 		}
 	}
 }
