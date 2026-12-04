@@ -63,7 +63,115 @@ type sigBind struct {
 	cs     int     // compute built-in component source
 }
 
+// regKey is the register class and space two ranges must not share.
+type regKey struct {
+	class int
+	space uint32
+}
+
+// regRange is the register range one global resource wants, and the one it gets.
+type regRange struct {
+	g     *ir.Global
+	size  uint32
+	space uint32
+	lower uint32
+}
+
+func (r *regRange) upper() uint64 {
+	if r.size == 0xFFFFFFFF {
+		return 1 << 32
+	}
+	return uint64(r.lower) + uint64(r.size)
+}
+
+func (r *regRange) overlaps(o *regRange) bool {
+	return uint64(r.lower) < o.upper() && uint64(o.lower) < r.upper()
+}
+
+// resClassOf gives the register class and range size of a resource global (0, false for other globals).
+func resClassOf(g *ir.Global) (class int, size uint32, ok bool) {
+	t := g.Pointee
+	size = 1
+	for t.Kind == ir.KArray {
+		if t.N == 0 || size == 0xFFFFFFFF {
+			size = 0xFFFFFFFF
+		} else {
+			size *= uint32(t.N)
+		}
+		t = t.Elem
+	}
+	switch g.Space {
+	case ir.SpaceStorage:
+		class = rcUAV
+		if g.NonWritable {
+			class = rcSRV
+		}
+	case ir.SpaceUniform:
+		class = rcCBV
+	case ir.SpaceUniformConstant:
+		switch {
+		case t.Kind == ir.KSampler:
+			class = rcSampler
+		case t.Kind == ir.KImage && t.Storage:
+			class = rcUAV
+		case t.Kind == ir.KImage:
+			class = rcSRV
+		default:
+			return 0, 0, false
+		}
+	default:
+		return 0, 0, false
+	}
+	return class, size, true
+}
+
+// assignRegisters gives every resource of the module a register range. Vulkan numbers bindings per set and
+// lets descriptor arrays of different bindings share numbers; Direct3D needs the ranges of one class in one
+// space not to overlap. A range that overlaps an earlier one moves up past it, and an unbounded range (or one
+// that meets an unbounded range) moves to a space of its own. The assignment covers the whole module, in
+// declaration order, so every entry point of a module sees the same registers.
+func (x *fx) assignRegisters() {
+	x.regs = map[*ir.Global]*regRange{}
+	groups := map[regKey][]*regRange{}
+	var order []*regRange
+	maxSpace := uint32(0)
+	for _, g := range x.m.Globals {
+		_, size, ok := resClassOf(g)
+		if !ok {
+			continue
+		}
+		r := &regRange{g: g, size: size, space: uint32(max(g.Set, 0)), lower: uint32(max(g.Binding, 0))}
+		order = append(order, r)
+		x.regs[g] = r
+		maxSpace = max(maxSpace, r.space)
+	}
+	fresh := maxSpace
+	for _, r := range order {
+		class, _, _ := resClassOf(r.g)
+		key := regKey{class, r.space}
+		for moved := true; moved; {
+			moved = false
+			for _, o := range groups[key] {
+				if !r.overlaps(o) {
+					continue
+				}
+				if r.size == 0xFFFFFFFF || o.size == 0xFFFFFFFF {
+					fresh++
+					r.space, r.lower = fresh, 0
+					key = regKey{class, r.space}
+				} else {
+					r.lower = uint32(o.upper())
+				}
+				moved = true
+				break
+			}
+		}
+		groups[key] = append(groups[key], r)
+	}
+}
+
 func (x *fx) setupGlobals(used []*ir.Global) {
+	x.assignRegisters()
 	x.sigIn = map[*ir.Global]*sigBind{}
 	x.sigOut = map[*ir.Global]*sigBind{}
 	var ins, outs []*sigBind
@@ -170,6 +278,9 @@ func (x *fx) memConst(c *lconst, cls int) *lconst {
 
 func (x *fx) addRes(g *ir.Global) {
 	ri := &resInfo{g: g, name: g.Name, space: uint32(max(g.Set, 0)), lower: uint32(max(g.Binding, 0)), size: 1}
+	if r := x.regs[g]; r != nil {
+		ri.space, ri.lower = r.space, r.lower
+	}
 	t := g.Pointee
 	for t.Kind == ir.KArray {
 		ri.array = true

@@ -77,6 +77,7 @@ type fx struct {
 	res     []*resInfo
 	resOf   map[*ir.Global]*resInfo
 	sigIn   map[*ir.Global]*sigBind
+	regs    map[*ir.Global]*regRange
 	sigOut  map[*ir.Global]*sigBind
 	outList []*sigBind
 	flags   uint64

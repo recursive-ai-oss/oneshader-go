@@ -262,7 +262,7 @@ func (e *enc) writeInst(in *linst, num int) {
 		ops = e.vt(ops, in.ops[0], num)
 		ops = e.vt(ops, in.ops[1], num)
 		ops = e.rel(ops, in.ops[2], num)
-		ops = append(ops, 0, 6, 1, 6)
+		ops = append(ops, 0, 6, 1, 6, 0)
 		w.record(46, ops...)
 	case kUnreachable:
 		w.record(15)

@@ -157,6 +157,8 @@ func (x *fx) lowerInst(in *ir.Inst) {
 		x.set(in, x.matrixOp(in))
 	case ir.OpAtomic, ir.OpAtomicCompEx, ir.OpAtomicLoad, ir.OpAtomicStore:
 		x.atomic(in)
+	case ir.OpBufferLength:
+		x.set(in, []lval{x.bufferLength(in)})
 	case ir.OpBarrier:
 		f := ir.BarrierFlags(in.Imm[0])
 		mode := 0

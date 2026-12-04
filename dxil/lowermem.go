@@ -717,3 +717,24 @@ func (x *fx) sm64(t *ltype) int {
 	}
 	return 0
 }
+
+// bufferLength is the element count of the runtime array that ends a storage block: the buffer's byte size
+// (a raw buffer's dimension), less the array's offset, over its element stride.
+func (x *fx) bufferLength(in *ir.Inst) lval {
+	p := x.placeOf(in.Args[0])
+	t := p.ty
+	if p.g == nil || t.Kind != ir.KStruct || len(t.Fields) == 0 {
+		x.unsupported("the length of a buffer that is not a block ending in a runtime array")
+		return x.i32(0)
+	}
+	last := &t.Fields[len(t.Fields)-1]
+	if last.Type.Kind != ir.KArray || last.Type.Stride <= 0 {
+		x.unsupported("the length of a buffer that is not a block ending in a runtime array")
+		return x.i32(0)
+	}
+	h := x.handleOf(p)
+	d := x.dxop(opGetDimensions, "getDimensions", nil, x.b.dimsTy, fnReadOnly, h, x.b.m.undef(x.b.tt.i32))
+	bytes := x.extract(d, 0)
+	rest := x.bin(bSub, bytes, x.i32(last.Offset))
+	return x.bin(bUDiv, rest, x.i32(last.Type.Stride))
+}
