@@ -77,9 +77,10 @@ func (f *fn) intrinsic(in *ir.Inst) string {
 		return T + "(31) - " + T + "(clz(" + v + "))"
 	case ir.IntrDot4AddI8Packed:
 		// Four signed bytes of each operand, multiplied pairwise and summed with the accumulator, wrapping.
-		return "as_type<int>(as_type<uint>(" + x[2] + ") + as_type<uint>(dot(int4(as_type<char4>(" + x[0] + ")), int4(as_type<char4>(" + x[1] + ")))))"
+		// MSL's dot takes floating-point vectors only, so the four products are written out.
+		return "as_type<int>(as_type<uint>(" + x[2] + ") + as_type<uint>(" + dotBytes("int4(as_type<char4>("+x[0]+"))", "int4(as_type<char4>("+x[1]+"))") + "))"
 	case ir.IntrDot4AddU8Packed:
-		return x[2] + " + dot(uint4(as_type<uchar4>(" + x[0] + ")), uint4(as_type<uchar4>(" + x[1] + ")))"
+		return x[2] + " + " + dotBytes("uint4(as_type<uchar4>("+x[0]+"))", "uint4(as_type<uchar4>("+x[1]+"))")
 	case ir.IntrPackHalf2x16:
 		return "as_type<uint>(half2(" + x[0] + "))"
 	case ir.IntrUnpackHalf2x16:
@@ -235,4 +236,13 @@ matrix<T, 4, 4> inverse4(matrix<T, 4, 4> m) {
     return o;
 }
 `
+}
+
+// dotBytes writes the dot product of two integer 4-vectors as the sum of four products.
+func dotBytes(a, b string) string {
+	s := "(" + a + ".x * " + b + ".x"
+	for _, c := range []string{"y", "z", "w"} {
+		s += " + " + a + "." + c + " * " + b + "." + c
+	}
+	return s + ")"
 }

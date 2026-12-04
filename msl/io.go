@@ -206,7 +206,12 @@ func (u *unit) buildIO(ei *funcInfo) *entryIO {
 			case g.BuiltIn == ir.BuiltInPointSize && stage == ir.StageVertex:
 				m = ioMember{g, vt() + " " + mem, " [[point_size]]", "", ""}
 			case g.BuiltIn == ir.BuiltInClipDistance && stage == ir.StageVertex:
-				m = ioMember{g, vt() + " " + mem, " [[clip_distance]]", "", ""}
+				if t.Kind == ir.KArray && t.N > 0 {
+					// MSL spells clip distances as a C array: float name [[clip_distance]] [N]
+					m = ioMember{g, u.vt(t.Elem) + " " + mem, fmt.Sprintf(" [[clip_distance]] [%d]", t.N), "", ""}
+				} else {
+					m = ioMember{g, vt() + " " + mem, " [[clip_distance]]", "", ""}
+				}
 			case g.BuiltIn == ir.BuiltInCullDistance:
 				u.unsupported(g.Pos, "SV_CullDistance has no Metal equivalent")
 				continue
@@ -244,6 +249,13 @@ func (u *unit) buildIO(ei *funcInfo) *entryIO {
 			mn, src := m.mem, m.src
 			if mn == "" {
 				mn, src = io.members[m.g], u.gnames[m.g]
+			}
+			if cg := m.g; cg.BuiltIn == ir.BuiltInClipDistance && cg.Pointee.Kind == ir.KArray && cg.Pointee.N > 0 {
+				// the attribute names the whole C array, so the elements are assigned one by one
+				for i := 0; i < cg.Pointee.N; i++ {
+					io.outAssign = append(io.outAssign, fmt.Sprintf("%s.%s[%d] = %s[%d];", io.outVar, mn, i, src, i))
+				}
+				continue
 			}
 			io.outAssign = append(io.outAssign, fmt.Sprintf("%s.%s = %s;", io.outVar, mn, src))
 		}
@@ -563,6 +575,7 @@ func (u *unit) emitFunc(f *ir.Func, io *entryIO) {
 	}
 	ret := u.vt(f.Ret)
 	prefix := ""
+	var heapLocals []string
 	if io == nil {
 		for _, g := range fi.globals {
 			params = append(params, u.globalDecl(g))
@@ -581,6 +594,7 @@ func (u *unit) emitFunc(f *ir.Func, io *entryIO) {
 			ret = io.outType
 		}
 		params = nil
+		heapFirst := map[int]string{}
 		if io.inType != "" {
 			params = append(params, io.inType+" "+io.inVar+" [[stage_in]]")
 		}
@@ -591,6 +605,16 @@ func (u *unit) emitFunc(f *ir.Func, io *entryIO) {
 						params = append(params, u.bufElemDecl(g)+" "+n+fmt.Sprintf(" [[buffer(%d)]]", u.e.slots[g].Index+i))
 					}
 					continue
+				}
+				if s := u.e.slots[g]; s != nil && s.ArgumentBuffer {
+					decl := u.globalDecl(g)
+					if first, shared := heapFirst[s.Index]; shared {
+						// Another element type of the same heap: the one buffer, seen through this type.
+						pt := strings.TrimSuffix(decl, " "+u.gnames[g])
+						heapLocals = append(heapLocals, fmt.Sprintf("%s = reinterpret_cast<%s>(%s);", decl, pt, first))
+						continue
+					}
+					heapFirst[s.Index] = u.gnames[g]
 				}
 				params = append(params, u.globalDecl(g)+u.attrFor(g))
 			}
@@ -623,7 +647,7 @@ func (u *unit) emitFunc(f *ir.Func, io *entryIO) {
 	var body string
 	var prologue []string
 	if io != nil {
-		prologue = io.locals
+		prologue = append(append([]string{}, heapLocals...), io.locals...)
 		if io.outType != "" {
 			fx.decls = append(fx.decls, io.outType+" "+io.outVar+";")
 		}

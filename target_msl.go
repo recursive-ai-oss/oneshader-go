@@ -123,6 +123,20 @@ func addMSLSlots(r *Reflection, lr *lower.Result, out *msl.Result) {
 			}
 		}
 	}
+	// A descriptor heap is one argument buffer however many element types read from it: its element arrays share a slot.
+	for _, h := range lr.Heaps {
+		for i := range r.Resources {
+			if r.Resources[i].Heap == HeapNone || r.Resources[i].Name != h.Name {
+				continue
+			}
+			for _, g := range h.Globals {
+				if s := out.SlotOf(g); s != nil {
+					r.Resources[i].Slots = setSlot(r.Resources[i].Slots, r.Targets, Slot{Target: TargetMSL, Binding: uint32(s.Index)})
+					break
+				}
+			}
+		}
+	}
 	if lr.Push != nil && len(r.PushConstants) > 0 {
 		if s := out.SlotOf(lr.Push.Global); s != nil {
 			r.PushConstants[0].Slots = setSlot(r.PushConstants[0].Slots, r.Targets, Slot{Target: TargetMSL, Binding: uint32(s.Index)})

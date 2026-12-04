@@ -425,6 +425,7 @@ type switchArm struct {
 	blk   *ir.Block
 	cases []int64
 	def   bool
+	pre   string // the phi copies of the jump from the switch
 	text  string
 	fell  *ir.Block
 }
@@ -466,8 +467,8 @@ func (f *fn) switchStmt(b *ir.Block, t *ir.Inst, stop *ir.Block) *ir.Block {
 		k.curArm, k.fell = a.blk, nil
 		f.ind++
 		f.selNest++
+		a.pre = f.capture(func() { f.edge(b, a.blk) })
 		a.text = f.capture(func() {
-			f.edge(b, a.blk)
 			if a.blk != m {
 				f.walk(a.blk, m)
 			}
@@ -519,9 +520,18 @@ func (f *fn) switchStmt(b *ir.Block, t *ir.Inst, stop *ir.Block) *ir.Block {
 	if k.flag != "" {
 		f.ln("%s = false;", k.flag)
 	}
+	// A case that another case falls into must not copy its phi values on entry: that would overwrite what
+	// the case above left. The copies for the jump from the switch run before it instead; each case owns its
+	// own variables, so they cannot clash.
+	for _, a := range order {
+		if falls[a] == 1 && a.pre != "" {
+			f.buf.WriteString(dedent(a.pre))
+			a.pre = ""
+		}
+	}
 	f.ln("switch (%s) {", f.val(sel))
 	for _, a := range order {
-		emptyDefault := a.blk == m && a.text == "" && len(a.cases) == 0
+		emptyDefault := a.blk == m && a.pre == "" && a.text == "" && len(a.cases) == 0
 		if emptyDefault {
 			continue
 		}
@@ -532,6 +542,7 @@ func (f *fn) switchStmt(b *ir.Block, t *ir.Inst, stop *ir.Block) *ir.Block {
 			f.ln("default:")
 		}
 		f.ln("{")
+		f.buf.WriteString(a.pre)
 		f.buf.WriteString(a.text)
 		if a.fell == nil {
 			f.ind++
@@ -599,4 +610,13 @@ func (f *fn) loop(h *ir.Block) *ir.Block {
 		return nil
 	}
 	return m
+}
+
+// dedent removes one level of indentation (four spaces) from every line of s.
+func dedent(s string) string {
+	lines := strings.SplitAfter(s, "\n")
+	for i, l := range lines {
+		lines[i] = strings.TrimPrefix(l, "    ")
+	}
+	return strings.Join(lines, "")
 }

@@ -238,6 +238,19 @@ func (e *emitter) assignSlots() *Error {
 		}
 	}
 	var nb, nt, ns int
+	// Descriptor heaps are one argument buffer per heap, however many element types the shader reads from it:
+	// the variables of one (set, binding) share a buffer index.
+	heaps := map[[2]int]int{}
+	argIndex := func(g *ir.Global) int {
+		k := [2]int{g.Set, g.Binding}
+		if i, ok := heaps[k]; ok {
+			return i
+		}
+		i := nb
+		nb++
+		heaps[k] = i
+		return i
+	}
 	for _, g := range e.m.Globals {
 		switch g.Space {
 		case ir.SpaceUniform, ir.SpaceStorage, ir.SpacePushConstant:
@@ -247,7 +260,7 @@ func (e *emitter) assignSlots() *Error {
 			}
 			s := &Slot{Global: g, Kind: SlotBuffer, Index: nb, Count: count, ArgumentBuffer: unbounded, Push: g.Space == ir.SpacePushConstant}
 			if unbounded {
-				nb++
+				s.Index = argIndex(g)
 			} else {
 				nb += count
 			}
@@ -264,8 +277,7 @@ func (e *emitter) assignSlots() *Error {
 			case ir.KImage:
 				s := &Slot{Global: g, Kind: SlotTexture, Index: nt, Count: count}
 				if unbounded {
-					s.Kind, s.Index, s.ArgumentBuffer = SlotBuffer, nb, true
-					nb++
+					s.Kind, s.Index, s.ArgumentBuffer = SlotBuffer, argIndex(g), true
 				} else {
 					nt += count
 				}
@@ -274,8 +286,7 @@ func (e *emitter) assignSlots() *Error {
 			case ir.KSampler:
 				s := &Slot{Global: g, Kind: SlotSampler, Index: ns, Count: count}
 				if unbounded {
-					s.Kind, s.Index, s.ArgumentBuffer = SlotBuffer, nb, true
-					nb++
+					s.Kind, s.Index, s.ArgumentBuffer = SlotBuffer, argIndex(g), true
 				} else {
 					ns += count
 				}
