@@ -1,6 +1,7 @@
 package wgsl_test
 
 import (
+	"errors"
 	"strconv"
 	"testing"
 
@@ -81,8 +82,11 @@ func BenchmarkEmitModules(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		for _, m := range ms {
-			if _, err := wgsl.Emit(m, wgsl.Options{}); err != nil {
-				b.Fatal(err)
+			// the refusal cases are part of the mix: refusing is work too
+			for _, e := range m.Entries {
+				if _, err := wgsl.Emit(m, wgsl.Options{EntryPoint: e.Name}); err != nil && !errors.Is(err, wgsl.ErrUnsupported) {
+					b.Fatal(err)
+				}
 			}
 		}
 	}
