@@ -95,7 +95,10 @@ func TestCompileFSAndFile(t *testing.T) {
 }
 
 func TestCompileTargets(t *testing.T) {
-	_, err := Compile([]byte("int a;"), WithTargets(TargetMSL))
+	if _, err := Compile([]byte("int a;"), WithTargets(TargetMSL)); err != nil {
+		t.Fatalf("MSL: %v", err)
+	}
+	_, err := Compile([]byte("int a;"), WithTargets(TargetWGSL))
 	if err == nil || !strings.Contains(err.Error(), CodeNotImplemented) {
 		t.Fatalf("err=%v", err)
 	}
