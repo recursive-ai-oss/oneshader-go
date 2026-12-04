@@ -257,6 +257,12 @@ func (l *lowerer) laidOut(lay *layout.Layout) *ir.Type {
 	}
 	// Buffers store bool as a 32-bit integer: Vulkan forbids bool in externally visible memory.
 	switch x := lay.Type.(type) {
+	case *layout.MatrixType:
+		// An integer matrix is an array of row vectors; in a buffer (row_major only, checked by the front end) the
+		// rows are placed MatrixStride bytes apart.
+		if !x.Elem.IsFloat() && x.Elem.ScalarKind() != layout.Bool && lay.MatrixStride > 0 && !isDegenerateMatrix(x) {
+			return ts.Array(ts.Vector(l.irType(x.Elem), x.Cols), x.Rows, lay.MatrixStride)
+		}
 	case *layout.ScalarType:
 		if x.ScalarKind() == layout.Bool {
 			return ts.U32
@@ -623,9 +629,6 @@ func (l *lowerer) matrixIR(elem *ir.Type, rows, cols int) *ir.Type {
 	kind := ir.NoteIntMatrix
 	if elem.Kind == ir.KBool {
 		kind = ir.NoteBoolMatrix
-		if l.opts.RefuseBoolMatrix {
-			l.refuse(ir.Pos{}, "bool matrices are not supported on every target; use an array of bool vectors or an integer matrix")
-		}
 	}
 	if _, ok := l.m.HasNote(kind); !ok {
 		l.m.Notes = append(l.m.Notes, ir.Note{Kind: kind})

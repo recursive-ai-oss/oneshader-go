@@ -154,10 +154,23 @@ func (e *emitter) atomic(in *ir.Inst, res uint32) {
 	a := in.Args
 	p := a[0].Type()
 	scope, none := e.scopeFor(p.Space), e.u32(0)
-	if p.Elem.Width == 64 {
+	elem := p.Elem
+	ptr := uint32(0)
+	if in.WideAtomic() {
+		elem = a[1].Type()
+		g, word := wideRoot(in)
+		if g == nil || e.wide[g] == nil {
+			e.fail(in.Pos, "a 64-bit word-pair atomic has no buffer view (internal error)")
+			return
+		}
+		half := e.emitR(opShiftRightLogical, e.typ(e.ts.U32), e.val(word), e.u32(1))
+		ptr = e.emitR(opAccessChain, e.ptrType(e.ts.Pointer(ir.SpaceStorage, elem), false), e.globalID[e.wide[g]], e.u32(0), half)
+	} else {
+		ptr = e.val(a[0])
+	}
+	if elem.Width == 64 {
 		e.cap(capInt64Atomics)
 	}
-	ptr := e.val(a[0])
 	rt := e.rtype(in)
 	switch in.Op {
 	case ir.OpAtomicLoad:
@@ -168,7 +181,7 @@ func (e *emitter) atomic(in *ir.Inst, res uint32) {
 		// SPIR-V takes the new value first, then the comparand.
 		e.emit(opAtomicCompareExchange, rt, res, ptr, scope, none, none, e.val(a[2]), e.val(a[1]))
 	default:
-		e.emit(atomicOpFor(ir.AtomicKind(in.Kind), p.Elem.Signed), rt, res, ptr, scope, none, e.val(a[1]))
+		e.emit(atomicOpFor(ir.AtomicKind(in.Kind), elem.Signed), rt, res, ptr, scope, none, e.val(a[1]))
 	}
 }
 

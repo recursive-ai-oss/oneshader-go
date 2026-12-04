@@ -112,6 +112,25 @@ func init() {
 }
 
 // vertexFormatAttr validates [[oneshader::format("...")]] against the field's type and returns the name.
+// builtinAttr reads [[vk::builtin("PointSize")]], the one built-in a member can select by name. DXC accepts
+// other names (HelperInvocation, BaseVertex, ...) that this compiler does not map; they are ignored with a warning.
+func (c *checker) builtinAttr(a *syntax.Attribute, t layout.Type) string {
+	name, ok := attrString(a)
+	if !ok {
+		c.errorf(diag.CodeBadAttribute, a.Span(), "[[vk::builtin]] takes one string such as \"PointSize\"")
+		return ""
+	}
+	if name != "PointSize" {
+		c.warnf(diag.CodeBadAttribute, a.Span(), "[[vk::builtin(\"%s\")]] is not supported and is ignored; only \"PointSize\" is mapped", name)
+		return ""
+	}
+	if k, e, _, _ := shapeOf(t); !isErr(t) && !(k == shScalar && e.IsFloat()) {
+		c.errorf(diag.CodeBadAttribute, a.Span(), "[[vk::builtin(\"PointSize\")]] needs a float member, not '%s'", t.String())
+		return ""
+	}
+	return name
+}
+
 func (c *checker) vertexFormatAttr(fc *fnCtx, a *syntax.Attribute, t layout.Type) string {
 	name, ok := attrString(a)
 	if !ok {
@@ -215,6 +234,7 @@ func (c *checker) declareCBuffer(sc *scope, d *syntax.CBufferDecl) {
 			}
 			sc.declare(name, vr)
 			cb.Members = append(cb.Members, vr)
+			c.externalMatrices(t, modPacking(v.Mods), dc.Name.Span)
 			f := layout.Field{Name: name, Type: t}
 			var mi memberInfo
 			mi.name, mi.span = name, dc.Name.Span
@@ -453,6 +473,11 @@ func (c *checker) declareGlobalVar(sc *scope, v *syntax.VarDecl) {
 		}
 		if vr.PushConstant {
 			c.pushConstant(vr)
+		}
+		if et := externalElement(elem); et != nil {
+			c.externalMatrices(et, modPacking(v.Mods), dc.Name.Span)
+		} else if vr.PushConstant {
+			c.externalMatrices(t, layout.PackDefault, dc.Name.Span)
 		}
 		sc.declare(name, vr)
 		c.info.Globals = append(c.info.Globals, vr)

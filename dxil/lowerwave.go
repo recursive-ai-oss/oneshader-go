@@ -14,6 +14,9 @@ func (x *fx) atomic(in *ir.Inst) {
 		return
 	}
 	leaf := x.leaves(p.ty)[0]
+	if in.WideAtomic() {
+		leaf = in.Args[1].Type() // the 64-bit value at the byte offset of the first word
+	}
 	if leaf.Kind != ir.KInt || (leaf.Width != 32 && leaf.Width != 64) {
 		x.unsupported("atomic operations on %s (shader model 6.6 has 32 and 64-bit integer atomics)", leaf)
 		return

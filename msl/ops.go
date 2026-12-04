@@ -476,6 +476,9 @@ func (f *fn) atomic(in *ir.Inst) {
 	a := in.Args
 	p := f.ptr(a[0])
 	t := p.t
+	if in.WideAtomic() {
+		t = a[1].Type() // the 64-bit value in the two words the pointer starts at
+	}
 	ap := f.atomicPtr(p, t, in.Pos)
 	const rel = "memory_order_relaxed"
 	if t.Width == 64 {

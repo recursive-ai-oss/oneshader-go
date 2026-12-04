@@ -336,6 +336,36 @@ func (fc *fn) byteAddress(x *syntax.CallExpr, h ir.Value, name string, ret layou
 		}
 		return nil
 	}
+	if strings.HasPrefix(name, "Interlocked") && strings.HasSuffix(name, "64") {
+		// SM 6.6: the 64-bit value in the two words at the byte offset, which must be a multiple of 8.
+		wide := []int64{2}
+		u := layout.Scalar(layout.UInt64)
+		var old ir.Value
+		switch base := strings.TrimSuffix(name, "64"); base {
+		case "InterlockedCompareExchange", "InterlockedCompareStore":
+			old = fc.b.Inst(ir.OpAtomicCompEx, 0, nil, wide, at(0), fc.rvAs(x.Args[1], u), fc.rvAs(x.Args[2], u))
+			if base == "InterlockedCompareExchange" && len(x.Args) > 3 {
+				if p, ok := fc.place(x.Args[3]); ok {
+					fc.storePlace(p, fc.convScalar(old, fc.it(fc.tt(x.Args[3]))))
+				}
+			}
+		default:
+			kinds := map[string]ir.AtomicKind{"InterlockedAdd": ir.AtomicAdd, "InterlockedAnd": ir.AtomicAnd, "InterlockedOr": ir.AtomicOr,
+				"InterlockedXor": ir.AtomicXor, "InterlockedMin": ir.AtomicMin, "InterlockedMax": ir.AtomicMax, "InterlockedExchange": ir.AtomicExchange}
+			k, ok := kinds[base]
+			if !ok {
+				fc.fail(x, "byte-address method '%s' is not lowered yet", name)
+				return nil
+			}
+			old = fc.b.Inst(ir.OpAtomic, uint8(k), nil, wide, at(0), fc.rvAs(x.Args[1], u))
+			if len(x.Args) > 2 {
+				if p, ok := fc.place(x.Args[2]); ok {
+					fc.storePlace(p, fc.convScalar(old, fc.it(fc.tt(x.Args[2]))))
+				}
+			}
+		}
+		return nil
+	}
 	if strings.HasPrefix(name, "Interlocked") {
 		kinds := map[string]ir.AtomicKind{"InterlockedAdd": ir.AtomicAdd, "InterlockedAnd": ir.AtomicAnd, "InterlockedOr": ir.AtomicOr,
 			"InterlockedXor": ir.AtomicXor, "InterlockedMin": ir.AtomicMin, "InterlockedMax": ir.AtomicMax, "InterlockedExchange": ir.AtomicExchange}

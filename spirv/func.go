@@ -271,6 +271,11 @@ func (e *emitter) entryPoint(en *ir.EntryPoint, fid uint32, used map[*ir.Global]
 			writesDepth = true
 		}
 	}
+	for _, g := range e.wideOrder {
+		if used[g] && local[g] && e.ver >= uint32(V14) {
+			iface = append(iface, e.globalID[e.wide[g]])
+		}
+	}
 	put(&e.entries, opEntryPoint, append([]uint32{model, fid}, append(strWords(en.Name), iface...)...)...)
 	switch en.Stage {
 	case ir.StageCompute:
