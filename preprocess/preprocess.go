@@ -556,6 +556,12 @@ func (pp *pre) doInclude(f *fileCtx, hash syntax.Token, toks []syntax.Token) {
 		}
 		return
 	}
+	if file.Path == "" && file.Data == nil {
+		// A resolver that returns nothing and no error has not found the file.
+		pp.report(core.Error, core.IncludeNotFound, "cannot find include file \""+name+
+			"\"; the include resolver returned no file and no error", hash.Span)
+		return
+	}
 	pp.opened++
 	if !pp.seen[file.Path] {
 		pp.seen[file.Path] = true

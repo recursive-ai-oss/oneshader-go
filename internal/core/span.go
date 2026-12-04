@@ -140,7 +140,8 @@ func (d Diagnostic) String() string {
 }
 
 // Bag collects diagnostics up to a cap on errors, so hostile input cannot grow the list without bound.
-// After MaxErrors errors (0 means DefaultMaxErrors) it records one OSH0004 error and drops everything
+// An error identical to the diagnostic before it is dropped. After MaxErrors errors (0 means
+// DefaultMaxErrors) it records one OSH0004 error and drops everything
 // else. The zero Bag is ready to use.
 type Bag struct {
 	Items     []Diagnostic
@@ -167,6 +168,11 @@ func (b *Bag) Add(d Diagnostic) {
 		max = DefaultMaxErrors
 	}
 	if d.Severity == Error {
+		// An error identical to the diagnostic just before it adds nothing; a loop that reports the same
+		// problem again and again must not use up the cap.
+		if n := len(b.Items); n > 0 && b.Items[n-1] == d {
+			return
+		}
 		if b.errors >= max {
 			b.full = true
 			b.Items = append(b.Items, Diagnostic{Severity: Error, Code: TooManyErrors,

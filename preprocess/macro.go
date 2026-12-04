@@ -139,6 +139,12 @@ type reader struct {
 	main      bool
 	baseDepth int
 	inherit   []*macro
+	// sub marks a reader over an argument that is being expanded in isolation: the tokens of its first
+	// frame were already counted when the call collected them, so counting them again at every level of
+	// nesting would make a deeply nested call run out of steps before it reaches the nesting limit.
+	sub bool
+	// nframes is the number of replacement lists on the stack that belong to a macro.
+	nframes int
 }
 
 // raw returns the next unexpanded token: from the innermost replacement list, else from the file (main
@@ -150,10 +156,13 @@ func (r *reader) raw() syntax.Token {
 		if f.i < len(f.toks) {
 			t := f.toks[f.i]
 			f.i++
-			if !pp.step(t.Span) {
+			if !(r.sub && len(r.stack) == 1) && !pp.step(t.Span) {
 				return syntax.Token{Kind: syntax.EndOfFile, Span: t.Span}
 			}
 			return t
+		}
+		if f.macro != nil {
+			r.nframes--
 		}
 		r.stack = r.stack[:len(r.stack)-1]
 	}
@@ -191,14 +200,16 @@ func (r *reader) active() []*macro {
 	return out
 }
 
-func (r *reader) depth() int {
-	n := r.baseDepth
-	for i := range r.stack {
-		if r.stack[i].macro != nil {
-			n++
-		}
-	}
-	return n
+// maxFramesPerLevel bounds how many replacement lists may be open at once, as a multiple of
+// Limits.MaxMacroNesting. A chain of object-like macros that each end in the next one is not recursion
+// (the rescan is iterative), so it may run deeper than argument nesting, but never without bound.
+const maxFramesPerLevel = 16
+
+// tooDeep reports whether one more expansion would pass the nesting limits: calls nested inside
+// arguments count against MaxMacroNesting, replacement lists open at once against sixteen times it.
+func (r *reader) tooDeep() bool {
+	max := r.pp.lim.MaxMacroNesting
+	return r.baseDepth+1 > max || r.nframes+1 > max*maxFramesPerLevel
 }
 
 func (pp *pre) step(sp core.Span) bool {
@@ -232,7 +243,7 @@ func (r *reader) next() syntax.Token {
 		if m.builtin != 0 {
 			return pp.builtin(m, t)
 		}
-		if r.depth()+1 > pp.lim.MaxMacroNesting {
+		if r.tooDeep() {
 			pp.stop(core.MacroNesting, "macro expansion nests more than "+strconv.Itoa(pp.lim.MaxMacroNesting)+
 				" levels deep; look for macros that call each other in a long chain, or raise Limits.MaxMacroNesting", t.Span)
 			return syntax.Token{Kind: syntax.EndOfFile, Span: t.Span}
@@ -261,6 +272,9 @@ func (r *reader) next() syntax.Token {
 }
 
 func (r *reader) push(toks []syntax.Token, m *macro) {
+	if m != nil {
+		r.nframes++
+	}
 	r.stack = append(r.stack, rframe{toks: toks, macro: m})
 }
 
@@ -299,6 +313,9 @@ func (pp *pre) builtin(m *macro, use syntax.Token) syntax.Token {
 // collectArgs reads the arguments of a call whose '(' was just consumed.
 func (r *reader) collectArgs(m *macro, name syntax.Token) ([][]syntax.Token, bool) {
 	pp := r.pp
+	if args, ok, done := r.collectInFrame(m, name); done {
+		return args, ok
+	}
 	var args [][]syntax.Token
 	var cur []syntax.Token
 	depth := 0
@@ -307,7 +324,7 @@ func (r *reader) collectArgs(m *macro, name syntax.Token) ([][]syntax.Token, boo
 		if pp.stopped {
 			return nil, false
 		}
-		if !pp.step(t.Span) {
+		if !r.sub && !pp.step(t.Span) {
 			return nil, false
 		}
 		switch t.Kind {
@@ -332,6 +349,55 @@ func (r *reader) collectArgs(m *macro, name syntax.Token) ([][]syntax.Token, boo
 		}
 		cur = append(cur, t)
 	}
+}
+
+// collectInFrame reads the arguments of a call that lies wholly inside the innermost replacement list
+// (or the argument being expanded), sharing that list's tokens instead of copying them: a call nested
+// a hundred levels deep would otherwise hold a hundred copies of its arguments. Arguments are only
+// read afterwards (substitute clones what it changes). done is false when the call runs past the end of
+// the list, which the general loop then reads token by token.
+func (r *reader) collectInFrame(m *macro, name syntax.Token) (args [][]syntax.Token, ok, done bool) {
+	if len(r.stack) == 0 {
+		return nil, false, false
+	}
+	pp := r.pp
+	f := &r.stack[len(r.stack)-1]
+	depth, start := 0, f.i
+	for j := f.i; j < len(f.toks); j++ {
+		switch f.toks[j].Kind {
+		case syntax.LParen:
+			depth++
+		case syntax.RParen:
+			if depth > 0 {
+				depth--
+				continue
+			}
+			args = append(args, f.toks[start:j:j])
+			// The general loop charges a step for the token in raw and another in collectArgs.
+			per := 0
+			if !(r.sub && len(r.stack) == 1) {
+				per++
+			}
+			if !r.sub {
+				per++
+			}
+			if n := per * (j + 1 - f.i); n > 0 {
+				pp.steps += n - 1
+				if !pp.step(name.Span) {
+					return nil, false, true
+				}
+			}
+			f.i = j + 1
+			args, ok = r.checkArgs(m, args, name)
+			return args, ok, true
+		case syntax.Comma:
+			if depth == 0 && !(m.variadic && len(args) == len(m.params)-1) {
+				args = append(args, f.toks[start:j:j])
+				start = j + 1
+			}
+		}
+	}
+	return nil, false, false
 }
 
 func (r *reader) checkArgs(m *macro, args [][]syntax.Token, name syntax.Token) ([][]syntax.Token, bool) {
@@ -367,7 +433,7 @@ func (r *reader) substitute(m *macro, args [][]syntax.Token, use syntax.Token) [
 	have := make([]bool, len(args))
 	expand := func(i int) []syntax.Token {
 		if !have[i] {
-			expanded[i] = pp.expandSlice(args[i], r.depth()+1, r.active())
+			expanded[i] = pp.expandSlice(args[i], r.baseDepth+1, r.active())
 			have[i] = true
 		}
 		return expanded[i]
@@ -416,7 +482,7 @@ func (r *reader) substitute(m *macro, args [][]syntax.Token, use syntax.Token) [
 			out = append(out, items...)
 		}
 		leftEmpty = pasteAfter && len(items) == 0
-		if !pp.step(use.Span) {
+		if !pp.step(use.Span) || pp.tooBig(len(out), use.Span) {
 			return nil
 		}
 	}
@@ -473,7 +539,7 @@ func (pp *pre) expandSlice(toks []syntax.Token, depth int, inherit []*macro) []s
 	if len(toks) == 0 {
 		return nil
 	}
-	sub := &reader{pp: pp, baseDepth: depth, inherit: inherit}
+	sub := &reader{pp: pp, baseDepth: depth, inherit: inherit, sub: true}
 	sub.stack = []rframe{{toks: toks}}
 	out := make([]syntax.Token, 0, len(toks))
 	for {
@@ -482,5 +548,21 @@ func (pp *pre) expandSlice(toks []syntax.Token, depth int, inherit []*macro) []s
 			return out
 		}
 		out = append(out, t)
+		if pp.tooBig(len(out), t.Span) {
+			return out
+		}
 	}
+}
+
+// tooBig stops the compile when one macro expansion held in memory passes a quarter of MaxOutputTokens.
+// The tokens that go to the output are streamed; replacement lists and expanded arguments are not, so a
+// macro that multiplies its argument would otherwise fill memory before the output limit was reached.
+func (pp *pre) tooBig(n int, sp core.Span) bool {
+	max := pp.lim.MaxOutputTokens / 4
+	if n <= max {
+		return false
+	}
+	pp.stop(core.PreprocessorLimit, "one macro expansion grew past "+strconv.Itoa(max)+
+		" tokens; look for a macro that repeats its argument, or raise Limits.MaxOutputTokens", sp)
+	return true
 }

@@ -14,6 +14,10 @@ const maxArrayDims = 16
 // maxArrayLength is the most elements one array dimension may have.
 const maxArrayLength = 65536
 
+// maxArrayElements is the most elements all dimensions of one array may have together; a size that
+// is within the per-dimension bound but multiplies out past this could not be laid out or allocated.
+const maxArrayElements = 1 << 26
+
 func (c *checker) resolveTypeExpr(sc *scope, te syntax.TypeExpr, body *Body) layout.Type {
 	switch x := te.(type) {
 	case *syntax.NamedType:
@@ -501,6 +505,7 @@ func (c *checker) applyDims(sc *scope, base layout.Type, dims []syntax.Expr, bod
 		return tErr
 	}
 	lens := make([]int, len(dims))
+	total := 1
 	fc := c.newCtx(sc, body)
 	for i, d := range dims {
 		if d == nil {
@@ -515,6 +520,10 @@ func (c *checker) applyDims(sc *scope, base layout.Type, dims []syntax.Expr, bod
 			return tErr
 		}
 		lens[i] = int(v)
+		if total *= int(v); total > maxArrayElements {
+			c.errorf(core.SemLimit, d.Span(), "an array can have at most %d elements in all, these dimensions make more; use fewer or smaller dimensions", maxArrayElements)
+			return tErr
+		}
 	}
 	t := base
 	for i := len(lens) - 1; i >= 0; i-- {

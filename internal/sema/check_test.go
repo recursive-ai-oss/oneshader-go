@@ -45,6 +45,10 @@ func TestDiagnostics(t *testing.T) {
 		{"no overload", "struct S { float a; };\nfloat g(float a) { return a; }\nvoid f() { S s; g(s); }\n", core.SemNoOverload, sema.Options{}},
 		{"missing return", "float g(float a) { if (a > 0) return a; }\n", core.SemMissingReturn, sema.Options{}},
 		{"recursion", "void f() { f(); }\n", core.SemBadFunction, sema.Options{}},
+		{"member of a struct only declared so far", "struct A;\nstruct B { A a; };\nstruct A { B b; };\n", core.SemBadType, sema.Options{}},
+		{"member of a struct defined later", "struct A;\nstruct B { A a[2]; };\nstruct A { int b; };\n", core.SemBadType, sema.Options{}},
+		{"struct defined after its forward declaration", "struct A;\nstruct A { int b; };\nstruct B { A a; };\n", "", sema.Options{}},
+		{"array dimensions that multiply past the element limit", "groupshared float a[65536][65536][65536];\n", core.SemLimit, sema.Options{}},
 		{"16-bit type off", "uint16_t x;\n", core.SemSixteenBitTypesOff, sema.Options{}},
 		{"16-bit type on", "uint16_t x;\n", "", sema.Options{Enable16BitTypes: true}},
 

@@ -3,6 +3,7 @@ package preprocess
 import (
 	"errors"
 	"fmt"
+	"runtime"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -235,5 +236,72 @@ func BenchmarkPreprocess(b *testing.B) {
 		if len(r.Tokens) < 100 {
 			b.Fatal("too few tokens")
 		}
+	}
+}
+
+func TestLimitIncludeDepthNegativeAllowsNone(t *testing.T) {
+	any := ResolverFunc(func(req IncludeRequest) (IncludeFile, error) {
+		return IncludeFile{Path: req.Name, Data: []byte("int x;\n")}, nil
+	})
+	_, ds := ppRun(t, "#include \"a.h\"\n", &Options{Resolver: any, Limits: Limits{MaxIncludeDepth: -1}})
+	if ppCodes(ds) != core.IncludeDepth {
+		t.Fatalf("negative depth: got %q", ppCodes(ds))
+	}
+	_, ds = ppRun(t, "#include \"a.h\"\n", &Options{Resolver: any})
+	if len(ds) != 0 {
+		t.Fatalf("default depth: got %q", ppCodes(ds))
+	}
+}
+
+func TestResolverReturningNothingIsNotFound(t *testing.T) {
+	none := ResolverFunc(func(req IncludeRequest) (IncludeFile, error) { return IncludeFile{}, nil })
+	_, ds := ppRun(t, "#include \"x.h\"\nint a;\n", &Options{Resolver: none})
+	if ppCodes(ds) != core.IncludeNotFound {
+		t.Fatalf("got %q", ppCodes(ds))
+	}
+}
+
+// A chain of object-like macros that each end in the next is iterative, so it may run deeper than the
+// argument nesting limit; only the sixteen-fold frame bound applies.
+func TestLimitRescanChainDeeperThanNesting(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("#define A0 1,\n")
+	for i := 1; i <= 1000; i++ {
+		fmt.Fprintf(&b, "#define A%d A%d A%d\n", i, i-1, i-1)
+	}
+	b.WriteString("A1000\n")
+	bag := core.NewBag(0)
+	r := Preprocess("t.hlsl", []byte(b.String()), nil, bag)
+	if !r.Stopped || ppCodes(bag.Items) != core.PreprocessorLimit {
+		t.Fatalf("stopped=%v codes=%q", r.Stopped, ppCodes(bag.Items))
+	}
+}
+
+// Calls nested 100000 deep reach the nesting limit after reading a bounded number of tokens, with the
+// arguments shared between levels rather than copied at each.
+func TestLimitNestedCallsHundredThousandDeep(t *testing.T) {
+	n := 100000
+	src := "#define F(x) x\nint a = " + strings.Repeat("F(", n) + "1" + strings.Repeat(")", n) + ";\n"
+	bag := core.NewBag(0)
+	r := Preprocess("t.hlsl", []byte(src), nil, bag)
+	if !r.Stopped || ppCodes(bag.Items) != core.MacroNesting {
+		t.Fatalf("stopped=%v codes=%q", r.Stopped, ppCodes(bag.Items))
+	}
+}
+
+// A macro that repeats its argument four times must stop before the held replacement lists use the
+// memory the output limit alone would allow.
+func TestLimitQuadrupleStopsEarly(t *testing.T) {
+	src := "#define F(x) x x x x\nint a[] = { " + strings.Repeat("F(", 20) + "1" + strings.Repeat(")", 20) + " };\n"
+	var m0, m1 runtime.MemStats
+	runtime.ReadMemStats(&m0)
+	bag := core.NewBag(0)
+	r := Preprocess("t.hlsl", []byte(src), nil, bag)
+	runtime.ReadMemStats(&m1)
+	if !r.Stopped || ppCodes(bag.Items) != core.PreprocessorLimit {
+		t.Fatalf("stopped=%v codes=%q", r.Stopped, ppCodes(bag.Items))
+	}
+	if got := (m1.TotalAlloc - m0.TotalAlloc) >> 20; got > 700 {
+		t.Fatalf("allocated %d MiB", got)
 	}
 }

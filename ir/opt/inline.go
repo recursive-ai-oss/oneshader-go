@@ -62,13 +62,16 @@ func callOrder(m *ir.Module) []*ir.Func {
 // calls it inlined.
 func inlineModule(m *ir.Module, o Options) int {
 	n := 0
+	budget := o.MaxModuleInsts
 	for _, f := range callOrder(m) {
-		n += inlineFunc(m, f, o)
+		n += inlineFunc(m, f, o, &budget)
 	}
 	return n
 }
 
-func inlineFunc(m *ir.Module, f *ir.Func, o Options) int {
+// inlineFunc inlines the calls of f that fit. budget is what the whole module may still grow by: a chain
+// of thousands of small functions would otherwise copy each into the next and grow quadratically.
+func inlineFunc(m *ir.Module, f *ir.Func, o Options, budget *int) int {
 	repl := map[*ir.Inst]ir.Value{}
 	total := instCount(f)
 	count := 0
@@ -82,11 +85,12 @@ func inlineFunc(m *ir.Module, f *ir.Func, o Options) int {
 				continue
 			}
 			gs := instCount(in.Callee)
-			if gs > o.MaxInlineInsts || total+gs > o.MaxFuncInsts {
+			if gs > o.MaxInlineInsts || total+gs > o.MaxFuncInsts || gs > *budget {
 				continue
 			}
 			inlineCall(m, f, b, ii, in.Callee, repl)
 			total += gs
+			*budget -= gs
 			count++
 			break
 		}
@@ -208,6 +212,8 @@ func inlineCall(m *ir.Module, f *ir.Func, p *ir.Block, ii int, g *ir.Func, repl 
 	bmap := make(map[*ir.Block]*ir.Block, len(g.Blocks))
 	imap := map[*ir.Inst]*ir.Inst{}
 	clones := make([]*ir.Block, len(g.Blocks))
+	site := &ir.InlineSite{Func: g.Name, FuncPos: g.Pos, CallPos: call.Pos, Outer: call.Inlined}
+	joined := map[*ir.InlineSite]*ir.InlineSite{} // one joined chain per distinct inner chain
 	for i, ob := range g.Blocks {
 		nb := &ir.Block{Name: ob.Name, Func: f, Structure: ob.Structure, Hint: ob.Hint}
 		bmap[ob] = nb
@@ -216,7 +222,12 @@ func inlineCall(m *ir.Module, f *ir.Func, p *ir.Block, ii int, g *ir.Func, repl 
 			ni := new(ir.Inst)
 			*ni = *in
 			ni.Block = nb
-			ni.Inlined = ir.JoinInlineSite(in.Inlined, &ir.InlineSite{Func: g.Name, FuncPos: g.Pos, CallPos: call.Pos, Outer: call.Inlined})
+			j, ok := joined[in.Inlined]
+			if !ok {
+				j = ir.JoinInlineSite(in.Inlined, site)
+				joined[in.Inlined] = j
+			}
+			ni.Inlined = j
 			ni.Args = append([]ir.Value(nil), in.Args...)
 			ni.Imm = append([]int64(nil), in.Imm...)
 			ni.Targets = append([]*ir.Block(nil), in.Targets...)

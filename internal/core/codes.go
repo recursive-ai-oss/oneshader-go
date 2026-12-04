@@ -13,6 +13,7 @@ const (
 	UnterminatedChar        = "OSH0101"
 	UnterminatedComment     = "OSH0102"
 	BadNumber               = "OSH0103"
+	EmptyChar               = "OSH0104"
 	UnterminatedConditional = "OSH0110"
 	StrayDirective          = "OSH0111"
 	ElseAfterElse           = "OSH0112"

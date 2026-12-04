@@ -335,3 +335,25 @@ func TestErrorsCarrySourcePositions(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func TestJoinInlineSiteIsBounded(t *testing.T) {
+	var chain *ir.InlineSite
+	for i := 0; i < 10*ir.MaxInlineChain; i++ {
+		chain = ir.JoinInlineSite(chain, &ir.InlineSite{Func: "f"})
+		n := 0
+		for s := chain; s != nil; s = s.Outer {
+			n++
+		}
+		if n > ir.MaxInlineChain {
+			t.Fatalf("step %d: chain of %d sites", i, n)
+		}
+	}
+	inner := &ir.InlineSite{Func: "inner", Outer: &ir.InlineSite{Func: "mid"}}
+	got := ir.JoinInlineSite(inner, &ir.InlineSite{Func: "outer"})
+	if got.Func != "inner" || got.Outer.Func != "mid" || got.Outer.Outer.Func != "outer" || got.Outer.Outer.Outer != nil {
+		t.Fatalf("short chains are joined in order, got %+v", got)
+	}
+	if inner.Outer.Outer != nil {
+		t.Fatal("the input chain was modified")
+	}
+}

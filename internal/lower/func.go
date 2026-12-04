@@ -60,20 +60,29 @@ func (l *lowerer) funcFor(sf *sema.Func) *ir.Func {
 }
 
 func (l *lowerer) uniqueName(n string) string {
-	taken := func(s string) bool {
-		for _, f := range l.m.Funcs {
-			if f.Name == s {
-				return true
-			}
-		}
-		return false
+	if l.funcNames == nil {
+		l.funcNames = map[string]bool{}
 	}
+	for ; l.funcSeen < len(l.m.Funcs); l.funcSeen++ { // entry wrappers are added outside uniqueName
+		l.funcNames[l.m.Funcs[l.funcSeen].Name] = true
+	}
+	taken := func(s string) bool { return l.funcNames[s] }
 	if !taken(n) {
 		return n
 	}
-	for i := 2; ; i++ {
+	// Names are never freed, so every suffix below the last one used for n is still taken: resume there.
+	// Starting at 2 each time made twenty thousand instances of one template quadratic.
+	if l.suffix == nil {
+		l.suffix = map[string]int{}
+	}
+	i := l.suffix[n]
+	if i < 2 {
+		i = 2
+	}
+	for ; ; i++ {
 		c := n + "." + itoa(i)
 		if !taken(c) {
+			l.suffix[n] = i
 			return c
 		}
 	}
