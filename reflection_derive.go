@@ -67,6 +67,12 @@ func deriveReflection(src string, c *config, lr *lower.Result) *Reflection {
 				if res.Layout != nil && (res.Rules == layout.RulesStorage || res.Rules == layout.RulesConstant) {
 					if lay, err := layout.Compute(res.Layout, res.Rules, lo); err == nil {
 						out.Layout = reflectType(lay)
+						// An element of a storage buffer is spaced by its alignment: a float3 element is 16 bytes.
+						if res.Rules == layout.RulesStorage && out.Layout.Alignment > 0 {
+							if m := out.Layout.Size % out.Layout.Alignment; m != 0 {
+								out.Layout.Size += out.Layout.Alignment - m
+							}
+						}
 					}
 				}
 			}
@@ -127,18 +133,19 @@ func deriveReflection(src string, c *config, lr *lower.Result) *Reflection {
 		}
 		var off uint32
 		for k, g := range e.Inputs {
-			v := stageVar(g, e.InSems[k])
-			if ep.Stage == StageVertex && v.BuiltIn == BuiltInNone {
-				v.Offset = off
-				off += formatSize(v)
+			for _, v := range stageVars(g, e.InSems[k], c.enable16) {
+				if ep.Stage == StageVertex && v.BuiltIn == BuiltInNone {
+					v.Offset = off
+					off += formatSize(v)
+				}
+				ep.Inputs = append(ep.Inputs, v)
 			}
-			ep.Inputs = append(ep.Inputs, v)
 		}
 		if ep.Stage == StageVertex {
 			ep.VertexStride = off
 		}
 		for k, g := range e.Outputs {
-			ep.Outputs = append(ep.Outputs, stageVar(g, e.OutSems[k]))
+			ep.Outputs = append(ep.Outputs, stageVars(g, e.OutSems[k], c.enable16)...)
 		}
 		for _, res := range lr.Resources {
 			if uses[i][res.Global] {
@@ -258,7 +265,36 @@ var builtInMap = map[ir.BuiltIn]BuiltIn{
 	ir.BuiltInSubgroupSize: BuiltInSubgroupSize,
 }
 
-func stageVar(g *ir.Global, si lower.SemInfo) StageVariable {
+// stageVars returns the variables one stage global reflects as: one per location, so an array or a matrix takes
+// consecutive locations and consecutive semantic indices (a float4 C[2] at COLOR0 is COLOR0 and COLOR1).
+func stageVars(g *ir.Global, si lower.SemInfo, enable16 bool) []StageVariable {
+	v := stageVar(g, si, enable16)
+	n := 1
+	t := si.Type
+	for {
+		a, ok := t.(*layout.ArrayType)
+		if !ok {
+			break
+		}
+		n *= a.Length
+		t = a.Elem
+	}
+	if m, ok := t.(*layout.MatrixType); ok {
+		n *= m.Rows
+	}
+	if n <= 1 || v.Location < 0 {
+		return []StageVariable{v}
+	}
+	out := make([]StageVariable, n)
+	for i := range out {
+		out[i] = v
+		out[i].Location += i
+		out[i].SemanticIndex += uint32(i)
+	}
+	return out
+}
+
+func stageVar(g *ir.Global, si lower.SemInfo, enable16 bool) StageVariable {
 	v := StageVariable{Name: stageVarName(si.Name), Semantic: canonicalSemantic(si.Semantic), SemanticIndex: uint32(si.Index), Location: -1, Format: si.Format}
 	if g.BuiltIn != ir.BuiltInNone {
 		v.BuiltIn = builtInMap[g.BuiltIn]
@@ -284,14 +320,22 @@ func stageVar(g *ir.Global, si lower.SemInfo) StageVariable {
 		v.Scalar, v.Components = x.Elem.ScalarKind(), uint32(x.Cols)
 	}
 	if v.Format == "" && v.BuiltIn == BuiltInNone {
-		pre := "float"
-		switch {
-		case v.Scalar == layout.Int || v.Scalar == layout.Int16:
+		pre, width := "float", "32"
+		switch v.Scalar {
+		case layout.Int, layout.Int16, layout.Min16Int:
 			pre = "sint"
-		case v.Scalar == layout.UInt || v.Scalar == layout.UInt16:
+		case layout.UInt, layout.UInt16, layout.Min16UInt:
 			pre = "uint"
 		}
-		v.Format = pre + "32"
+		switch v.Scalar {
+		case layout.Int16, layout.UInt16:
+			width = "16"
+		case layout.Half, layout.Min16Float, layout.Min16Int, layout.Min16UInt:
+			if enable16 {
+				width = "16"
+			}
+		}
+		v.Format = pre + width
 		if v.Components > 1 {
 			v.Format += "x" + string(rune('0'+v.Components))
 		}

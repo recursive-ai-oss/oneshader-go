@@ -256,10 +256,12 @@ func (l *lowerer) bufferStruct(name string, elem *layout.Layout) *ir.Type {
 // declareGlobals creates the IR globals for resources, constant buffers, push constants, groupshared and
 // static variables, in declaration order.
 func (l *lowerer) declareGlobals() {
-	for _, cb := range l.info.CBuffers {
-		if cb.Layout == nil {
-			continue
+	done := map[*sema.CBuffer]bool{}
+	declareCB := func(cb *sema.CBuffer) {
+		if done[cb] || cb.Layout == nil {
+			return
 		}
+		done[cb] = true
 		t := l.laidOut(cb.Layout)
 		g := l.m.AddGlobal(cb.Name, ir.SpaceUniform, t)
 		set, bind := bindingOf(cb.VkBinding, cb.Register)
@@ -272,8 +274,13 @@ func (l *lowerer) declareGlobals() {
 		}
 		l.res.Resources = append(l.res.Resources, &Resource{CBuffer: cb, Name: cb.Name, Global: g, Layout: cb.Struct, Rules: layout.RulesConstant})
 	}
+	// Constant buffers and resources go in declaration order: a cbuffer sits where its first member is declared.
 	for _, v := range l.info.Globals {
 		switch v.Kind {
+		case sema.VarCBufferItem:
+			if v.CBuffer != nil {
+				declareCB(v.CBuffer)
+			}
 		case sema.VarSpecConst:
 			l.declareSpec(v)
 		case sema.VarResource:
@@ -281,6 +288,9 @@ func (l *lowerer) declareGlobals() {
 		case sema.VarGlobal:
 			l.declareVarGlobal(v)
 		}
+	}
+	for _, cb := range l.info.CBuffers {
+		declareCB(cb)
 	}
 }
 
