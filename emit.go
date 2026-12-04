@@ -8,6 +8,7 @@ import (
 	"recursiveai.org/go/oneshader/internal/lower"
 	"recursiveai.org/go/oneshader/internal/sema"
 	"recursiveai.org/go/oneshader/ir"
+	"recursiveai.org/go/oneshader/ir/opt"
 	"recursiveai.org/go/oneshader/layout"
 	"recursiveai.org/go/oneshader/spirv"
 )
@@ -38,8 +39,9 @@ func generate(res *Result, c *config, bag *core.Bag) {
 	if !ok {
 		return
 	}
-	lr, err := lower.Lower(res.info, lower.Options{Enable16BitTypes: c.enable16, MatrixPacking: c.packing, SpecOverrides: over,
-		ResourceHeap: heapArg(c.resHeap), SamplerHeap: heapArg(c.sampHeap)}, bag)
+	lopts := lower.Options{Enable16BitTypes: c.enable16, MatrixPacking: c.packing, SpecOverrides: over,
+		ResourceHeap: heapArg(c.resHeap), SamplerHeap: heapArg(c.sampHeap)}
+	lr, err := lower.Lower(res.info, lopts, bag)
 	if err != nil {
 		return
 	}
@@ -47,6 +49,17 @@ func generate(res *Result, c *config, bag *core.Bag) {
 		bag.Add(Diagnostic{Severity: SeverityError, Code: core.SemInternal, Message: "internal error: the IR did not verify: " + err.Error(),
 			Span: Span{File: c.name, Line: 1, Column: 1}})
 		return
+	}
+	if !c.noOptimize {
+		// The optimizer works in place so reflection keeps its references into the module. If it ever fails the
+		// module is unusable, so lower again and go on without it.
+		if _, err := opt.Run(lr.Module, opt.Options{}); err != nil {
+			scratch := core.NewBag(0)
+			lr, err = lower.Lower(res.info, lopts, scratch)
+			if err != nil {
+				return
+			}
+		}
 	}
 	res.Reflection = deriveReflection(c.name, c, lr)
 	ver := spirv.V15

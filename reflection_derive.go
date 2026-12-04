@@ -371,7 +371,6 @@ func heapKindsOf(h *lower.Heap) []ResourceKind {
 	return ks
 }
 
-
 // systemValues spells the SV_ semantics the way HLSL documents them, keyed by the ASCII-folded name.
 var systemValues = map[string]string{}
 

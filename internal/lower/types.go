@@ -200,7 +200,10 @@ func (l *lowerer) laidOut(lay *layout.Layout) *ir.Type {
 			return ts.U32
 		}
 	case *layout.VectorType:
-		if x.Elem.ScalarKind() == layout.Bool && x.Count > 1 {
+		if x.Elem.ScalarKind() == layout.Bool {
+			if x.Count == 1 {
+				return ts.U32
+			}
 			return ts.Vector(ts.U32, x.Count)
 		}
 	}
