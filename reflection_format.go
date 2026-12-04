@@ -286,7 +286,7 @@ func (w *fmtWriter) variable(kw string, v StageVariable) {
 	}
 	f := "None"
 	if v.Format != "" {
-		f = strings.ToUpper(v.Format[:1]) + v.Format[1:]
+		f = asciiUpperFirst(v.Format)
 	}
 	w.line(1, kw+" name="+quoteValue(v.Name)+" semantic="+quoteValue(v.Semantic)+" index="+u32(v.SemanticIndex)+" location="+loc+
 		" builtin="+v.BuiltIn.String()+" scalar="+v.Scalar.String()+" components="+u32(v.Components)+" format="+f+
@@ -913,7 +913,7 @@ func parseVariable(c *fmtRec) (StageVariable, error) {
 		}
 	}
 	if f, ok := c.get("format"); ok && f != "None" && f != "" {
-		v.Format = strings.ToLower(f[:1]) + f[1:]
+		v.Format = asciiLowerFirst(f)
 	}
 	if _, ok := c.get("offset"); ok {
 		if v.Offset, err = numAttr(c, "offset"); err != nil {
@@ -1013,4 +1013,20 @@ func parseEntry(r *fmtRec, kids []fmtRec) (EntryPoint, error) {
 		}
 	}
 	return e, nil
+}
+
+// asciiUpperFirst and asciiLowerFirst change the case of an ASCII first letter only, so format names do not
+// depend on locale or Unicode folding.
+func asciiUpperFirst(s string) string {
+	if s != "" && s[0] >= 'a' && s[0] <= 'z' {
+		return string(s[0]-32) + s[1:]
+	}
+	return s
+}
+
+func asciiLowerFirst(s string) string {
+	if s != "" && s[0] >= 'A' && s[0] <= 'Z' {
+		return string(s[0]+32) + s[1:]
+	}
+	return s
 }
