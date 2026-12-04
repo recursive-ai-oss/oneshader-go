@@ -267,6 +267,7 @@ const (
 
 // Decorations.
 const (
+	decRelaxed       = 0 // RelaxedPrecision
 	decSpecId        = 1
 	decBlock         = 2
 	decRowMajor      = 4

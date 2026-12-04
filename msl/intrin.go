@@ -1,7 +1,6 @@
 package msl
 
 import (
-	"fmt"
 	"strconv"
 	"strings"
 
@@ -31,6 +30,12 @@ func (f *fn) intrinsic(in *ir.Inst) string {
 	at := in.Args[0].Type()
 	T := u.vt(t)
 	switch k {
+	case ir.IntrFract:
+		// HLSL defines frac as x - floor(x), so frac(+-infinity) is NaN; Metal's fract returns 0 there.
+		return "(" + x[0] + " - floor(" + x[0] + "))"
+	case ir.IntrTanh:
+		// Metal's tanh returns NaN for large arguments; beyond 10 the float result is exactly +-1.
+		return "select(tanh(" + x[0] + "), copysign(" + T + "(1), " + x[0] + "), abs(" + x[0] + ") > " + T + "(10))"
 	case ir.IntrAbs:
 		switch {
 		case at.IsFloat():
@@ -78,10 +83,10 @@ func (f *fn) intrinsic(in *ir.Inst) string {
 		return T + "(31) - " + T + "(clz(" + v + "))"
 	case ir.IntrDot4AddI8Packed:
 		// Four signed bytes of each operand, multiplied pairwise and summed with the accumulator, wrapping.
-		// Metal's dot is for floating-point vectors only, so a helper sums the component products.
-		return "as_type<int>(as_type<uint>(" + x[2] + ") + as_type<uint>(" + f.dot4Helper("int", "char4", x[0], x[1]) + "))"
+		// MSL's dot takes floating-point vectors only, so the four products are written out.
+		return "as_type<int>(as_type<uint>(" + x[2] + ") + as_type<uint>(" + dotBytes("int4(as_type<char4>("+x[0]+"))", "int4(as_type<char4>("+x[1]+"))") + "))"
 	case ir.IntrDot4AddU8Packed:
-		return x[2] + " + " + f.dot4Helper("uint", "uchar4", x[0], x[1])
+		return x[2] + " + " + dotBytes("uint4(as_type<uchar4>("+x[0]+"))", "uint4(as_type<uchar4>("+x[1]+"))")
 	case ir.IntrPackHalf2x16:
 		return "as_type<uint>(half2(" + x[0] + "))"
 	case ir.IntrUnpackHalf2x16:
@@ -122,18 +127,6 @@ func (f *fn) inverse(t *ir.Type, x string) string {
 		u.helpers.WriteString(inverseHelper(t.Rows))
 	}
 	return name + "(" + x + ")"
-}
-
-// dot4Helper calls the generated function that multiplies the four bytes of two packed words pairwise and
-// adds them as wide integers (wide is int or uint, bytes char4 or uchar4).
-func (f *fn) dot4Helper(wide, bytes, a, b string) string {
-	u := f.u
-	name := "dot4_" + bytes
-	if !u.helperSet[name] {
-		u.helperSet[name] = true
-		fmt.Fprintf(&u.helpers, "%[1]s %[3]s(uint a, uint b)\n{\n    %[2]s x = as_type<%[2]s>(a);\n    %[2]s y = as_type<%[2]s>(b);\n    %[1]s r = 0;\n    for (uint i = 0; i < 4; i++) r += %[1]s(x[i]) * %[1]s(y[i]);\n    return r;\n}\n\n", wide, bytes, name)
-	}
-	return name + "(" + a + ", " + b + ")"
 }
 
 // wave writes an OpWave as SIMD-group and quad-group functions.
@@ -249,4 +242,13 @@ matrix<T, 4, 4> inverse4(matrix<T, 4, 4> m) {
     return o;
 }
 `
+}
+
+// dotBytes writes the dot product of two integer 4-vectors as the sum of four products.
+func dotBytes(a, b string) string {
+	s := "(" + a + ".x * " + b + ".x"
+	for _, c := range []string{"y", "z", "w"} {
+		s += " + " + a + "." + c + " * " + b + "." + c
+	}
+	return s + ")"
 }

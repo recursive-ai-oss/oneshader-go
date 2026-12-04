@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"math/rand/v2"
+	"strings"
 	"testing"
 
 	"recursiveai.org/go/oneshader/ir"
@@ -233,4 +234,41 @@ func psModule(t testing.TB) *ir.Module {
 	f.Pos = ir.Pos{File: "a.hlsl", Line: 2, Col: 1}
 	m.AddEntry("ps", ir.StageFragment, f).EarlyFragmentTests = true
 	return m
+}
+
+func TestRelaxedFlagRoundTrips(t *testing.T) {
+	m := psModule(t)
+	n := 0
+	for _, f := range m.Funcs {
+		for _, b := range f.Blocks {
+			for _, in := range b.Insts {
+				if in.HasValue() && in.Ty.Kind == ir.KFloat && in.Ty.Width == 32 && n < 2 {
+					in.Relaxed = true
+					n++
+				}
+			}
+		}
+	}
+	if n == 0 {
+		t.Skip("no 32-bit float value in the sample")
+	}
+	want := ir.Print(m)
+	if strings.Count(want, " relaxed") != n {
+		t.Fatalf("printed text lacks the flag:\n%s", want)
+	}
+	b, err := ir.EncodeWith(m, ir.EncodeOptions{StripDebug: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := ir.Decode(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ir.Print(d); strings.Count(got, " relaxed") != n {
+		t.Fatalf("the binary form dropped the flag: %d of %d", strings.Count(got, " relaxed"), n)
+	}
+	p, err := ir.Parse([]byte(want))
+	if err != nil || ir.Print(p) != want {
+		t.Fatalf("the text form does not round-trip: %v", err)
+	}
 }

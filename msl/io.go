@@ -64,10 +64,9 @@ type entryIO struct {
 	outType, outVar string
 	inMembers       []ioMember
 	outMembers      []ioMember
-	clip            map[*ir.Global]int // clip-distance outputs by element count
-	params          []string           // extra parameters, with attributes
-	locals          []string           // locals declared at the top of the entry function, in order
-	outAssign       []string           // statements before each return
+	params          []string // extra parameters, with attributes
+	locals          []string // locals declared at the top of the entry function, in order
+	outAssign       []string // statements before each return
 }
 
 var computeBuiltins = map[ir.BuiltIn]struct{ ty, attr string }{
@@ -103,7 +102,7 @@ func interpAttrs(g *ir.Global, t *ir.Type) string {
 
 // buildIO classifies the globals of the entry point into stage interface, locals and resources.
 func (u *unit) buildIO(ei *funcInfo) *entryIO {
-	io := &entryIO{clip: map[*ir.Global]int{}}
+	io := &entryIO{}
 	en := u.entry
 	stage := en.Stage
 	for _, g := range ei.globals {
@@ -208,8 +207,8 @@ func (u *unit) buildIO(ei *funcInfo) *entryIO {
 				m = ioMember{g, vt() + " " + mem, " [[point_size]]", "", ""}
 			case g.BuiltIn == ir.BuiltInClipDistance && stage == ir.StageVertex:
 				if t.Kind == ir.KArray && t.N > 0 {
+					// MSL spells clip distances as a C array: float name [[clip_distance]] [N]
 					m = ioMember{g, u.vt(t.Elem) + " " + mem, fmt.Sprintf(" [[clip_distance]] [%d]", t.N), "", ""}
-					io.clip[g] = t.N
 				} else {
 					m = ioMember{g, vt() + " " + mem, " [[clip_distance]]", "", ""}
 				}
@@ -251,8 +250,9 @@ func (u *unit) buildIO(ei *funcInfo) *entryIO {
 			if mn == "" {
 				mn, src = io.members[m.g], u.gnames[m.g]
 			}
-			if n := io.clip[m.g]; n > 0 { // a C array member: [[clip_distance]] accepts no other array form
-				for i := 0; i < n; i++ {
+			if cg := m.g; cg.BuiltIn == ir.BuiltInClipDistance && cg.Pointee.Kind == ir.KArray && cg.Pointee.N > 0 {
+				// the attribute names the whole C array, so the elements are assigned one by one
+				for i := 0; i < cg.Pointee.N; i++ {
 					io.outAssign = append(io.outAssign, fmt.Sprintf("%s.%s[%d] = %s[%d];", io.outVar, mn, i, src, i))
 				}
 				continue
@@ -575,6 +575,7 @@ func (u *unit) emitFunc(f *ir.Func, io *entryIO) {
 	}
 	ret := u.vt(f.Ret)
 	prefix := ""
+	var heapLocals []string
 	if io == nil {
 		for _, g := range fi.globals {
 			params = append(params, u.globalDecl(g))
@@ -593,6 +594,7 @@ func (u *unit) emitFunc(f *ir.Func, io *entryIO) {
 			ret = io.outType
 		}
 		params = nil
+		heapFirst := map[int]string{}
 		if io.inType != "" {
 			params = append(params, io.inType+" "+io.inVar+" [[stage_in]]")
 		}
@@ -603,6 +605,16 @@ func (u *unit) emitFunc(f *ir.Func, io *entryIO) {
 						params = append(params, u.bufElemDecl(g)+" "+n+fmt.Sprintf(" [[buffer(%d)]]", u.e.slots[g].Index+i))
 					}
 					continue
+				}
+				if s := u.e.slots[g]; s != nil && s.ArgumentBuffer {
+					decl := u.globalDecl(g)
+					if first, shared := heapFirst[s.Index]; shared {
+						// Another element type of the same heap: the one buffer, seen through this type.
+						pt := strings.TrimSuffix(decl, " "+u.gnames[g])
+						heapLocals = append(heapLocals, fmt.Sprintf("%s = reinterpret_cast<%s>(%s);", decl, pt, first))
+						continue
+					}
+					heapFirst[s.Index] = u.gnames[g]
 				}
 				params = append(params, u.globalDecl(g)+u.attrFor(g))
 			}
@@ -635,7 +647,7 @@ func (u *unit) emitFunc(f *ir.Func, io *entryIO) {
 	var body string
 	var prologue []string
 	if io != nil {
-		prologue = io.locals
+		prologue = append(append([]string{}, heapLocals...), io.locals...)
 		if io.outType != "" {
 			fx.decls = append(fx.decls, io.outType+" "+io.outVar+";")
 		}

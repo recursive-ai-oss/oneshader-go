@@ -566,7 +566,9 @@ func (p *parser) structDef(s *sc) error {
 					return err
 				}
 				for {
-					if s.tryStr("rowmajor") {
+					if s.tryStr("relaxed") {
+						m.Relaxed = true
+					} else if s.tryStr("rowmajor") {
 						m.RowMajor = true
 					} else if s.tryStr("mstride=") {
 						if m.MatrixStride, err = s.intVal(); err != nil {
@@ -1195,6 +1197,8 @@ func (p *parser) inst(f *Func, r rawInst, numMap map[int]*Inst) error {
 				in.Precise = true
 			case "nonuniform":
 				in.NonUniform = true
+			case "relaxed":
+				in.Relaxed = true
 			default:
 				return s.fail("unknown flag %q", fl)
 			}

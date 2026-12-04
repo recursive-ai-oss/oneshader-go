@@ -191,6 +191,9 @@ func (e *emitter) mkType(t *ir.Type, block bool) uint32 {
 				continue
 			}
 			put(&e.annot, opMemberDecorate, id, uint32(i), decOffset, uint32(f.Offset))
+			if f.Relaxed {
+				put(&e.annot, opMemberDecorate, id, uint32(i), decRelaxed)
+			}
 			core := f.Type
 			for core.Kind == ir.KArray {
 				core = core.Elem

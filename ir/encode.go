@@ -170,6 +170,9 @@ func (e *encoder) types() {
 				if m.RowMajor {
 					rm = 1
 				}
+				if m.Relaxed {
+					rm |= 2
+				}
 				e.tu(rm)
 				e.tu(uint64(m.MatrixStride))
 			}
@@ -387,6 +390,9 @@ func (e *encoder) inst(in *Inst) {
 	}
 	if in.NonUniform {
 		f |= 2
+	}
+	if in.Relaxed {
+		f |= 16
 	}
 	hasName := !e.strip && in.Name != ""
 	hasPos := !e.strip && in.Pos != (Pos{})

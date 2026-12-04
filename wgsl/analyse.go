@@ -284,6 +284,10 @@ func (e *emitter) checkGlobal(g *ir.Global) {
 	case ir.SpaceUniformConstant:
 		t := g.Pointee
 		if t.Kind == ir.KImage {
+			if t.Dim == ir.Dim1D && t.Arrayed {
+				e.refuse(g.Pos, "WebGPU has no 1D array textures; use a Texture2DArray with a height of 1")
+				return
+			}
 			if t.Dim == ir.DimBuffer {
 				e.refuse(g.Pos, "Buffer<T> and RWBuffer<T> are not available in WGSL; use StructuredBuffer or RWStructuredBuffer")
 				return

@@ -275,6 +275,13 @@ func (f *fn) tex(in *ir.Inst) {
 			conv += strconv.Itoa(n)
 		}
 		f.ln("%s.write(%s);", t, args(f.val(a[2]), conv+"("+pos+")", layer))
+		// A read-write texture does not show a thread its own write to a later read without a fence (MSL 2.4, texture
+		// member functions).
+		if g, ok := a[0].(*ir.Global); ok {
+			if acc := f.u.access[g]; acc.read && acc.write {
+				f.ln("%s.fence();", t)
+			}
+		}
 	case ir.OpTexQuerySize:
 		f.querySize(in, t, im)
 	case ir.OpTexQueryLevels:
