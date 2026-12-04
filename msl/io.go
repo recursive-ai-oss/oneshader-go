@@ -38,6 +38,22 @@ type ioMember struct {
 	g    *ir.Global
 	decl string // "T name" (with array suffix)
 	attr string // attributes after the declarator
+	// mem and src are set for the members of a split array or matrix (and a one-element sample mask): mem is
+	// the member name, src the element of the local variable it carries. Empty: the whole variable.
+	mem, src string
+}
+
+// ioSplit reports whether a stage-interface variable of type t is carried as one member per element:
+// Metal does not accept arrays or matrices in the stage-in or stage-out struct. n is the element count and
+// el the element type.
+func (u *unit) ioSplit(t *ir.Type) (n int, el *ir.Type, ok bool) {
+	switch {
+	case t.Kind == ir.KArray && t.N > 0 && (t.Elem.Kind == ir.KVector || t.Elem.Kind == ir.KFloat || t.Elem.Kind == ir.KInt):
+		return t.N, t.Elem, true
+	case t.Kind == ir.KMatrix && !degenerate(t):
+		return t.Rows, u.e.m.Types.RowType(t), true
+	}
+	return 0, nil, false
 }
 
 // entryIO is the stage interface of the entry function.
@@ -100,7 +116,7 @@ func (u *unit) buildIO(ei *funcInfo) *entryIO {
 		switch g.Space {
 		case ir.SpaceUniform, ir.SpaceStorage, ir.SpacePushConstant:
 			if names := u.bufElems[g]; names != nil {
-				io.locals = append(io.locals, fmt.Sprintf("thread %s %s;", strings.TrimSuffix(strings.Replace(u.globalDecl(g), " "+name, "", 1), ""), name))
+				io.locals = append(io.locals, fmt.Sprintf("thread %s %s;", strings.TrimSuffix(u.globalDecl(g), " "+name), name))
 				for i, n := range names {
 					io.locals = append(io.locals, fmt.Sprintf("%s[%d] = &%s;", name, i, n))
 				}
@@ -130,10 +146,25 @@ func (u *unit) buildIO(ei *funcInfo) *entryIO {
 				} else {
 					attr = fmt.Sprintf(" [[user(locn%d)]]", g.Location) + interpAttrs(g, t)
 				}
-				io.inMembers = append(io.inMembers, ioMember{g, vt() + " " + mem, attr})
-				io.locals = append(io.locals, fmt.Sprintf("thread %s %s = %s.%s;", vt(), name, "@IN@", mem))
+				if n, el, ok := u.ioSplit(t); ok {
+					io.locals = append(io.locals, fmt.Sprintf("thread %s %s;", vt(), name))
+					for i := 0; i < n; i++ {
+						mi := mem + "_" + strconv.Itoa(i)
+						a := fmt.Sprintf(" [[user(locn%d)]]", g.Location+i)
+						if stage == ir.StageVertex {
+							a = fmt.Sprintf(" [[attribute(%d)]]", g.Location+i)
+						} else {
+							a += interpAttrs(g, el)
+						}
+						io.inMembers = append(io.inMembers, ioMember{g, u.vt(el) + " " + mi, a, mi, ""})
+						io.locals = append(io.locals, fmt.Sprintf("%s[%d] = %s.%s;", name, i, "@IN@", mi))
+					}
+				} else {
+					io.inMembers = append(io.inMembers, ioMember{g, vt() + " " + mem, attr, "", ""})
+					io.locals = append(io.locals, fmt.Sprintf("thread %s %s = %s.%s;", vt(), name, "@IN@", mem))
+				}
 			case stage == ir.StageFragment && fragmentInBuiltin(g.BuiltIn) != "":
-				io.inMembers = append(io.inMembers, ioMember{g, vt() + " " + mem, " [[" + fragmentInBuiltin(g.BuiltIn) + "]]"})
+				io.inMembers = append(io.inMembers, ioMember{g, vt() + " " + mem, " [[" + fragmentInBuiltin(g.BuiltIn) + "]]", "", ""})
 				io.locals = append(io.locals, fmt.Sprintf("thread %s %s = %s.%s;", vt(), name, "@IN@", mem))
 			case stage == ir.StageVertex && vertexInBuiltin(g.BuiltIn) != "":
 				p := u.nm.fresh(name+"_in", "in")
@@ -156,35 +187,42 @@ func (u *unit) buildIO(ei *funcInfo) *entryIO {
 			switch {
 			case g.BuiltIn == ir.BuiltInNone:
 				if stage == ir.StageFragment {
-					m = ioMember{g, vt() + " " + mem, fmt.Sprintf(" [[color(%d)]]", g.Location)}
+					m = ioMember{g, vt() + " " + mem, fmt.Sprintf(" [[color(%d)]]", g.Location), "", ""}
 				} else if stage == ir.StageVertex {
-					m = ioMember{g, vt() + " " + mem, fmt.Sprintf(" [[user(locn%d)]]", g.Location)}
+					if n, el, ok := u.ioSplit(t); ok {
+						for i := 0; i < n; i++ {
+							mi := mem + "_" + strconv.Itoa(i)
+							io.outMembers = append(io.outMembers, ioMember{g, u.vt(el) + " " + mi, fmt.Sprintf(" [[user(locn%d)]]", g.Location+i), mi, fmt.Sprintf("%s[%d]", name, i)})
+						}
+						continue
+					}
+					m = ioMember{g, vt() + " " + mem, fmt.Sprintf(" [[user(locn%d)]]", g.Location), "", ""}
 				} else {
 					u.unsupported(g.Pos, "compute shaders have no stage outputs")
 					continue
 				}
 			case g.BuiltIn == ir.BuiltInPosition && stage == ir.StageVertex:
-				m = ioMember{g, vt() + " " + mem, " [[position]]"}
+				m = ioMember{g, vt() + " " + mem, " [[position]]", "", ""}
 			case g.BuiltIn == ir.BuiltInPointSize && stage == ir.StageVertex:
-				m = ioMember{g, vt() + " " + mem, " [[point_size]]"}
+				m = ioMember{g, vt() + " " + mem, " [[point_size]]", "", ""}
 			case g.BuiltIn == ir.BuiltInClipDistance && stage == ir.StageVertex:
-				if t.Kind == ir.KArray {
-					m = ioMember{g, u.vt(t.Elem) + " " + mem, " [[clip_distance]] [" + strconv.Itoa(t.N) + "]"}
-				} else {
-					m = ioMember{g, vt() + " " + mem, " [[clip_distance]] [1]"}
-				}
+				m = ioMember{g, vt() + " " + mem, " [[clip_distance]]", "", ""}
 			case g.BuiltIn == ir.BuiltInCullDistance:
 				u.unsupported(g.Pos, "SV_CullDistance has no Metal equivalent")
 				continue
 			case (g.BuiltIn == ir.BuiltInLayer) && stage == ir.StageVertex:
-				m = ioMember{g, vt() + " " + mem, " [[render_target_array_index]]"}
+				m = ioMember{g, vt() + " " + mem, " [[render_target_array_index]]", "", ""}
 			case (g.BuiltIn == ir.BuiltInViewportIndex) && stage == ir.StageVertex:
-				m = ioMember{g, vt() + " " + mem, " [[viewport_array_index]]"}
+				m = ioMember{g, vt() + " " + mem, " [[viewport_array_index]]", "", ""}
 			case g.BuiltIn == ir.BuiltInFragDepth && stage == ir.StageFragment:
 				mode := [...]string{"any", "greater", "less", "any"}[en.Depth]
-				m = ioMember{g, vt() + " " + mem, " [[depth(" + mode + ")]]"}
+				m = ioMember{g, vt() + " " + mem, " [[depth(" + mode + ")]]", "", ""}
 			case g.BuiltIn == ir.BuiltInSampleMask && stage == ir.StageFragment:
-				m = ioMember{g, vt() + " " + mem, " [[sample_mask]]"}
+				if t.Kind == ir.KArray && t.N == 1 {
+					m = ioMember{g, u.vt(t.Elem) + " " + mem, " [[sample_mask]]", mem, name + "[0]"}
+				} else {
+					m = ioMember{g, vt() + " " + mem, " [[sample_mask]]", "", ""}
+				}
 			default:
 				u.unsupported(g.Pos, "the %s output is not available in a %s shader on Metal", g.BuiltIn, stage)
 				continue
@@ -203,7 +241,11 @@ func (u *unit) buildIO(ei *funcInfo) *entryIO {
 		io.outType = u.nm.fresh(en.Name+"_out", "StageOut")
 		io.outVar = u.nm.fresh("stageOut", "stageOut")
 		for _, m := range io.outMembers {
-			io.outAssign = append(io.outAssign, fmt.Sprintf("%s.%s = %s;", io.outVar, io.members[m.g], u.gnames[m.g]))
+			mn, src := m.mem, m.src
+			if mn == "" {
+				mn, src = io.members[m.g], u.gnames[m.g]
+			}
+			io.outAssign = append(io.outAssign, fmt.Sprintf("%s.%s = %s;", io.outVar, mn, src))
 		}
 	}
 	return io
