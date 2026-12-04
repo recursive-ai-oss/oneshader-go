@@ -84,6 +84,7 @@ type EntryRequest struct {
 
 // HeapBinding is the Vulkan descriptor set and binding of a descriptor heap array.
 type HeapBinding struct {
+	// Binding is the descriptor binding and Set the descriptor set.
 	Binding, Set int
 }
 

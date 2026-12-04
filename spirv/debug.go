@@ -22,7 +22,9 @@ const (
 
 // Source is the text of one source file; Name is the file name the IR positions carry.
 type Source struct {
+	// Name is the file name recorded in the debug information.
 	Name string
+	// Text is the file contents.
 	Text []byte
 }
 

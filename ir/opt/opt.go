@@ -47,6 +47,7 @@ const (
 
 // Options configure Run and Optimize. The zero value means Full with the default limits.
 type Options struct {
+	// Level is how much to optimise; the zero value is the full pipeline.
 	Level Level
 	// VerifyEachPass verifies the module after every pass and names the pass that broke it. Without it the
 	// module is verified once at the end.
@@ -83,6 +84,7 @@ func (o Options) withDefaults() Options {
 
 // Stats describes what Run did.
 type Stats struct {
+	// InstsBefore and InstsAfter count the module's instructions before and after the run.
 	InstsBefore, InstsAfter int
 	Inlined                 int // calls inlined
 	FuncsDropped            int // functions no entry point reaches
@@ -91,8 +93,10 @@ type Stats struct {
 // PassError reports that a pass left the module invalid. It is a bug in the optimizer; the module is
 // unusable, and callers that need a fallback use Optimize, which leaves its input untouched.
 type PassError struct {
+	// Pass is the pass that left the module invalid.
 	Pass string
-	Err  error
+	// Err is the verifier's complaint.
+	Err error
 }
 
 // Error implements error: it describes what went wrong.

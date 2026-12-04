@@ -13,10 +13,15 @@ import (
 // what editors that speak the language server protocol report. Offset is 0-based. Length is the extent in
 // the same units. The zero Span means "no location".
 type Span struct {
-	File   string
-	Line   int
+	// File is the source file name as the compile was given it.
+	File string
+	// Line is the 1-based line.
+	Line int
+	// Column is the 1-based column, in UTF-16 code units.
 	Column int
+	// Offset is the 0-based offset into the file, in UTF-16 code units.
 	Offset int
+	// Length is the extent in UTF-16 code units; 0 when the position is a point.
 	Length int
 }
 
@@ -49,10 +54,14 @@ func (s Severity) String() string {
 // Diagnostic is one message from the compiler: a stable code, a severity, a location and a message that
 // says what to do about it.
 type Diagnostic struct {
+	// Severity is how serious the diagnostic is.
 	Severity Severity
-	Code     Code
-	Message  string
-	Span     Span
+	// Code is the stable OSHnnnn code.
+	Code Code
+	// Message is what is wrong and what to do about it.
+	Message string
+	// Span is where it happened.
+	Span Span
 }
 
 // String formats the diagnostic as "file(line,col): severity OSHnnnn: message", the form editors and
@@ -96,7 +105,9 @@ func (d Diagnostic) String() string {
 // An error identical to the diagnostic before it is dropped. After MaxErrors errors (0 means 100) it records one OSH0004 error and drops everything
 // else. The zero Bag is ready to use.
 type Bag struct {
-	Items     []Diagnostic
+	// Items is the diagnostics in the order they were reported.
+	Items []Diagnostic
+	// MaxErrors is the error count after which further errors are dropped; 0 means 100.
 	MaxErrors int
 	// Context, when set, is polled by the compiler's long loops; once it is done the phase in progress
 	// ends early and Stopped stays true. A nil Context never stops.

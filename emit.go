@@ -17,10 +17,14 @@ import (
 
 // Blob is the compiled code of one entry point for one target.
 type Blob struct {
-	Entry  string
-	Stage  Stage
+	// Entry is the entry point the blob was compiled for.
+	Entry string
+	// Stage is the entry point's pipeline stage.
+	Stage Stage
+	// Target is the target format of Data.
 	Target Target
-	Data   []byte
+	// Data is the compiled bytes: a SPIR-V module, MSL or WGSL source text, or a DXIL container.
+	Data []byte
 }
 
 // onlyTarget reports whether t is the one target the compile selects (repeats of it allowed).

@@ -82,7 +82,9 @@ func (c LayoutChecks) String() string {
 // Axis is one dimension of a variant matrix: a flag when Choices is empty, otherwise a choice among
 // the listed values.
 type Axis struct {
-	Name    string
+	// Name is the macro the axis sets.
+	Name string
+	// Choices is the values the macro takes, one variant each.
 	Choices []string
 }
 
@@ -95,12 +97,15 @@ type Variant struct {
 	// Values holds the variant's value per axis: "0" or "1" for a flag, the choice otherwise. It is empty
 	// for hand-named variants.
 	Values []string
+	// Result is the compile of this combination.
 	Result *oneshader.Result
 }
 
 // Variants describes a file compiled many times.
 type Variants struct {
-	Axes  []Axis
+	// Axes is the axes that were combined.
+	Axes []Axis
+	// Items holds one compile per combination, in axis order with the first axis varying slowest.
 	Items []Variant
 }
 
@@ -108,13 +113,16 @@ type Variants struct {
 type File struct {
 	// Name is the file name without a directory.
 	Name string
+	// Data is the file contents.
 	Data []byte
 }
 
 // Error is a generation failure: something in the shader that cannot be expressed in Go, or two names that
 // collide. Code is an OSH diagnostic code.
 type Error struct {
-	Code    diag.Code
+	// Code is the stable OSHnnnn code.
+	Code diag.Code
+	// Message is what is wrong and what to do about it.
 	Message string
 }
 

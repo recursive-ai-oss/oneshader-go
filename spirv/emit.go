@@ -78,11 +78,15 @@ const (
 // if any; Pos is the HLSL position of the construct when the IR carries one. An error with Code
 // CodeUnsupported matches ErrUnsupported.
 type Error struct {
+	// Code is the stable OSHnnnn code.
 	Code diag.Code
+	// Func is the function being emitted, "" when the error is not in one.
 	Func string
-	Pos  ir.Pos
-	Msg  string
-	all  []*Error
+	// Pos is the source position of the instruction.
+	Pos ir.Pos
+	// Msg is what the emitter could not express.
+	Msg string
+	all []*Error
 }
 
 // Error implements error: "spirv: file:line:col: OSHnnnn: @func: message", leaving out what is unknown.
