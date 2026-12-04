@@ -26,11 +26,8 @@ func (x *fx) konst(c *ir.Const) []lval {
 	out := make([]lval, len(ls))
 	for i, l := range ls {
 		t := x.lty(l)
-		if c.Kind == ir.ConstUndef {
-			out[i] = x.b.m.undef(t)
-		} else {
-			out[i] = x.zero(t)
-		}
+		// An undefined value reads as zero: a driver compiler may turn an undef that feeds a branch condition into a fault.
+		out[i] = x.zero(t)
 	}
 	return out
 }

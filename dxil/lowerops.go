@@ -56,7 +56,7 @@ func (x *fx) lowerInst(in *ir.Inst) {
 		var out []lval
 		for _, a := range x.get(in.Args[0]) {
 			if isFloat(l) {
-				out = append(out, x.bin(bSub, x.b.m.cf(a.lt(), negZero(a.lt())), a))
+				out = append(out, x.fbin(bSub, x.b.m.cf(a.lt(), negZero(a.lt())), a, in.Precise))
 			} else {
 				out = append(out, x.bin(bSub, x.zero(a.lt()), a))
 			}
@@ -238,32 +238,34 @@ func (x *fx) binary(in *ir.Inst) []lval {
 	a, b = bcast(a, n), bcast(b, n)
 	out := make([]lval, n)
 	for i := range out {
-		out[i] = x.scalarBin(in.Op, l, a[i], b[i])
+		out[i] = x.scalarBin(in.Op, l, a[i], b[i], in.Precise)
 	}
 	return out
 }
 
-func (x *fx) scalarBin(op ir.Op, l *ir.Type, a, b lval) lval {
+func (x *fx) scalarBin(op ir.Op, l *ir.Type, a, b lval, precise bool) lval {
 	fl := isFloat(l)
 	signed := l.Kind == ir.KInt && l.Signed
 	switch op {
 	case ir.OpAdd:
-		return x.bin(bAdd, a, b)
+		return x.fbin(bAdd, a, b, precise)
 	case ir.OpSub:
-		return x.bin(bSub, a, b)
+		return x.fbin(bSub, a, b, precise)
 	case ir.OpMul:
-		return x.bin(bMul, a, b)
+		return x.fbin(bMul, a, b, precise)
 	case ir.OpDiv:
 		switch {
 		case fl:
-			return x.bin(bSDiv, a, b)
+			return x.fbin(bSDiv, a, b, precise)
 		case signed:
 			return x.bin(bSDiv, a, b)
 		}
 		return x.bin(bUDiv, a, b)
 	case ir.OpRem:
 		switch {
-		case fl, signed:
+		case fl:
+			return x.fbin(bSRem, a, b, precise)
+		case signed:
 			return x.bin(bSRem, a, b)
 		}
 		return x.bin(bURem, a, b)

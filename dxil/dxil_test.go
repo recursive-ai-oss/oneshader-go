@@ -92,19 +92,19 @@ func TestModules(t *testing.T) {
 
 // golden holds the leading bytes of each module's SHA-256; it changes with the emitter.
 var golden = map[string]string{
-	"aggregate_copy":      "3e6e262e456e2122",
-	"calls_and_depth":     "5fbd889f1bc1ce03",
+	"aggregate_copy":      "0cd06c26b46a3ac9",
+	"calls_and_depth":     "d464ea5adee5c333",
 	"compute_structured":  "5bfaaeb062e22e0a",
 	"control_flow":        "7fc8da8955b54084",
 	"descriptors_atomics": "b4d0a7c9482a04fa",
 	"dot4_packed":         "5b7d527ea5fc3db8",
-	"intrinsics":          "0da4ab51c0d14085",
-	"matrices":            "6d294c0aaf5bd41f",
-	"pixel_textures":      "7bfabc509ba6bf7d",
-	"spec_constants":      "43ed838bf6bb9872",
-	"types_16_64":         "fd5321a8693f0d8b",
-	"vertex_cbuffer_push": "ec86c8b55e6bee23",
-	"wave_ops":            "120c0015dc897978",
+	"intrinsics":          "025fc890aa99ea81",
+	"matrices":            "b5fa16a9dfa3c1d3",
+	"pixel_textures":      "92ff5e9d4b5587a8",
+	"spec_constants":      "ef51f24b8072cb12",
+	"types_16_64":         "ac22efbeb188e7d1",
+	"vertex_cbuffer_push": "d1e39ad5676a45f4",
+	"wave_ops":            "6c84505e1d754ebf",
 }
 
 var _ = ir.OpAdd
