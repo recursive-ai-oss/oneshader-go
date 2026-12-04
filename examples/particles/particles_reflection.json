@@ -6,8 +6,8 @@
     {
       "name": "Frame",
       "kind": "ConstantBuffer",
-      "hlslType": "cbuffer",
-      "resourceType": "cbuffer",
+      "hlslType": "",
+      "resourceType": "",
       "count": 1,
       "stages": ["Compute"],
       "slots": [
@@ -192,11 +192,6 @@
       "stages": ["Compute"],
       "slots": [
         {
-          "target": "SpirV",
-          "set": 0,
-          "binding": 0
-        },
-        {
           "target": "Wgsl",
           "set": 0,
           "binding": 2
@@ -239,7 +234,7 @@
       "workgroupSize": [64, 1, 1],
       "inputs": [
         {
-          "name": "Step.id",
+          "name": "id",
           "semantic": "SV_DispatchThreadID",
           "semanticIndex": 0,
           "builtIn": "GlobalInvocationId",
