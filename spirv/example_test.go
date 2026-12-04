@@ -30,3 +30,16 @@ func Example() {
 	// Output:
 	// magic 0x7230203 version 0x10500
 }
+
+func ExampleFindImageFormat() {
+	f, _ := spirv.FindImageFormat("rgba8")
+	fmt.Println(f.Value, string(f.Class), f.Core)
+	f, _ = spirv.FindImageFormat("rg16ui")
+	fmt.Println(f.Value, string(f.Class), f.Core)
+	_, ok := spirv.FindImageFormat("bogus")
+	fmt.Println(ok)
+	// Output:
+	// 4 f true
+	// 36 u false
+	// false
+}
