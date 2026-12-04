@@ -43,6 +43,9 @@ def main():
     ap.add_argument("--filter", default="")
     ap.add_argument("--out", default="bench-result.json")
     a = ap.parse_args()
+    a.dxc, a.oneshader = os.path.abspath(a.dxc), os.path.abspath(a.oneshader)
+    a.spirv_val = a.spirv_val and os.path.abspath(a.spirv_val)
+    a.out = os.path.abspath(a.out)
     work = tempfile.mkdtemp(prefix="osbench")
     # A fresh copy of the corpus, so the first run of each row reads files the page cache has not seen this run.
     corpus = os.path.join(work, "corpus")

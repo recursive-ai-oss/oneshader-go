@@ -11,4 +11,4 @@ python3 bench/run.py --dxc /path/to/dxc --oneshader /tmp/oneshader --spirv-val /
 go test -run '^$' -bench CorpusSPIRV -benchmem -count 5 .
 ```
 
-Method, machine and numbers are in the repository README's performance section.
+`node.sh` does a whole publishable run (machine and load before, during and after; the process rows; the in-process rows) and expects `dxc`, its libraries and `spirv-val` under `.benchtools/`. `table.py` prints the README's summary table and `RESULTS.md`'s per-row table from its output. Method, machine and numbers are in the repository README's performance section; `RESULTS.md` is the per-row table of the published run.
