@@ -102,6 +102,9 @@ func deriveReflection(src string, c *config, lr *lower.Result) *Reflection {
 	if lr.Push != nil {
 		pc := PushConstant{Name: lr.Push.Name, Stages: stagesOf(lr.Push.Global)}
 		for _, t := range c.targets {
+			if t != TargetWGSL {
+				continue // SPIR-V reads push constants from the pipeline layout; MSL's slot is added by its back end
+			}
 			sl := Slot{Target: t}
 			if t == TargetWGSL {
 				set, binding, _ := wgsl.PushSlot(lr.Module)
