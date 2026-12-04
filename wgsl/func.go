@@ -545,7 +545,7 @@ func (fs *fstate) condBr(b *ir.Block, t *ir.Inst, fall *ir.Block) *ir.Block {
 	// "break if" that ends the continuing block, when no phi needs assigning on either edge.
 	if n := len(fs.frames); n > 0 && fs.frames[n-1].loop && fall != nil {
 		fr := fs.frames[n-1]
-		if fall == fr.cont && fr.breakIf == "" && !hasPhi(fr.cont) && fs.predCount(fr.cont) == 1 && fs.phisStayInside(fr) {
+		if fall == fr.cont && fr.breakIf == "" && !hasPhi(fr.cont) && fs.predCount(fr.cont) == 1 && fs.predCount(b) == 1 && fs.phisStayInside(fr) {
 			switch {
 			case then == fr.merge && els == fr.cont:
 				fr.breakIf, fr.exitFrom, fr.breakIfV = cond, b, b.Terminator().Args[0]
