@@ -128,8 +128,8 @@ type lbuild struct {
 	m  *lmodule
 	tt *typeTab
 
-	handleTy, resRetI32, resRetF32, cbufRetF32, cbufRetI32, dimsTy *ltype
-	resRet, cbufRet                                                map[*ltype]*ltype
+	handleTy, dimsTy *ltype
+	resRet, cbufRet  map[*ltype]*ltype
 }
 
 func newLBuild() *lbuild {

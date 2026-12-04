@@ -1,7 +1,6 @@
 package dxil
 
 import (
-	"math"
 	"strconv"
 )
 
@@ -38,7 +37,6 @@ type ltype struct {
 }
 
 func (t *ltype) isFloat() bool { return t.k == tHalf || t.k == tFloat || t.k == tDouble }
-func (t *ltype) isInt() bool   { return t.k == tInt }
 
 // typeTab interns types. Types are numbered in creation order, children before parents.
 type typeTab struct {
@@ -145,8 +143,7 @@ type lglobal struct {
 func (g *lglobal) lt() *ltype { return g.pt }
 
 type larg struct {
-	t  *ltype
-	id int
+	t *ltype
 }
 
 func (a *larg) lt() *ltype { return a.t }
@@ -298,8 +295,6 @@ func (m *lmodule) cf(t *ltype, bits uint64) *lconst {
 	m.consts[key] = c
 	return c
 }
-
-func (m *lmodule) f32(v float32) *lconst { return m.cf(m.tt.f32, uint64(math.Float32bits(v))) }
 
 func (m *lmodule) undef(t *ltype) *lconst {
 	key := "u" + strconv.Itoa(t.id)

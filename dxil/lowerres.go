@@ -60,7 +60,6 @@ type sigBind struct {
 	leaves []*ir.Type
 	obj    *memObj // shadow for outputs
 	skip   bool    // PointSize and similar: accepted and dropped
-	cs     int     // compute built-in component source
 }
 
 // regKey is the register class and space two ranges must not share.

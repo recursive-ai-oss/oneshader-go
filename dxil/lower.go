@@ -50,7 +50,6 @@ type place struct {
 	arr  lval // descriptor array index
 	desc bool // still on the descriptor array of a resource
 	nonU bool // the descriptor index is not uniform across the wave
-	flat int  // Input: leaf offset
 }
 
 type fx struct {
@@ -82,8 +81,6 @@ type fx struct {
 	outList []*sigBind
 	flags   uint64
 	needSM  int
-	hlsl16  bool
-	rets    []*linst
 }
 
 type phiFix struct {
