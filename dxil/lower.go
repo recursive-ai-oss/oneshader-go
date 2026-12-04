@@ -478,7 +478,7 @@ func (x *fx) scanWide() {
 		for _, in := range b.Insts {
 			switch in.Op {
 			case ir.OpAtomic, ir.OpAtomicCompEx:
-				if t := in.Args[0].Type(); t.Kind == ir.KPointer && t.Elem != nil && isWide(t.Elem) {
+				if t := in.Args[0].Type(); in.WideAtomic() || t.Kind == ir.KPointer && t.Elem != nil && isWide(t.Elem) {
 					x.need(6, "64-bit atomic operations")
 				}
 			}

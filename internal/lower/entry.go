@@ -323,9 +323,18 @@ func (ec *entryCtx) declare(name string, t layout.Type, sem string, f *layout.Fi
 	}
 	base, idx := splitSemantic(upperASCII(sem))
 	var g *ir.Global
-	if bs, ok := ec.builtinFor(sem, out); ok {
+	bs, isBuiltin := ec.builtinFor(sem, out)
+	if f != nil && f.Builtin == "PointSize" && out && ec.stage == ir.StageVertex {
+		// DXC's [[vk::builtin("PointSize")]]: gl_PointSize in SPIR-V, [[point_size]] in MSL; WGSL and DXIL have
+		// no such built-in (see the backends).
+		bs, isBuiltin = builtinSpec{ir.BuiltInPointSize, func(l *lowerer) *ir.Type { return l.ts.F32 }}, true
+	}
+	if isBuiltin {
 		g = l.m.AddGlobal(name, space, bs.t(l))
 		g.BuiltIn = bs.bi
+		if bs.bi == ir.BuiltInPointSize {
+			g.Semantic, g.SemanticIndex = base, idx // DXIL names the element after the member's semantic
+		}
 		if !out && ec.stage == ir.StageFragment && g.Pointee.ScalarOf() != nil && g.Pointee.ScalarOf().Kind == ir.KInt {
 			g.Flat = true // Vulkan 15.1.1: integer fragment inputs are flat, built-ins included
 		}

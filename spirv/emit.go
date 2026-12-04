@@ -144,6 +144,11 @@ type emitter struct {
 	globalID map[*ir.Global]uint32
 	specID   map[*ir.SpecConst]uint32
 	vmm      bool // Vulkan memory model
+	// wide maps a storage buffer used by 64-bit word-pair atomics to its second variable: the same binding
+	// seen as an array of 64-bit integers (SPIR-V cannot reinterpret a pointer), and wideOrder lists them in
+	// module order.
+	wide      map[*ir.Global]*ir.Global
+	wideOrder []*ir.Global
 
 	fs   *fstate
 	fids map[*ir.Func]uint32
@@ -321,6 +326,7 @@ func (e *emitter) run() []byte {
 			e.globalVar(g)
 		}
 	}
+	e.wideViews(funcs)
 	// functions are emitted callee first; a function's id exists before its body so calls can name it
 	fids := map[*ir.Func]uint32{}
 	e.fids = fids
@@ -549,4 +555,51 @@ func (e *emitter) spec(s *ir.SpecConst) uint32 {
 	e.name(id, s.Name)
 	e.specID[s] = id
 	return id
+}
+
+// wideViews declares, for each storage buffer that 64-bit word-pair atomics reach, a second variable at the
+// same binding whose block is an array of 64-bit integers, and marks both Aliased (SPIR-V 2.18.2: two
+// variables of one binding may overlap).
+func (e *emitter) wideViews(funcs []*ir.Func) {
+	for _, f := range funcs {
+		for _, b := range f.Blocks {
+			for _, in := range b.Insts {
+				if !in.WideAtomic() {
+					continue
+				}
+				g, _ := wideRoot(in)
+				if g == nil {
+					e.unsupported(in.Pos, "a 64-bit atomic on a byte-address buffer needs the buffer itself, not one passed to a function")
+					return
+				}
+				if e.wide[g] != nil {
+					continue
+				}
+				blk := e.ts.Struct("type.RWByteAddressBuffer.wide", []ir.Member{{Name: "data", Type: e.ts.Array(e.ts.U64, 0, 8), Offset: 0}}, true, 0)
+				v := &ir.Global{Name: g.Name + "_wide", Space: ir.SpaceStorage, Pointee: blk, Ptr: e.ts.Pointer(ir.SpaceStorage, blk),
+					Set: g.Set, Binding: g.Binding, Location: -1}
+				e.globalVar(v)
+				e.decorate(e.globalID[g], decAliased)
+				e.decorate(e.globalID[v], decAliased)
+				if e.wide == nil {
+					e.wide = map[*ir.Global]*ir.Global{}
+				}
+				e.wide[g] = v
+				e.wideOrder = append(e.wideOrder, g)
+			}
+		}
+	}
+}
+
+// wideRoot returns the buffer a word-pair atomic addresses and the word index it starts at.
+func wideRoot(in *ir.Inst) (*ir.Global, ir.Value) {
+	ch, ok := in.Args[0].(*ir.Inst)
+	if !ok || ch.Op != ir.OpAccessChain || len(ch.Args) != 3 {
+		return nil, nil
+	}
+	g, ok := ch.Args[0].(*ir.Global)
+	if !ok || g.Space != ir.SpaceStorage {
+		return nil, nil
+	}
+	return g, ch.Args[2]
 }

@@ -68,6 +68,11 @@ func (fc *fn) rvAs(e syntax.Expr, t layout.Type) ir.Value {
 }
 
 func (fc *fn) expr(e syntax.Expr) ir.Value {
+	if len(fc.sels) > 0 {
+		if v := fc.selUse(e); v != nil {
+			return fc.expandSel(e, v)
+		}
+	}
 	t := fc.tt(e)
 	if fc.l.err != nil {
 		return fc.undefOrNil(t)
@@ -151,6 +156,10 @@ func (fc *fn) literal(x *syntax.LiteralExpr) ir.Value {
 func (fc *fn) varPtr(v *sema.Var, at syntax.Node) (ir.Value, bool) {
 	if p, ok := fc.vars[v]; ok {
 		return p, true
+	}
+	if fc.sels[v] != nil {
+		fc.l.refuse(fc.b.Pos, "'%s' names one of several resources chosen by a branch; use it directly (t.Sample(...), t[i], or as an argument of a call), not copy or store it", v.Name)
+		return nil, false
 	}
 	if g, ok := fc.l.globals[v]; ok {
 		return g, true
@@ -904,11 +913,11 @@ func (fc *fn) assign(x *syntax.AssignExpr) ir.Value {
 		// A resource or sampler variable is a name for a binding: assignment rebinds it for the code that follows.
 		if ne, ok := x.Target.(*syntax.NameExpr); ok {
 			if v, ok := fc.body.Refs[ne].(*sema.Var); ok && (v.Kind == sema.VarLocal || v.Kind == sema.VarParam) {
-				if fc.nest > fc.nestOf[v] {
-					fc.l.refuse(fc.b.Pos, "a resource variable can only be rebound in the code that declares it, not inside a branch or loop; the binding must be known at compile time")
+				if _, tracked := fc.nestOf[v]; !tracked && fc.nest > 0 || tracked && fc.rigid > fc.rigidOf[v] {
+					fc.l.refuse(fc.b.Pos, "a resource variable can be rebound in an if, but not inside a loop or switch, or for a parameter inside any branch; the binding must be known at compile time")
 					return nil
 				}
-				fc.vars[v] = fc.handle(x.Value)
+				fc.bindHandle(v, x.Value)
 				return nil
 			}
 		}

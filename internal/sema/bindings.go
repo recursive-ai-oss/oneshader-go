@@ -35,6 +35,7 @@ func (c *checker) implicitGlobals() {
 		v.CBuffer = cb
 		cb.Members = append(cb.Members, v)
 		f := layout.Field{Name: v.Name, Type: v.Type}
+		c.externalMatrices(v.Type, modPacking(v.Mods), v.Span)
 		switch {
 		case v.Mods&syntax.ModRowMajor != 0:
 			f.Packing = layout.PackRowMajor

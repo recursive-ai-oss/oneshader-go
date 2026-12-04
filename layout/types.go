@@ -316,6 +316,8 @@ type Field struct {
 	Semantic string
 	// Location is an explicit [[vk::location]], nil if none.
 	Location *int
+	// Builtin names the stage built-in an explicit [[vk::builtin("...")]] selects ("PointSize"), "" if none.
+	Builtin string
 	// VertexFormat is a declared packed vertex format ("unorm8x4"), "" if none.
 	VertexFormat string
 	Interp       Interpolation

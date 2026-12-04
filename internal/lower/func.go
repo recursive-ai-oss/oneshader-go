@@ -25,6 +25,13 @@ type fn struct {
 	nest   int                // structured nesting depth (if, loops, switch) of the statement being lowered
 	// nestOf is the nesting depth where a rebindable resource variable was declared.
 	nestOf map[*sema.Var]int
+	// rigid counts the enclosing loops and switches; a resource variable can be rebound inside an if (the
+	// bindings merge at its end) but not inside these. rigidOf is the count where the variable was declared.
+	rigid   int
+	rigidOf map[*sema.Var]int
+	// hvars lists the local resource variables in declaration order; sels holds those bound to a selection.
+	hvars []*sema.Var
+	sels  map[*sema.Var]*resSel
 }
 
 // funcFor returns the IR function of a front-end function, scheduling its body.
@@ -298,16 +305,21 @@ func (fc *fn) declStmt(x *syntax.DeclStmt) {
 				fc.nestOf = map[*sema.Var]int{}
 			}
 			fc.nestOf[v] = fc.nest
+			if fc.rigidOf == nil {
+				fc.rigidOf = map[*sema.Var]int{}
+			}
+			fc.rigidOf[v] = fc.rigid
+			fc.hvars = append(fc.hvars, v)
 		}
 		if _, isRes := v.Type.(*layout.ResourceType); isRes {
 			if dc.Init != nil {
-				fc.vars[v] = fc.handle(dc.Init)
+				fc.bindHandle(v, dc.Init)
 			}
 			continue
 		}
 		if _, isSmp := v.Type.(*layout.SamplerType); isSmp {
 			if dc.Init != nil {
-				fc.vars[v] = fc.handle(dc.Init)
+				fc.bindHandle(v, dc.Init)
 			}
 			continue
 		}
@@ -364,27 +376,61 @@ func (fc *fn) ifStmt(x *syntax.IfStmt) {
 	if x.Else != nil {
 		els = fc.newBlock("else")
 	}
+	// Resource variables rebound in a branch name, after the if, whichever resource the branch taken chose.
+	nh := len(fc.hvars)
+	var before, afterThen []*resSel
+	var slot ir.Value
+	if nh > 0 {
+		before = fc.snapshot(nh)
+		slot = fc.condSlot(c)
+	}
 	fc.b.Selection(merge, hintOf(x.Attrs, false))
 	fc.b.CondBr(c, then, els)
 	fc.b.SetBlock(then)
 	fc.block(x.Then)
-	if !fc.term() {
+	thenEnds := fc.term()
+	if !thenEnds {
 		fc.b.Br(merge)
+	}
+	afterElse := before
+	elseEnds := false
+	if nh > 0 {
+		afterThen = fc.snapshot(nh)
+		fc.restore(before)
 	}
 	if x.Else != nil {
 		fc.b.SetBlock(els)
 		fc.block(x.Else)
-		if !fc.term() {
+		elseEnds = fc.term()
+		if !elseEnds {
 			fc.b.Br(merge)
+		}
+		if nh > 0 {
+			afterElse = fc.snapshot(nh)
 		}
 	}
 	fc.b.SetBlock(merge)
+	for i := 0; i < nh; i++ {
+		var m *resSel
+		switch {
+		case thenEnds && elseEnds:
+			continue
+		case thenEnds:
+			m = afterElse[i]
+		case elseEnds:
+			m = afterThen[i]
+		default:
+			m = fc.mergeSel(slot, afterThen[i], afterElse[i])
+		}
+		fc.setBinding(fc.hvars[i], m)
+	}
 }
 
 // loopShape lowers header/condition/body/continue blocks shared by the loops.
 func (fc *fn) loopShape(attrs []*syntax.Attribute, cond syntax.Expr, body syntax.Stmt, step syntax.Expr, bodyFirst bool) {
 	fc.nest++
-	defer func() { fc.nest-- }()
+	fc.rigid++
+	defer func() { fc.nest--; fc.rigid-- }()
 	header, condB, bodyB, cont, merge := fc.newBlock("loop"), fc.newBlock("cond"), fc.newBlock("body"), fc.newBlock("cont"), fc.newBlock("endloop")
 	fc.b.Br(header)
 	fc.b.SetBlock(header)
@@ -438,7 +484,8 @@ func (fc *fn) doWhile(x *syntax.DoWhileStmt) { fc.loopShape(x.Attrs, x.Cond, x.B
 
 func (fc *fn) switchStmt(x *syntax.SwitchStmt) {
 	fc.nest++
-	defer func() { fc.nest-- }()
+	fc.rigid++
+	defer func() { fc.nest--; fc.rigid-- }()
 	sel := fc.rv(x.Selector)
 	merge := fc.newBlock("endswitch")
 	var def *ir.Block

@@ -122,7 +122,10 @@ func (fc *fn) userCall(x *syntax.CallExpr, c *sema.Callee) ir.Value {
 
 func (fc *fn) castOrConstruct(x syntax.Expr, inner syntax.Expr) ir.Value {
 	t := fc.tt(x)
-	if _, isStruct := t.(*layout.Struct); isStruct {
+	if st, isStruct := t.(*layout.Struct); isStruct {
+		if k, _, _, ok := scalarShape(fc.tt(inner)); ok && k == 1 {
+			return fc.broadcastStruct(st, inner)
+		}
 		return fc.rv(inner)
 	}
 	if fc.l.handleParamType(t) != nil {
@@ -135,6 +138,43 @@ func (fc *fn) castOrConstruct(x syntax.Expr, inner syntax.Expr) ir.Value {
 		return fc.handle(inner)
 	}
 	return fc.rvAs(inner, t)
+}
+
+// maxBroadcastElems bounds the elements a scalar-to-struct cast spells out one by one.
+const maxBroadcastElems = 4096
+
+// broadcastStruct lowers (S)scalar: HLSL converts the scalar to every member in turn. A constant zero is
+// the null value of S, which every backend writes as a zero initializer.
+func (fc *fn) broadcastStruct(st *layout.Struct, inner syntax.Expr) ir.Value {
+	if c := fc.body.Consts[inner]; c != nil && !c.Spec && intOf(c) == 0 && floatOf(c) == 0 {
+		return fc.l.zero(fc.it(st))
+	}
+	budget := maxBroadcastElems
+	v := fc.rv(inner)
+	return fc.fillFrom(st, v, fc.tt(inner), &budget)
+}
+
+// fillFrom converts the scalar v to every member of t.
+func (fc *fn) fillFrom(t layout.Type, v ir.Value, from layout.Type, budget *int) ir.Value {
+	if *budget--; *budget < 0 {
+		fc.l.fail(coreSpan{}, "a scalar cast to a type with more than %d members is not supported; build the value with an initializer list", maxBroadcastElems)
+		return fc.undef(t)
+	}
+	switch x := t.(type) {
+	case *layout.Struct:
+		parts := make([]ir.Value, len(x.Fields))
+		for i := range x.Fields {
+			parts[i] = fc.fillFrom(x.Fields[i].Type, v, from, budget)
+		}
+		return fc.b.Construct(fc.it(t), parts...)
+	case *layout.ArrayType:
+		parts := make([]ir.Value, x.Length)
+		for i := range parts {
+			parts[i] = fc.fillFrom(x.Elem, v, from, budget)
+		}
+		return fc.b.Construct(fc.it(t), parts...)
+	}
+	return fc.conv(v, from, t)
 }
 
 // construct builds t from constructor arguments: scalars are flattened and converted to the element type.
@@ -293,6 +333,9 @@ func (fc *fn) intrinsic(x *syntax.CallExpr, c *sema.Callee) ir.Value {
 	case "mul":
 		return fc.mul(x, ret)
 	case "transpose":
+		if v := fc.rv(x.Args[0]); v.Type().Kind == ir.KArray {
+			return fc.intTranspose(v)
+		}
 		return fc.b.Un(ir.OpTranspose, fc.rv(x.Args[0]))
 	case "all", "any":
 		v := fc.rvAs(x.Args[0], layout.Vector(layout.Scalar(layout.Bool), vecN(fc.tt(x.Args[0]))))
@@ -483,7 +526,81 @@ func (fc *fn) mul(x *syntax.CallExpr, ret layout.Type) ir.Value {
 		}
 		return fc.intDot(a, b)
 	}
+	if a.Type().Kind == ir.KArray || b.Type().Kind == ir.KArray {
+		return fc.intMatMul(a, b)
+	}
 	return fc.b.Bin(ir.OpMatMul, a, b)
+}
+
+// An integer matrix is an array of row vectors, which SPIR-V's matrix instructions cannot multiply, so the
+// products and the transpose are written out row by row.
+
+// splatOf makes a vector of n copies of the scalar s.
+func (fc *fn) splatOf(s ir.Value, n int) ir.Value {
+	parts := make([]ir.Value, n)
+	for i := range parts {
+		parts[i] = s
+	}
+	return fc.b.Construct(fc.m().Types.Vector(s.Type(), n), parts...)
+}
+
+// intMatMul is mul for integer matrices and vectors: matrix times matrix, vector times matrix, matrix times vector.
+func (fc *fn) intMatMul(a, b ir.Value) ir.Value {
+	at, bt := a.Type(), b.Type()
+	rowsOf := func(m ir.Value) []ir.Value {
+		out := make([]ir.Value, m.Type().N)
+		for i := range out {
+			out[i] = fc.b.Extract(m, int64(i))
+		}
+		return out
+	}
+	// combine returns sum over k of coeff[k] * rows[k], a vector of the rows' width.
+	combine := func(coeff []ir.Value, rows []ir.Value) ir.Value {
+		var sum ir.Value
+		for k, r := range rows {
+			t := fc.b.Bin(ir.OpMul, fc.splatOf(coeff[k], r.Type().N), r)
+			if sum == nil {
+				sum = t
+			} else {
+				sum = fc.b.Bin(ir.OpAdd, sum, t)
+			}
+		}
+		return sum
+	}
+	switch {
+	case at.Kind == ir.KArray && bt.Kind == ir.KArray:
+		brows := rowsOf(b)
+		out := make([]ir.Value, at.N)
+		for i, ar := range rowsOf(a) {
+			out[i] = combine(fc.scalars(ar), brows)
+		}
+		return fc.b.Construct(fc.m().Types.Array(brows[0].Type(), len(out), 0), out...)
+	case at.Kind == ir.KVector:
+		return combine(fc.scalars(a), rowsOf(b))
+	default: // matrix times vector
+		rows := rowsOf(a)
+		parts := make([]ir.Value, len(rows))
+		for i, r := range rows {
+			parts[i] = fc.intDot(r, b)
+		}
+		return fc.b.Construct(fc.m().Types.Vector(b.Type().Elem, len(parts)), parts...)
+	}
+}
+
+// intTranspose is transpose for an integer matrix.
+func (fc *fn) intTranspose(m ir.Value) ir.Value {
+	t := m.Type()
+	rows, cols := t.N, t.Elem.N
+	sc := fc.scalars(m)
+	out := make([]ir.Value, cols)
+	for j := range out {
+		col := make([]ir.Value, rows)
+		for i := range col {
+			col[i] = sc[i*cols+j]
+		}
+		out[j] = fc.b.Construct(fc.m().Types.Vector(t.Elem.Elem, rows), col...)
+	}
+	return fc.b.Construct(fc.m().Types.Array(out[0].Type(), cols, 0), out...)
 }
 
 func (fc *fn) interlocked(x *syntax.CallExpr, name string) ir.Value {

@@ -700,6 +700,29 @@ func (m *Module) inferAtomic(in *Inst) (*Type, error) {
 		}
 	}
 	p := a[0].Type()
+	if wide := in.WideAtomic(); wide {
+		// A 64-bit atomic on the pair of 32-bit words at a byte-address buffer's word index (Imm[0] = 2): the
+		// pointer is to the first word, the operands and the result are 64-bit.
+		if in.Op != OpAtomic && in.Op != OpAtomicCompEx {
+			return nil, fmt.Errorf("%s has no 64-bit word-pair form", in.Op)
+		}
+		if p.Kind != KPointer || p.Elem.Kind != KInt || p.Elem.Width != 32 || p.Space != SpaceStorage {
+			return nil, fmt.Errorf("a 64-bit word-pair %s needs a pointer to a 32-bit integer in a storage buffer, has %s", in.Op, p)
+		}
+		w := a[1].Type()
+		if w.Kind != KInt || w.Width != 64 {
+			return nil, fmt.Errorf("a 64-bit word-pair %s needs 64-bit integer operands, has %s", in.Op, w)
+		}
+		for _, v := range a[1:] {
+			if v.Type() != w {
+				return nil, fmt.Errorf("%s operand of type %s, target is %s", in.Op, v.Type(), w)
+			}
+		}
+		if in.Op == OpAtomic && AtomicKind(in.Kind) >= numAtomics {
+			return nil, fmt.Errorf("unknown atomic kind %d", in.Kind)
+		}
+		return w, nil
+	}
 	if p.Kind != KPointer || p.Elem.Kind != KInt || (p.Elem.Width != 32 && p.Elem.Width != 64) {
 		return nil, fmt.Errorf("%s needs a pointer to a 32- or 64-bit integer, has %s", in.Op, p)
 	}
