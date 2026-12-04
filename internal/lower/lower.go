@@ -1,0 +1,143 @@
+// Package lower turns the checked syntax tree of internal/sema into an ir.Module.
+//
+// Every local variable and parameter lives in an alloca (the optimizer promotes them); expressions
+// are evaluated to SSA values or, for assignable places, to pointers. Entry points get a void wrapper
+// that reads stage inputs, calls the HLSL function and writes stage outputs, so the IR entry points
+// have no parameters, as ir requires.
+package lower
+
+import (
+	"fmt"
+
+	"recursiveai.org/go/oneshader/internal/core"
+	"recursiveai.org/go/oneshader/internal/sema"
+	"recursiveai.org/go/oneshader/ir"
+	"recursiveai.org/go/oneshader/layout"
+	"recursiveai.org/go/oneshader/syntax"
+)
+
+// Options configure Lower.
+type Options struct {
+	Enable16BitTypes bool
+	MatrixPacking    layout.MatrixPacking
+	// EntryPoints, when not empty, restricts lowering to the named entry points.
+	EntryPoints []string
+}
+
+// Resource is a lowered global resource: the IR global and what reflection needs to know.
+type Resource struct {
+	Var     *sema.Var // nil for a constant buffer block
+	CBuffer *sema.CBuffer
+	Name    string
+	Global  *ir.Global
+	Counter *ir.Global // the hidden counter of an append/consume buffer
+	Layout  layout.Type
+	Rules   layout.Rules
+}
+
+// Result is a lowered module with the side tables reflection reads.
+type Result struct {
+	Module    *ir.Module
+	Resources []*Resource // in declaration order
+	Push      *Resource
+	// Entries pairs each IR entry point with its source entry point, in declaration order.
+	Entries []EntryInfo
+}
+
+// EntryInfo ties an IR entry point to its HLSL entry.
+type EntryInfo struct {
+	IR     *ir.EntryPoint
+	Source *sema.Entry
+	Inputs, Outputs []*ir.Global
+	// InSems and OutSems describe the stage variables in the order of Inputs and Outputs.
+	InSems, OutSems []SemInfo
+}
+
+// SemInfo is what reflection reports about one stage variable.
+type SemInfo struct {
+	Name     string
+	Semantic string
+	Index    int
+	Type     layout.Type
+	Format   string
+	Offset   int
+}
+
+type lowerer struct {
+	info *sema.Info
+	opts Options
+	bag  *core.Bag
+	m    *ir.Module
+	ts   *ir.Types
+	res  *Result
+
+	tcache   map[layout.Type]*ir.Type
+	scache   map[*layout.Struct]*ir.Type
+	globals  map[*sema.Var]*ir.Global
+	cbGlobal map[*sema.Var]cbRef
+	funcs    map[*sema.Func]*ir.Func
+	pending  []*sema.Func
+	specs    map[*sema.Var]*ir.SpecConst
+	err      error
+}
+
+type cbRef struct {
+	g   *ir.Global
+	idx int
+}
+
+// Lower builds the IR for every entry point of the checked file. Errors are reported to bag.
+func Lower(info *sema.Info, opts Options, bag *core.Bag) (res *Result, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			bag.Add(core.Diagnostic{Severity: core.Error, Code: core.SemInternal, Message: fmt.Sprintf("internal error while lowering: %v", r)})
+			res, err = nil, fmt.Errorf("lower: internal error: %v", r)
+		}
+	}()
+	l := &lowerer{info: info, opts: opts, bag: bag, m: ir.NewModule(), tcache: map[layout.Type]*ir.Type{}, scache: map[*layout.Struct]*ir.Type{},
+		globals: map[*sema.Var]*ir.Global{}, cbGlobal: map[*sema.Var]cbRef{}, funcs: map[*sema.Func]*ir.Func{}, specs: map[*sema.Var]*ir.SpecConst{}}
+	l.ts = l.m.Types
+	l.res = &Result{Module: l.m}
+	l.declareGlobals()
+	for _, e := range info.Entries {
+		if len(opts.EntryPoints) > 0 && !contains(opts.EntryPoints, e.Name) {
+			continue
+		}
+		l.lowerEntry(e)
+		if l.err != nil {
+			break
+		}
+	}
+	for len(l.pending) > 0 && l.err == nil {
+		f := l.pending[0]
+		l.pending = l.pending[1:]
+		l.lowerFunc(f)
+	}
+	if l.err != nil {
+		return nil, l.err
+	}
+	return l.res, nil
+}
+
+func contains(s []string, x string) bool {
+	for _, v := range s {
+		if v == x {
+			return true
+		}
+	}
+	return false
+}
+
+// fail records the first internal failure; lowering stops after it.
+func (l *lowerer) fail(sp core.Span, format string, a ...any) {
+	if l.err != nil {
+		return
+	}
+	msg := fmt.Sprintf(format, a...)
+	l.bag.Add(core.Diagnostic{Severity: core.Error, Code: core.SemInternal, Message: msg, Span: sp})
+	l.err = fmt.Errorf("lower: %s", msg)
+}
+
+func pos(sp core.Span) ir.Pos { return ir.Pos{Line: sp.Line, Col: sp.Column} }
+
+var _ = syntax.ModStatic

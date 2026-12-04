@@ -23,6 +23,11 @@ type Result struct {
 	// parser recovered.
 	Unit *syntax.Unit
 
+	// Blobs holds the compiled code, one per entry point and target, entry points in source order.
+	Blobs []Blob
+	// Reflection describes the shader's interface; nil unless a target was selected and the compile succeeded.
+	Reflection *Reflection
+
 	info *sema.Info
 }
 
@@ -132,7 +137,7 @@ func compile(src []byte, c *config) (*Result, error) {
 			bag.Add(Diagnostic{Severity: SeverityError, Code: CodeTargetNotAvailable,
 				Message: "target " + strconv.Itoa(int(t)) + " is not one of TargetSPIRV, TargetMSL or TargetWGSL",
 				Span:    Span{File: c.name, Line: 1, Column: 1}})
-		} else {
+		} else if t != TargetSPIRV {
 			bag.Add(Diagnostic{Severity: SeverityError, Code: CodeNotImplemented,
 				Message: t.String() + " output is not available yet; leave WithTargets out to check the source only",
 				Span:    Span{File: c.name, Line: 1, Column: 1}})
@@ -151,6 +156,9 @@ func compile(src []byte, c *config) (*Result, error) {
 	res.Unit = syntax.Parse(pre.Tokens, bag, lim.MaxNesting)
 	if !bag.HasErrors() {
 		res.info = sema.Check(res.Unit, bag, sema.Options{Enable16BitTypes: c.enable16, DefaultMatrixPacking: c.packing})
+	}
+	if res.info != nil && !bag.HasErrors() {
+		generate(res, c, bag)
 	}
 	res.Diagnostics = bag.Items
 	if res.Success() {
