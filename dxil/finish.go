@@ -22,6 +22,7 @@ func (x *fx) finish() []byte {
 	sm := x.needSM
 	si.minor = max(sm, x.o.ShaderModel)
 	x.dropDeadInputs()
+	x.dropUnusedDecls()
 	x.computeDeps()
 	if x.wideUAVLoad && x.bindingHandles() {
 		x.flags |= 1 << 13
@@ -337,4 +338,28 @@ func pureCall(name string) bool {
 		}
 	}
 	return false
+}
+
+// dropUnusedDecls removes the dx.op declarations no call refers to any more: the validator rejects an unused external function.
+func (x *fx) dropUnusedDecls() {
+	m := x.b.m
+	used := map[*lfunc]bool{}
+	for _, f := range m.funcs {
+		for _, b := range f.blocks {
+			for _, in := range b.insts {
+				if in.k == kCall && in.callee != nil {
+					used[in.callee] = true
+				}
+			}
+		}
+	}
+	kept := m.funcs[:0]
+	for _, f := range m.funcs {
+		if f.proto && !used[f] && strings.HasPrefix(f.name, "dx.op.") {
+			delete(m.decls, f.name)
+			continue
+		}
+		kept = append(kept, f)
+	}
+	m.funcs = kept
 }

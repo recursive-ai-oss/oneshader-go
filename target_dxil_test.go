@@ -275,3 +275,27 @@ void CSMain(uint3 t : SV_GroupThreadID) {
 		}
 	}
 }
+
+// A structure copied from a buffer loads every member; a member nobody reads loses its load, and when that was the last
+// use of an operation the module must not declare it either (the validator rejects unused external functions).
+func TestDXILUnusedLoadDeclaration(t *testing.T) {
+	src := `
+struct Item { float4 a; uint mode; float pad; };
+[[vk::binding(0, 0)]] StructuredBuffer<Item> items;
+[[vk::binding(1, 0)]] RWStructuredBuffer<float> outv;
+[shader("compute")]
+[numthreads(1, 1, 1)]
+void main() { Item s = items[0]; outv[0] = s.a.x; }
+`
+	res, err := Compile([]byte(src), WithName("d.hlsl"), WithTargets(TargetDXIL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, ok := res.Find("main", TargetDXIL)
+	if !ok {
+		t.Fatal("no DXIL blob")
+	}
+	if msg := dxilCheck(t, b.Data); msg != "" {
+		t.Fatalf("dxv: %s", msg)
+	}
+}
