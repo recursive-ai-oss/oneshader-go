@@ -203,6 +203,8 @@ const (
 	IntrFirstBitHigh
 	IntrPackHalf2x16
 	IntrUnpackHalf2x16
+	IntrDot4AddI8Packed // dot4add_i8packed(a u32, b u32, acc i32) i32: four signed bytes of a and b multiplied pairwise, summed with acc
+	IntrDot4AddU8Packed // dot4add_u8packed(a u32, b u32, acc u32) u32, with unsigned bytes
 	numIntrinsics
 )
 
@@ -210,7 +212,7 @@ var intrNames = [...]string{"abs", "sign", "floor", "ceil", "round", "trunc", "f
 	"pow", "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "sinh", "cosh", "tanh", "min", "max", "clamp", "lerp", "step",
 	"smoothstep", "fma", "length", "distance", "cross", "normalize", "reflect", "refract", "faceforward", "determinant", "inverse",
 	"radians", "degrees", "isnan", "isinf", "countbits", "reversebits", "firstbitlow", "firstbithigh", "packhalf2x16",
-	"unpackhalf2x16"}
+	"unpackhalf2x16", "dot4add_i8packed", "dot4add_u8packed"}
 
 func (i Intrinsic) String() string {
 	if int(i) < len(intrNames) {

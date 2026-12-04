@@ -648,6 +648,15 @@ func (m *Module) inferIntrinsic(in *Inst) (*Type, error) {
 			return nil, fmt.Errorf("%s needs 32-bit integer operands, has %s", k, x)
 		}
 		return x, nil
+	case IntrDot4AddI8Packed, IntrDot4AddU8Packed:
+		acc := ts.I32
+		if k == IntrDot4AddU8Packed {
+			acc = ts.U32
+		}
+		if a[0].Type() != ts.U32 || a[1].Type() != ts.U32 || a[2].Type() != acc {
+			return nil, fmt.Errorf("%s needs (u32, u32, %s)", k, acc)
+		}
+		return acc, nil
 	case IntrPackHalf2x16:
 		if x != ts.Vector(ts.F32, 2) {
 			return nil, fmt.Errorf("packhalf2x16 needs vec(f32,2)")
@@ -1007,7 +1016,7 @@ var intrArity = func() (t [numIntrinsics]uint8) {
 	for _, k := range []Intrinsic{IntrPow, IntrAtan2, IntrMin, IntrMax, IntrStep, IntrDistance, IntrCross, IntrReflect} {
 		t[k] = 2
 	}
-	for _, k := range []Intrinsic{IntrClamp, IntrLerp, IntrSmoothstep, IntrFma, IntrFaceForward, IntrRefract} {
+	for _, k := range []Intrinsic{IntrClamp, IntrLerp, IntrSmoothstep, IntrFma, IntrFaceForward, IntrRefract, IntrDot4AddI8Packed, IntrDot4AddU8Packed} {
 		t[k] = 3
 	}
 	return t
