@@ -43,6 +43,8 @@ type Member struct {
 	Offset int
 	// Layout is the member's own layout.
 	Layout *Layout
+	// Bits lists the bit-fields a storage unit holds (the member is named after the first); nil for an ordinary member.
+	Bits []BitField
 }
 
 // Layout is the byte layout of a type: size and alignment in bytes plus, by kind, member offsets, array
@@ -227,9 +229,10 @@ func (c *computer) of(t Type, packing MatrixPacking, depth int) (*Layout, error)
 func (c *computer) structOf(s *Struct, packing MatrixPacking, depth int) (*Layout, error) {
 	offset, align := 0, 1
 	explicit := false
-	members := make([]Member, 0, len(s.Fields))
-	for i := range s.Fields {
-		f := &s.Fields[i]
+	slots := s.Slots()
+	members := make([]Member, 0, len(slots))
+	for i, sl := range slots {
+		f := &s.Fields[sl.Field]
 		pk := packing
 		switch f.Packing {
 		case PackRowMajor:
@@ -245,7 +248,7 @@ func (c *computer) structOf(s *Struct, packing MatrixPacking, depth int) (*Layou
 			}
 			return nil, err
 		}
-		if m.Unsized && i != len(s.Fields)-1 {
+		if m.Unsized && i != len(slots)-1 {
 			return c.fail(s, f.Name, "a runtime array must be the last member")
 		}
 		off := c.place(m, offset)
@@ -256,7 +259,7 @@ func (c *computer) structOf(s *Struct, packing MatrixPacking, depth int) (*Layou
 			}
 			explicit = true
 		}
-		members = append(members, Member{Name: f.Name, Offset: off, Layout: m})
+		members = append(members, Member{Name: f.Name, Offset: off, Layout: m, Bits: sl.Bits})
 		offset = off + m.Size
 		if m.Align > align {
 			align = m.Align

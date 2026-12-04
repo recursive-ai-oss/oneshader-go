@@ -135,7 +135,8 @@ func (fc *fn) fieldPtr(ptr ir.Value, v *sema.Var) ir.Value {
 	if v.Owner != nil {
 		ptr = fc.upPtr(ptr, fc.l.irType(v.Owner.Type))
 	}
-	return fc.b.Chain(ptr, fc.m().Int(int32(v.Index)))
+	slot, _ := fc.l.slotRef(v)
+	return fc.b.Chain(ptr, fc.m().Int(int32(slot)))
 }
 
 // fieldValue extracts field v from a struct value, reaching through base members.
@@ -143,5 +144,9 @@ func (fc *fn) fieldValue(base ir.Value, v *sema.Var) ir.Value {
 	if v.Owner != nil {
 		base = fc.upValue(base, fc.l.irType(v.Owner.Type))
 	}
-	return fc.b.Extract(base, int64(v.Index))
+	slot, bf := fc.l.slotRef(v)
+	if bf != nil {
+		return fc.bitRead(fc.b.Extract(base, int64(slot)), bf)
+	}
+	return fc.b.Extract(base, int64(slot))
 }

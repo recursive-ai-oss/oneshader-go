@@ -162,10 +162,7 @@ func (fc *fn) fillFrom(t layout.Type, v ir.Value, from layout.Type, budget *int)
 	}
 	switch x := t.(type) {
 	case *layout.Struct:
-		parts := make([]ir.Value, len(x.Fields))
-		for i := range x.Fields {
-			parts[i] = fc.fillFrom(x.Fields[i].Type, v, from, budget)
-		}
+		parts := fc.structParts(x, func(i int) ir.Value { return fc.fillFrom(x.Fields[i].Type, v, from, budget) })
 		return fc.b.Construct(fc.it(t), parts...)
 	case *layout.ArrayType:
 		parts := make([]ir.Value, x.Length)
@@ -206,12 +203,18 @@ func (fc *fn) construct(t layout.Type, args []syntax.Expr) ir.Value {
 		return fc.build(t, sc, fc.it(e))
 	case *layout.Struct:
 		ms := fc.it(t)
-		var parts []ir.Value
+		vals := make([]ir.Value, len(x.Fields))
 		for i, a := range args {
 			if i < len(x.Fields) {
-				parts = append(parts, fc.rvAs(a, x.Fields[i].Type))
+				vals[i] = fc.rvAs(a, x.Fields[i].Type)
 			}
 		}
+		parts := fc.structParts(x, func(i int) ir.Value {
+			if vals[i] == nil {
+				return fc.l.zero(fc.it(x.Fields[i].Type))
+			}
+			return vals[i]
+		})
 		return fc.b.Construct(ms, parts...)
 	case *layout.ArrayType:
 		var parts []ir.Value
@@ -243,14 +246,12 @@ func (fc *fn) initValue(e syntax.Expr, t layout.Type) ir.Value {
 	}
 	switch x := t.(type) {
 	case *layout.Struct:
-		parts := make([]ir.Value, len(x.Fields))
-		for i, f := range x.Fields {
+		parts := fc.structParts(x, func(i int) ir.Value {
 			if i < len(il.Elems) {
-				parts[i] = fc.initValue(il.Elems[i], f.Type)
-			} else {
-				parts[i] = fc.l.zero(fc.it(f.Type))
+				return fc.initValue(il.Elems[i], x.Fields[i].Type)
 			}
-		}
+			return fc.l.zero(fc.it(x.Fields[i].Type))
+		})
 		return fc.b.Construct(fc.it(t), parts...)
 	case *layout.ArrayType:
 		parts := make([]ir.Value, x.Length)

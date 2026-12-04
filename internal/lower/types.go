@@ -85,8 +85,10 @@ func (l *lowerer) irType1(t layout.Type) *ir.Type {
 			return s
 		}
 		// Register a placeholder-free definition: members first (structs cannot contain themselves).
-		ms := make([]ir.Member, len(x.Fields))
-		for i, f := range x.Fields {
+		slots := x.Slots()
+		ms := make([]ir.Member, len(slots))
+		for i, sl := range slots {
+			f := x.Fields[sl.Field]
 			ms[i] = ir.Member{Name: f.Name, Type: l.irType(f.Type), Offset: -1}
 		}
 		s := ts.Struct(x.Name, ms, false, 0)
@@ -331,7 +333,12 @@ func (l *lowerer) declareGlobals() {
 		}
 		done[cb] = true
 		t := l.laidOut(cb.Layout)
-		g := l.m.AddGlobal(cb.Name, ir.SpaceUniform, t)
+		space, rules := ir.SpaceUniform, layout.RulesConstant
+		if cb.IsTBuffer {
+			space, rules = ir.SpaceStorage, layout.RulesStorage
+		}
+		g := l.m.AddGlobal(cb.Name, space, t)
+		g.NonWritable = cb.IsTBuffer
 		set, bind := bindingOf(cb.VkBinding, cb.Register)
 		g.Set, g.Binding = set, bind
 		if cb.Decl != nil {
@@ -340,7 +347,7 @@ func (l *lowerer) declareGlobals() {
 		for i, mv := range cb.Members {
 			l.cbGlobal[mv] = cbRef{g, i}
 		}
-		l.res.Resources = append(l.res.Resources, &Resource{CBuffer: cb, Name: cb.Name, Global: g, Layout: cb.Struct, Rules: layout.RulesConstant})
+		l.res.Resources = append(l.res.Resources, &Resource{CBuffer: cb, Name: cb.Name, Global: g, Layout: cb.Struct, Rules: rules})
 	}
 	// Constant buffers and resources go in declaration order: a cbuffer sits where its first member is declared.
 	for _, v := range l.info.Globals {

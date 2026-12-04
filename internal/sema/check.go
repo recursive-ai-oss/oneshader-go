@@ -441,7 +441,21 @@ func (c *checker) structVar(ms *scope, st *Struct, v *syntax.VarDecl, fields []l
 		c.fieldAnnotations(ms, v, dc, &f)
 		if dc.BitWidth != nil {
 			fc := c.initCtx(ms)
-			fc.constIntExpr(dc.BitWidth, "bit-field width")
+			if w, ok := fc.constIntExpr(dc.BitWidth, "bit-field width"); ok {
+				st, isInt := t.(*layout.ScalarType)
+				bits := 0
+				if isInt && st.IsInteger() && !st.IsLiteral() {
+					bits = 8 * st.StorageBytes(false)
+				}
+				switch {
+				case bits == 0 && t != tErr:
+					c.errorf(diag.CodeBadType, dc.Name.Span, "bit-field '%s' must have an integer type (int, uint, int16_t, uint16_t, int64_t or uint64_t), not %s", name, t.String())
+				case bits > 0 && (w < 1 || w > int64(bits)):
+					c.errorf(diag.CodeBadType, dc.Name.Span, "bit-field '%s' has width %d; the width of a %s bit-field is from 1 to %d", name, w, t.String(), bits)
+				default:
+					f.BitWidth = int(w)
+				}
+			}
 		}
 		vr := &Var{Name: name, Type: t, Kind: VarField, Mods: v.Mods, Span: dc.Name.Span, Decl: dc, Owner: st, Index: len(fields),
 			Semantic: f.Semantic}

@@ -321,6 +321,9 @@ type Field struct {
 	// VertexFormat is a declared packed vertex format ("unorm8x4"), "" if none.
 	VertexFormat string
 	Interp       Interpolation
+	// BitWidth is the width in bits of a bit-field ("uint a : 3"), 0 for an ordinary member. Bit-fields of one
+	// integer type share a storage unit; see Struct.Slots.
+	BitWidth int
 }
 
 // Struct is a structure type. It is nominal and may be completed after construction (SetFields) so that
@@ -329,6 +332,84 @@ type Struct struct {
 	Name   string
 	Fields []Field
 	Info   any
+}
+
+// BitField places one bit-field inside its storage unit.
+type BitField struct {
+	// Field is the index of the bit-field in Struct.Fields.
+	Field int
+	// Shift is the position of the lowest bit of the field in the unit; Width is its width in bits.
+	Shift, Width int
+}
+
+// Slot is one stored member of a struct: an ordinary field, or a storage unit holding the bit-fields in Bits.
+// A unit has the type of its bit-fields and is named after the first one.
+type Slot struct {
+	// Field is the index of the field, or of the first bit-field of a unit.
+	Field int
+	// Bits lists the bit-fields of a unit in declaration order; it is nil for an ordinary field.
+	Bits []BitField
+}
+
+// bitUnitBits is the size in bits of the unit a bit-field of type t lives in.
+func bitUnitBits(t Type) int {
+	if s, ok := t.(*ScalarType); ok && s.IsInteger() && !s.IsLiteral() {
+		return 8 * s.StorageBytes(false)
+	}
+	return 0
+}
+
+// Slots returns the stored members of the struct in order: consecutive bit-fields of one integer type share a
+// unit from the lowest bit up, and a field of another type, or one that does not fit in the bits left, starts a
+// new unit; everything else is a slot of its own. A struct without bit-fields has one slot per field.
+func (s *Struct) Slots() []Slot {
+	out := make([]Slot, 0, len(s.Fields))
+	used := 0
+	for i := range s.Fields {
+		f := &s.Fields[i]
+		if f.BitWidth <= 0 {
+			out = append(out, Slot{Field: i})
+			continue
+		}
+		bits := bitUnitBits(f.Type)
+		if n := len(out); n > 0 && out[n-1].Bits != nil && used+f.BitWidth <= bits &&
+			s.Fields[out[n-1].Field].Type.(*ScalarType).ScalarKind() == f.Type.(*ScalarType).ScalarKind() {
+			out[n-1].Bits = append(out[n-1].Bits, BitField{Field: i, Shift: used, Width: f.BitWidth})
+			used += f.BitWidth
+			continue
+		}
+		out = append(out, Slot{Field: i, Bits: []BitField{{Field: i, Width: f.BitWidth}}})
+		used = f.BitWidth
+	}
+	return out
+}
+
+// SlotOf returns the index in Slots of the slot holding field i and, for a bit-field, its place in the unit.
+func (s *Struct) SlotOf(i int) (slot int, bf *BitField) {
+	for n, sl := range s.Slots() {
+		if sl.Bits == nil {
+			if sl.Field == i {
+				return n, nil
+			}
+			continue
+		}
+		for k := range sl.Bits {
+			if sl.Bits[k].Field == i {
+				return n, &sl.Bits[k]
+			}
+		}
+	}
+	return -1, nil
+}
+
+// HasBitFields reports whether any field is a bit-field.
+func (s *Struct) HasBitFields() bool {
+	for i := range s.Fields {
+		if s.Fields[i].BitWidth > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // NewStruct returns a struct type with the given fields (which may be nil and set later).

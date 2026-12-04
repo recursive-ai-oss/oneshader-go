@@ -76,6 +76,7 @@ type SemInfo struct {
 }
 
 type lowerer struct {
+	slotCache  map[*sema.Var]slotRefVal
 	funcNames  map[string]bool    // names of the module's functions, so a new name is found without a scan
 	suffix     map[string]int     // the last numeric suffix uniqueName gave each base name
 	funcSeen   int                // how many of the module functions funcNames covers

@@ -269,7 +269,12 @@ func (c *checker) declareCBuffer(sc *scope, d *syntax.CBufferDecl) {
 			}
 		}
 	}
-	lay, err := layout.Compute(st, layout.RulesConstant, opts)
+	// A tbuffer is a read-only storage buffer on Vulkan, laid out like a structured-buffer element.
+	rules := layout.RulesConstant
+	if d.IsTBuffer {
+		rules = layout.RulesStorage
+	}
+	lay, err := layout.Compute(st, rules, opts)
 	if err != nil {
 		var le *layout.Error
 		sp := d.Span()
