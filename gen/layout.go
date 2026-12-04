@@ -210,13 +210,13 @@ func (g *generator) emitLayouts(u unit) error {
 	}
 	if pick != nil {
 		if n := g.class + "Pipeline"; g.names[n] == "" {
-			g.names[n] = "the pipeline layout"
-			l, err := pipeline.New(pick...)
-			if err != nil {
-				return fileErr(r.SourceName, errf(CodeBadResult, "%v", err))
+			// Entry points that conflict (or a shader compiled for MSL alone, which has no Vulkan slots) get no file-level pipeline;
+			// each entry's own layout is still there.
+			if l, err := pipeline.New(pick...); err == nil {
+				g.names[n] = "the pipeline layout"
+				g.w("// %s is the pipeline layout of the file's entry points: the vertex and pixel entry points, or the one compute entry point.\nvar %s = &%s\n\n",
+					n, n, plLayoutLit(l, byName))
 			}
-			g.w("// %s is the pipeline layout of the file's entry points: the vertex and pixel entry points, or the one compute entry point.\nvar %s = &%s\n\n",
-				n, n, plLayoutLit(l, byName))
 		}
 	}
 	return g.emitSpecialization(r)
