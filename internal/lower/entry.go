@@ -31,16 +31,16 @@ func splitSemantic(s string) (string, int) {
 }
 
 type entryCtx struct {
-	l      *lowerer
-	e      *sema.Entry
-	info   *EntryInfo
-	loc    [2]int // next free location for inputs, outputs
-	depth  ir.DepthMode
-	stage  ir.Stage
-	b      *ir.Builder
-	fn     *fn
-	ins    []*ir.Global
-	outs   []*ir.Global
+	l     *lowerer
+	e     *sema.Entry
+	info  *EntryInfo
+	loc   [2]int // next free location for inputs, outputs
+	depth ir.DepthMode
+	stage ir.Stage
+	b     *ir.Builder
+	fn    *fn
+	ins   []*ir.Global
+	outs  []*ir.Global
 }
 
 func (l *lowerer) lowerEntry(e *sema.Entry) {
@@ -72,7 +72,14 @@ func (l *lowerer) lowerEntry(e *sema.Entry) {
 		tmp ir.Value
 	}
 	var outs []outParam
-	for _, p := range e.Func.Params {
+	for pi, p := range e.Func.Params {
+		if p.Semantic == "" && e.Func.Decl != nil && pi < len(e.Func.Decl.Params) {
+			for _, a := range e.Func.Decl.Params[pi].Annotations {
+				if sa, ok := a.(*syntax.SemanticAnnotation); ok {
+					p.Semantic = sa.Name
+				}
+			}
+		}
 		if p.Mods&syntax.ModOut != 0 {
 			tmp := fc.alloca(l.irType(p.Type), p.Name)
 			if p.Mods&syntax.ModIn != 0 {
@@ -97,7 +104,7 @@ func (l *lowerer) lowerEntry(e *sema.Entry) {
 	ep.Depth = ec.depth
 	ep.EarlyFragmentTests = hasAttr(e.Func.Decl, "earlydepthstencil")
 	if err := fc.b.Err(); err != nil && l.err == nil {
-		l.err = err
+		l.fail(coreSpan{}, "%v", err)
 	}
 }
 
@@ -142,8 +149,8 @@ func (l *lowerer) initStatics(fc *fn) {
 }
 
 type builtinSpec struct {
-	bi   ir.BuiltIn
-	t    func(l *lowerer) *ir.Type
+	bi ir.BuiltIn
+	t  func(l *lowerer) *ir.Type
 }
 
 func u32v(n int) func(l *lowerer) *ir.Type {

@@ -61,6 +61,9 @@ func (l *lowerer) irType(t layout.Type) *ir.Type {
 
 func (l *lowerer) irType1(t layout.Type) *ir.Type {
 	ts := l.ts
+	if t.Kind() == layout.KindVoid {
+		return ts.Void
+	}
 	switch x := t.(type) {
 	case *layout.ScalarType:
 		return l.scalar(x.ScalarKind())
@@ -95,8 +98,11 @@ func (l *lowerer) irType1(t layout.Type) *ir.Type {
 }
 
 // imageDesc maps a texture resource kind to the IR image type.
-func (l *lowerer) resourceType(r *layout.ResourceType) *ir.Type {
+func (l *lowerer) resourceType(r *layout.ResourceType) *ir.Type { return l.resourceTypeFmt(r, "") }
+
+func (l *lowerer) resourceTypeFmt(r *layout.ResourceType, format string) *ir.Type {
 	var d ir.ImageDesc
+	d.Format = format
 	elem := r.Element
 	sampled := l.ts.F32
 	if elem != nil {
@@ -179,11 +185,27 @@ func (l *lowerer) laidOut(lay *layout.Layout) *ir.Type {
 				mem.MatrixStride = mat.MatrixStride
 				mem.RowMajor = mat.Packing == layout.RowMajor
 			}
+			if mem.MatrixStride == 0 && mem.Type.HasLayout() == mem.Type.HasLayout() && containsMatrix(mem.Type) {
+				mem.MatrixStride = 4 * m.Layout.Size
+			}
 			ms[i] = mem
 		}
 		return ts.Struct(x.Name, ms, true, lay.Size)
 	}
 	return l.irType(lay.Type)
+}
+
+func containsMatrix(t *ir.Type) bool {
+	for n := 0; t != nil && n < 64; n++ {
+		if t.Kind == ir.KMatrix {
+			return true
+		}
+		if t.Kind != ir.KArray {
+			return false
+		}
+		t = t.Elem
+	}
+	return false
 }
 
 // matrixOf finds the matrix layout inside a member's layout (through arrays).
@@ -203,7 +225,13 @@ func matrixOf(lay *layout.Layout) *layout.Layout {
 // bufferStruct wraps an element layout as the block struct of a storage buffer: one runtime array.
 func (l *lowerer) bufferStruct(name string, elem *layout.Layout) *ir.Type {
 	at := l.ts.Array(l.laidOut(elem), 0, elem.Size)
-	return l.ts.Struct(name, []ir.Member{{Name: "data", Type: at, Offset: 0}}, true, 0)
+	mem := ir.Member{Name: "data", Type: at, Offset: 0}
+	if mat := matrixOf(elem); mat != nil {
+		mem.MatrixStride, mem.RowMajor = mat.MatrixStride, mat.Packing == layout.RowMajor
+	} else if containsMatrix(at) {
+		mem.MatrixStride = 4 * elem.Size
+	}
+	return l.ts.Struct(name, []ir.Member{mem}, true, 0)
 }
 
 // declareGlobals creates the IR globals for resources, constant buffers, push constants, groupshared and
@@ -339,10 +367,7 @@ func (l *lowerer) declareResource(v *sema.Var) {
 			g.NonWritable = x.Resource == layout.ByteAddressBuffer
 			res.Layout = nil
 		default:
-			g = l.m.AddGlobal(v.Name, ir.SpaceUniformConstant, l.wrapArrays(l.resourceType(x), arrDims))
-			if v.ImageFormat != "" {
-				g.ImageFormat = v.ImageFormat
-			}
+			g = l.m.AddGlobal(v.Name, ir.SpaceUniformConstant, l.wrapArrays(l.resourceTypeFmt(x, v.ImageFormat), arrDims))
 		}
 	default:
 		l.fail(v.Span, "resource '%s' has an unsupported type", v.Name)

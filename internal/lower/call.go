@@ -12,6 +12,11 @@ import (
 func (fc *fn) call(x *syntax.CallExpr) ir.Value {
 	c := fc.body.Calls[x]
 	if c == nil {
+		if ne, ok := x.Callee.(*syntax.NameExpr); ok {
+			if _, isVar := fc.body.Refs[ne].(*sema.Var); isVar {
+				return fc.operatorCall(x, ne, "operator()", x.Args)
+			}
+		}
 		fc.fail(x, "unresolved call")
 		return nil
 	}
@@ -306,6 +311,9 @@ func (fc *fn) intrinsic(x *syntax.CallExpr, c *sema.Callee) ir.Value {
 	}
 	if strings.HasPrefix(name, "Interlocked") {
 		return fc.interlocked(x, name)
+	}
+	if v, ok := fc.extraIntrinsic(x, name, ret); ok {
+		return v
 	}
 	fc.fail(x, "intrinsic '%s' is not lowered yet", name)
 	return nil

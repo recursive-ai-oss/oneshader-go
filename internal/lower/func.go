@@ -121,7 +121,7 @@ func (l *lowerer) lowerFunc(sf *sema.Func) {
 	fc.cur0 = fc.b.B
 	fc.endFunction()
 	if err := fc.b.Err(); err != nil && l.err == nil {
-		l.err = err
+		l.fail(coreSpan{}, "%v", err)
 	}
 }
 

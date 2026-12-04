@@ -46,8 +46,8 @@ type Result struct {
 
 // EntryInfo ties an IR entry point to its HLSL entry.
 type EntryInfo struct {
-	IR     *ir.EntryPoint
-	Source *sema.Entry
+	IR              *ir.EntryPoint
+	Source          *sema.Entry
 	Inputs, Outputs []*ir.Global
 	// InSems and OutSems describe the stage variables in the order of Inputs and Outputs.
 	InSems, OutSems []SemInfo
@@ -108,6 +108,7 @@ func Lower(info *sema.Info, opts Options, bag *core.Bag) (res *Result, err error
 			break
 		}
 	}
+	l.numberCounters()
 	for len(l.pending) > 0 && l.err == nil {
 		f := l.pending[0]
 		l.pending = l.pending[1:]
@@ -141,3 +142,20 @@ func (l *lowerer) fail(sp core.Span, format string, a ...any) {
 func pos(sp core.Span) ir.Pos { return ir.Pos{Line: sp.Line, Col: sp.Column} }
 
 var _ = syntax.ModStatic
+
+// numberCounters gives each append/consume counter without an explicit binding the next free binding of set 0,
+// after every binding the source uses.
+func (l *lowerer) numberCounters() {
+	next := 0
+	for _, g := range l.m.Globals {
+		if g.Set == 0 && g.Binding >= next {
+			next = g.Binding + 1
+		}
+	}
+	for _, r := range l.res.Resources {
+		if r.Counter != nil && r.Counter.Binding < 0 {
+			r.Counter.Set, r.Counter.Binding = 0, next
+			next++
+		}
+	}
+}

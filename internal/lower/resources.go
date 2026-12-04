@@ -18,7 +18,7 @@ func (fc *fn) resourceIndexPlace(x *syntax.IndexExpr, t *layout.ResourceType) (p
 		return place{}, false
 	}
 	if t.Resource.IsTexture() || t.Resource == layout.BufferResource || t.Resource == layout.RWBuffer {
-		return place{img: fc.handle(x.X), coord: fc.rv(x.Index), imgT: t.Element}, true
+		return place{img: fc.handle(x.X), coord: fc.intCoord(fc.rv(x.Index)), imgT: t.Element}, true
 	}
 	return place{}, false
 }
@@ -53,7 +53,20 @@ func (fc *fn) texLoadPlace(p place, t layout.Type) ir.Value {
 }
 
 // texCoord converts a coordinate to the integer type texel fetches take.
-func (fc *fn) texCoord(img, c ir.Value) ir.Value { return c }
+func (fc *fn) texCoord(img, c ir.Value) ir.Value { return fc.intCoord(c) }
+
+// intCoord converts a texel coordinate to signed 32-bit integers.
+func (fc *fn) intCoord(c ir.Value) ir.Value {
+	t := c.Type()
+	i32 := fc.m().Types.I32
+	if t.ScalarOf() == i32 {
+		return c
+	}
+	if t.Kind == ir.KVector {
+		return fc.b.Convert(fc.m().Types.Vector(i32, t.N), c)
+	}
+	return fc.b.Convert(i32, c)
+}
 
 func (fc *fn) offsetImm(e syntax.Expr) []int64 {
 	if e == nil {
@@ -142,7 +155,7 @@ func (fc *fn) method(x *syntax.CallExpr, c *sema.Callee) ir.Value {
 		}
 		return fc.b.Inst(ir.OpTexGather, 0, nil, imm, h, fc.handle(arg(0)), fc.rv(arg(1)))
 	case "Load":
-		coord := fc.rv(arg(0))
+		coord := fc.intCoord(fc.rv(arg(0)))
 		var args []ir.Value
 		isMS := rt.Resource == layout.Texture2DMS || rt.Resource == layout.Texture2DMSArray
 		switch {

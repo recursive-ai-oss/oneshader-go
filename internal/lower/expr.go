@@ -254,6 +254,8 @@ func (fc *fn) indexPlace(x *syntax.IndexExpr) (place, bool) {
 	switch t := bt.(type) {
 	case *layout.ResourceType:
 		return fc.resourceIndexPlace(x, t)
+	case *layout.Struct:
+		return place{}, false
 	case *layout.ArrayType, *layout.VectorType:
 		bp, ok := fc.place(x.X)
 		if !ok || bp.sw != nil || bp.img != nil {
@@ -333,6 +335,9 @@ func (fc *fn) extractExpr(e syntax.Expr) ir.Value {
 			return fc.b.Extract(base, int64(v.Index))
 		}
 	case *syntax.IndexExpr:
+		if _, isStruct := fc.tt(x.X).(*layout.Struct); isStruct {
+			return fc.operatorCall(x, x.X, "operator[]", []syntax.Expr{x.Index})
+		}
 		base := fc.expr(x.X)
 		if c := fc.body.Consts[x.Index]; c != nil {
 			return fc.b.Extract(base, intOf(c))
@@ -733,6 +738,5 @@ func (fc *fn) stmtExpr(e syntax.Expr) {
 }
 
 func (fc *fn) userOperator(x *syntax.BinaryExpr) ir.Value {
-	fc.fail(x, "operator on a struct is lowered through its operator method")
-	return nil
+	return fc.operatorCall(x, x.L, "operator"+x.Op, []syntax.Expr{x.R})
 }

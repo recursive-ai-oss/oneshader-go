@@ -38,6 +38,7 @@ func generate(res *Result, c *config, bag *core.Bag) {
 			Span: Span{File: c.name, Line: 1, Column: 1}})
 		return
 	}
+	res.Reflection = deriveReflection(c.name, c, lr)
 	ver := spirv.V15
 	for _, e := range lr.Module.Entries {
 		data, err := spirv.Emit(lr.Module, spirv.Options{Version: ver, EntryPoint: e.Name})
