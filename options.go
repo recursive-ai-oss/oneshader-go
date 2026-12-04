@@ -67,7 +67,10 @@ type config struct {
 	enable16    bool
 	packing     layout.MatrixPacking
 	optLevel    OptLevel
+	dropNames   bool
 }
+
+func (c *config) keepNames() bool { return !c.dropNames }
 
 // Option configures Compile.
 type Option func(*config)
@@ -162,3 +165,8 @@ const (
 // from every level behave the same; reflection is derived before optimization, so it does not depend on
 // the level either. If a pass fails, Compile emits the unoptimized module and adds warning OSH6001.
 func WithOptimize(level OptLevel) Option { return func(c *config) { c.optLevel = level } }
+
+// WithKeepNames chooses whether the WGSL target keeps the shader's own names for structures, members,
+// resources and local variables (the default, true) or replaces them with generated ones. Entry function
+// names are always kept, except where WGSL reserves them (see the wgsl package). Other targets ignore it.
+func WithKeepNames(keep bool) Option { return func(c *config) { c.dropNames = !keep } }

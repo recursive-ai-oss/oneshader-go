@@ -26,8 +26,8 @@ func wantsTarget(c *config, t Target) bool {
 
 // generate lowers the checked source to IR and emits the selected targets.
 func generate(res *Result, c *config, bag *core.Bag) {
-	wantSPIRV, wantIR := wantsTarget(c, TargetSPIRV), wantsTarget(c, TargetIR)
-	if !wantSPIRV && !wantIR {
+	wantSPIRV, wantWGSL, wantIR := wantsTarget(c, TargetSPIRV), wantsTarget(c, TargetWGSL), wantsTarget(c, TargetIR)
+	if !wantSPIRV && !wantWGSL && !wantIR {
 		return
 	}
 	lr, err := lower.Lower(res.info, lower.Options{Enable16BitTypes: c.enable16, MatrixPacking: c.packing}, bag)
@@ -63,15 +63,17 @@ func generate(res *Result, c *config, bag *core.Bag) {
 			// The IR blob holds the whole module; Entry names the entry point to run.
 			res.Blobs = append(res.Blobs, Blob{Entry: e.Name, Stage: st, Target: TargetIR, Data: irBlob})
 		}
-		if !wantSPIRV {
-			continue
+		if wantSPIRV {
+			data, err := spirv.Emit(mod, spirv.Options{Version: ver, EntryPoint: e.Name})
+			if err != nil {
+				bag.Add(Diagnostic{Severity: SeverityError, Code: core.SemInternal, Message: "internal error: " + err.Error(),
+					Span: Span{File: c.name, Line: 1, Column: 1}})
+				return
+			}
+			res.Blobs = append(res.Blobs, Blob{Entry: e.Name, Stage: st, Target: TargetSPIRV, Data: data})
 		}
-		data, err := spirv.Emit(mod, spirv.Options{Version: ver, EntryPoint: e.Name})
-		if err != nil {
-			bag.Add(Diagnostic{Severity: SeverityError, Code: core.SemInternal, Message: "internal error: " + err.Error(),
-				Span: Span{File: c.name, Line: 1, Column: 1}})
-			return
+		if wantWGSL {
+			emitWGSL(res, c, bag, mod, e.Name, st)
 		}
-		res.Blobs = append(res.Blobs, Blob{Entry: e.Name, Stage: st, Target: TargetSPIRV, Data: data})
 	}
 }

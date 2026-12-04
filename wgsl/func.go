@@ -50,7 +50,6 @@ type fstate struct {
 }
 
 func (fs *fstate) text() string { return fs.buf.String() }
-func (fs *fstate) reset()       { fs.buf.Reset() }
 
 func (fs *fstate) raw(s string) { fs.buf.WriteString(s) }
 
