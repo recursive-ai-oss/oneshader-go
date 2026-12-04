@@ -99,6 +99,8 @@ func jsonTargetName(t Target) string {
 		return "Wgsl"
 	case TargetIR:
 		return "Ir"
+	case TargetDXIL:
+		return "Dxil"
 	}
 	return "SpirV"
 }

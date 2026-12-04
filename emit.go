@@ -34,7 +34,7 @@ func wantsTarget(c *config, t Target) bool {
 // generate lowers the checked source to IR and emits the selected targets.
 func generate(res *Result, c *config, bag *core.Bag) {
 	wantSPIRV, wantWGSL, wantIR := wantsTarget(c, TargetSPIRV), wantsTarget(c, TargetWGSL), wantsTarget(c, TargetIR)
-	if !wantSPIRV && !wantWGSL && !wantIR && !wantsTarget(c, TargetMSL) {
+	if !wantSPIRV && !wantWGSL && !wantIR && !wantsTarget(c, TargetMSL) && !wantsTarget(c, TargetDXIL) {
 		return
 	}
 	over, ok := specOverrides(res, c, bag)
@@ -111,6 +111,9 @@ func generate(res *Result, c *config, bag *core.Bag) {
 	}
 	if wantsTarget(c, TargetMSL) && !bag.HasErrors() {
 		emitMSL(res, c, bag, lr)
+	}
+	if wantsTarget(c, TargetDXIL) && !bag.HasErrors() {
+		emitDXIL(res, c, bag, lr)
 	}
 	if wgslFailed {
 		// A refused compile yields no WGSL for any entry point, whichever ones were fine.

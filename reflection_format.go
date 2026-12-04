@@ -130,6 +130,8 @@ func targetFormatName(t Target) string {
 		return "Wgsl"
 	case TargetIR:
 		return "IR"
+	case TargetDXIL:
+		return "Dxil"
 	}
 	return "SpirV"
 }
@@ -144,6 +146,8 @@ func targetFromFormat(s string) (Target, bool) {
 		return TargetWGSL, true
 	case "IR":
 		return TargetIR, true
+	case "Dxil":
+		return TargetDXIL, true
 	}
 	return 0, false
 }

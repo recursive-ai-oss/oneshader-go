@@ -15,6 +15,7 @@
 !/spirv/
 !/msl/
 !/wgsl/
+!/dxil/
 !/gen/
 !/shader/
 !/pipeline/

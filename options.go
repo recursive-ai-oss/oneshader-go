@@ -18,9 +18,11 @@ const (
 	// TargetIR is the verified intermediate representation in its binary form (see ir.Encode). It lets a
 	// CPU executor run the same shader the GPU targets run.
 	TargetIR
+	// TargetDXIL is a DXIL container (shader model 6) for Direct3D 12, one per entry point.
+	TargetDXIL
 )
 
-// String returns "SPIR-V", "MSL", "WGSL" or "IR".
+// String returns "SPIR-V", "MSL", "WGSL", "IR" or "DXIL".
 func (t Target) String() string {
 	switch t {
 	case TargetSPIRV:
@@ -31,11 +33,13 @@ func (t Target) String() string {
 		return "WGSL"
 	case TargetIR:
 		return "IR"
+	case TargetDXIL:
+		return "DXIL"
 	}
 	return "Target(invalid)"
 }
 
-func (t Target) valid() bool { return t >= TargetSPIRV && t <= TargetIR }
+func (t Target) valid() bool { return t >= TargetSPIRV && t <= TargetDXIL }
 
 // IncludeRequest asks an IncludeResolver for a file; see the preprocess package.
 type IncludeRequest = preprocess.IncludeRequest

@@ -136,9 +136,9 @@ func compile(src []byte, c *config) (*Result, error) {
 	for _, t := range c.targets {
 		if !t.valid() {
 			bag.Add(Diagnostic{Severity: SeverityError, Code: CodeTargetNotAvailable,
-				Message: "target " + strconv.Itoa(int(t)) + " is not one of TargetSPIRV, TargetMSL or TargetWGSL",
+				Message: "target " + strconv.Itoa(int(t)) + " is not one of TargetSPIRV, TargetMSL, TargetWGSL, TargetIR or TargetDXIL",
 				Span:    Span{File: c.name, Line: 1, Column: 1}})
-		} else if t != TargetSPIRV && t != TargetMSL && t != TargetWGSL && t != TargetIR {
+		} else if t != TargetSPIRV && t != TargetMSL && t != TargetWGSL && t != TargetIR && t != TargetDXIL {
 			bag.Add(Diagnostic{Severity: SeverityError, Code: CodeNotImplemented,
 				Message: t.String() + " output is not available yet; leave WithTargets out to check the source only",
 				Span:    Span{File: c.name, Line: 1, Column: 1}})
