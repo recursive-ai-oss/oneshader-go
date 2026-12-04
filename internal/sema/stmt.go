@@ -8,6 +8,9 @@ import (
 
 func (fc *fnCtx) stmts(ss []syntax.Stmt) {
 	for _, s := range ss {
+		if fc.c.bag.Stopped() {
+			return
+		}
 		fc.stmt(s)
 	}
 }

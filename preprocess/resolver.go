@@ -41,6 +41,7 @@ type NotFoundError struct {
 	Searched []string
 }
 
+// Error implements error: it describes what went wrong.
 func (e *NotFoundError) Error() string {
 	return "include file " + e.Name + " not found (searched: " + strings.Join(e.Searched, ", ") + ")"
 }

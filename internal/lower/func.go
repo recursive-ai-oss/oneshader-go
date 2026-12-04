@@ -103,7 +103,7 @@ func itoa(i int) string {
 }
 
 func (l *lowerer) newFn(sf *sema.Func, f *ir.Func) *fn {
-	fc := &fn{l: l, sf: sf, body: sf.Body, f: f, b: ir.NewBuilder(l.m), vars: map[*sema.Var]ir.Value{}, ret: f.Ret}
+	fc := &fn{l: l, sf: sf, body: sf.Body, f: f, b: l.newBuilder(), vars: map[*sema.Var]ir.Value{}, ret: f.Ret}
 	if sf.Decl != nil && sf.Decl.Mods&syntax.ModPrecise != 0 {
 		fc.b.Precise = true // a precise function marks all its arithmetic
 	}
@@ -141,9 +141,7 @@ func (l *lowerer) lowerFunc(sf *sema.Func) {
 	fc.block(sf.Decl.Body)
 	fc.cur0 = fc.b.B
 	fc.endFunction()
-	if err := fc.b.Err(); err != nil && l.err == nil {
-		l.fail(coreSpan{Line: fc.b.ErrPos().Line, Column: fc.b.ErrPos().Col}, "%v", err)
-	}
+	l.builderErr(fc.b)
 }
 
 // endFunction terminates the current block if control can fall off the end.
@@ -210,7 +208,7 @@ func (fc *fn) dead() {
 func (fc *fn) term() bool { return fc.b.B.Terminator() != nil }
 
 func (fc *fn) block(s syntax.Stmt) {
-	if s == nil {
+	if s == nil || fc.b.Err() != nil {
 		return
 	}
 	if sp := s.Span(); sp.Line != 0 {

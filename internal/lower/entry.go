@@ -162,7 +162,7 @@ func (l *lowerer) lowerEntry(e *sema.Entry) {
 	info := EntryInfo{IR: ep, Source: e}
 	l.res.Entries = append(l.res.Entries, info)
 	ec := &entryCtx{l: l, e: e, info: &l.res.Entries[len(l.res.Entries)-1], stage: stage}
-	fc := &fn{l: l, sf: e.Func, body: e.Func.Body, f: w, b: ir.NewBuilder(l.m), vars: map[*sema.Var]ir.Value{}, ret: l.ts.Void}
+	fc := &fn{l: l, sf: e.Func, body: e.Func.Body, f: w, b: l.newBuilder(), vars: map[*sema.Var]ir.Value{}, ret: l.ts.Void}
 	if e.Func.Decl != nil {
 		w.Pos = pos(e.Func.Decl.Span())
 	}
@@ -211,9 +211,7 @@ func (l *lowerer) lowerEntry(e *sema.Entry) {
 	ec.info.Inputs, ec.info.Outputs = ec.ins, ec.outs
 	ep.Depth = ec.depth
 	ep.EarlyFragmentTests = hasAttr(e.Func.Decl, "earlydepthstencil")
-	if err := fc.b.Err(); err != nil && l.err == nil {
-		l.fail(coreSpan{Line: fc.b.ErrPos().Line, Column: fc.b.ErrPos().Col}, "%v", err)
-	}
+	l.builderErr(fc.b)
 }
 
 func hasAttr(d *syntax.FuncDecl, name string) bool {

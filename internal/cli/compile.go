@@ -2,6 +2,8 @@ package cli
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,6 +15,7 @@ import (
 
 // compileOpts is what the two modes share: the compile options a command line or a flag set describes.
 type compileOpts struct {
+	ctx      context.Context // ends the compile early; nil means never
 	targets  []oneshader.Target
 	defines  []oneshader.Define
 	includes []string
@@ -405,6 +408,7 @@ func runCompile(args []string, env *Env) int {
 		return ExitOK
 	}
 	co := c.compileOpts
+	co.ctx = env.Context
 	if c.profileSet && !c.allEntries {
 		co.entries = []oneshader.EntryRequest{{Name: c.entry, Stage: c.stage}}
 	}
@@ -412,7 +416,11 @@ func runCompile(args []string, env *Env) int {
 	if c.debugRoot != "" {
 		copts = append(copts, oneshader.WithDebugSourceRoot(c.debugRoot))
 	}
-	res, _ := oneshader.CompileFile(c.input, copts...)
+	res, err := oneshader.CompileFileContext(co.context(), c.input, copts...)
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		fmt.Fprintf(env.Stderr, "oneshader: %s: interrupted\n", c.input)
+		return ExitFailed
+	}
 	failed := !res.Success()
 	for _, d := range res.Diagnostics {
 		if d.Severity == oneshader.SeverityInfo {
@@ -537,4 +545,12 @@ func depfile(targets []string, input string, files []string) []byte {
 func reflectionDoc(r *oneshader.Reflection) []byte {
 	b, _ := r.MarshalJSON()
 	return append(b, 0x0a)
+}
+
+// context returns the compile's context, never nil.
+func (o compileOpts) context() context.Context {
+	if o.ctx == nil {
+		return context.Background()
+	}
+	return o.ctx
 }

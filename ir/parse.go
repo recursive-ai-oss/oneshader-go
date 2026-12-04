@@ -15,6 +15,7 @@ type ParseError struct {
 	Msg  string
 }
 
+// Error implements error: it describes what went wrong.
 func (e *ParseError) Error() string { return fmt.Sprintf("ir: line %d: %s", e.Line, e.Msg) }
 
 // Parse reads the text form written by Print. It checks syntax and references (names, blocks, types)

@@ -167,9 +167,9 @@ func WithSPIRVVersion(minor int) Option {
 	return func(c *config) { c.spirv, c.spirvMinor = true, minor }
 }
 
-// WithTargets selects the output formats. A value that is not a Target is the error OSH0002. Code
-// generation is not available in this release: a valid target is the error OSH0001. Without WithTargets
-// the compile stops after parsing.
+// WithTargets selects the output formats: one blob per entry point and target, in Result.Blobs. A value
+// that is not a Target is the error OSH0002. Without WithTargets the compile checks the source (parse and
+// semantic analysis) and produces no blobs and no reflection.
 func WithTargets(targets ...Target) Option {
 	return func(c *config) { c.targets = append([]Target(nil), targets...) }
 }

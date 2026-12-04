@@ -1,6 +1,9 @@
 package ir
 
-import "fmt"
+import (
+	"errors"
+	"fmt"
+)
 
 // Builder appends instructions to a block, deriving each result type with Module.Infer. Methods never
 // panic: a malformed request records the first error (Err), still appends the instruction with an
@@ -14,9 +17,15 @@ type Builder struct {
 	Precise bool
 	// Relaxed marks each new instruction whose result is a 32-bit integer or float scalar or vector as Inst.Relaxed.
 	Relaxed bool
-	err     error
-	errPos  Pos
+	// Budget, when not nil, is the number of instructions the builder may still add (shared by every builder
+	// that points at it). Adding one past it records ErrBudget; the lowering stops at the next statement.
+	Budget *int
+	err    error
+	errPos Pos
 }
+
+// ErrBudget is the error a Builder records when its Budget runs out.
+var ErrBudget = errors.New("ir: instruction budget exhausted")
 
 // NewBuilder returns a builder for m.
 func NewBuilder(m *Module) *Builder { return &Builder{M: m} }
@@ -64,6 +73,11 @@ func (b *Builder) Inst(op Op, kind uint8, ty *Type, imm []int64, args ...Value) 
 }
 
 func (b *Builder) finish(in *Inst) {
+	if b.Budget != nil {
+		if *b.Budget--; *b.Budget < 0 {
+			b.fail(ErrBudget)
+		}
+	}
 	t, err := b.M.Infer(in)
 	if err != nil {
 		b.fail(err)

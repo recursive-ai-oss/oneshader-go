@@ -50,6 +50,7 @@ type Error struct {
 	All []*Error
 }
 
+// Error implements error: it describes what went wrong.
 func (e *Error) Error() string {
 	var sb strings.Builder
 	if e.Pos.Line != 0 {
@@ -92,6 +93,7 @@ const (
 	SlotSampler
 )
 
+// String returns the name of the slotkind as the text form spells it.
 func (k SlotKind) String() string {
 	switch k {
 	case SlotBuffer:

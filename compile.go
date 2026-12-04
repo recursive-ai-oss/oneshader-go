@@ -1,7 +1,9 @@
 package oneshader
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -48,6 +50,7 @@ type DiagnosticsError struct {
 	Diagnostics []Diagnostic
 }
 
+// Error implements error: it describes what went wrong.
 func (e *DiagnosticsError) Error() string {
 	if len(e.Diagnostics) == 0 {
 		return "oneshader: compile failed"
@@ -80,14 +83,28 @@ func (e *DiagnosticsError) Is(target error) bool {
 // Compile compiles HLSL source. The returned Result is never nil; the error is nil when the source has no
 // errors and otherwise a *DiagnosticsError listing them (match limits with errors.Is(err, ErrLimit)).
 //
-// In this release Compile runs the preprocessor and the parser. #include needs WithIncludeFS or
-// WithIncludeResolver; without either every include is an error.
+// Compile runs the preprocessor, the parser, semantic analysis and, for each target WithTargets selects,
+// the optimizer and the code generator. #include needs WithIncludeFS or WithIncludeResolver; without either
+// every include is an error. Compile is safe for concurrent use: it keeps no state between calls.
+// CompileContext adds cancellation.
 func Compile(src []byte, opts ...Option) (*Result, error) {
 	c := config{name: "main.hlsl"}
 	for _, o := range opts {
 		o(&c)
 	}
-	return compile(src, &c)
+	return compile(context.Background(), src, &c)
+}
+
+// CompileContext is Compile with a context: when ctx ends the compile stops at its next check (every few
+// hundred tokens, statements or functions, and between phases and targets) and returns ctx.Err() with a
+// Result that holds the files read so far and no blobs or reflection. Compile is CompileContext with
+// context.Background().
+func CompileContext(ctx context.Context, src []byte, opts ...Option) (*Result, error) {
+	c := config{name: "main.hlsl"}
+	for _, o := range opts {
+		o(&c)
+	}
+	return compile(ctx, src, &c)
 }
 
 // CompileFS compiles the file name in fsys, resolving includes in the same file system.
@@ -105,7 +122,23 @@ func CompileFS(fsys fs.FS, name string, opts ...Option) (*Result, error) {
 	if c.includeFS == nil && c.resolver == nil {
 		c.includeFS = fsys
 	}
-	return compile(src, &c)
+	return compile(context.Background(), src, &c)
+}
+
+// CompileFSContext is CompileFS with a context; see CompileContext.
+func CompileFSContext(ctx context.Context, fsys fs.FS, name string, opts ...Option) (*Result, error) {
+	src, err := fs.ReadFile(fsys, name)
+	if err != nil {
+		return unreadable(name, err)
+	}
+	c := config{name: name, includeFS: fsys}
+	for _, o := range opts {
+		o(&c)
+	}
+	if c.includeFS == nil && c.resolver == nil {
+		c.includeFS = fsys
+	}
+	return compile(ctx, src, &c)
 }
 
 // CompileFile compiles the file at path. Quoted includes resolve against the file's folder, then against
@@ -126,12 +159,66 @@ func CompileFile(path string, opts ...Option) (*Result, error) {
 			return os.ReadFile(filepath.FromSlash(p))
 		}}
 	}
-	return compile(src, &c)
+	return compile(context.Background(), src, &c)
 }
 
-func compile(src []byte, c *config) (*Result, error) {
+// CompileFileContext is CompileFile with a context; see CompileContext.
+func CompileFileContext(ctx context.Context, path string, opts ...Option) (*Result, error) {
+	src, err := os.ReadFile(path)
+	if err != nil {
+		return unreadable(path, err)
+	}
+	c := config{name: filepath.ToSlash(path)}
+	for _, o := range opts {
+		o(&c)
+	}
+	if c.resolver == nil && c.includeFS == nil {
+		c.resolver = &preprocess.SearchPath{Dirs: c.includeDirs, Read: func(p string) ([]byte, error) {
+			return os.ReadFile(filepath.FromSlash(p))
+		}}
+	}
+	return compile(ctx, src, &c)
+}
+
+// compile runs the pipeline. A recovered panic is the diagnostic OSH7000, never an escape.
+func compile(ctx context.Context, src []byte, c *config) (res *Result, err error) {
+	if err := ctx.Err(); err != nil {
+		return &Result{}, err
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			d := Diagnostic{Severity: SeverityError, Code: CodeInternalError, Span: Span{File: c.name, Line: 1, Column: 1},
+				Message: fmt.Sprintf("internal error: %v; this is a bug in the compiler, please report the shader that caused it", r)}
+			res = &Result{Diagnostics: []Diagnostic{d}}
+			err = &DiagnosticsError{Diagnostics: []Diagnostic{d}}
+		}
+	}()
+	res, err = compileRun(ctx, src, c)
+	if cerr := ctx.Err(); cerr != nil {
+		res.Blobs, res.Reflection = nil, nil
+		return res, cerr
+	}
+	return res, err
+}
+
+func unreadable(path string, err error) (*Result, error) {
+	d := Diagnostic{Severity: SeverityError, Code: CodeFileNotReadable, Message: "cannot read " + path + ": " + err.Error()}
+	return &Result{Diagnostics: []Diagnostic{d}, Files: []string{path}}, &DiagnosticsError{Diagnostics: []Diagnostic{d}}
+}
+
+func compileRun(ctx context.Context, src []byte, c *config) (*Result, error) {
 	lim := c.limits.WithDefaults()
 	bag := core.NewBag(lim.MaxErrors)
+	if done := ctx.Done(); done != nil {
+		bag.Stop = func() bool {
+			select {
+			case <-done:
+				return true
+			default:
+				return false
+			}
+		}
+	}
 	res := &Result{}
 	for _, t := range c.targets {
 		if !t.valid() {
@@ -156,10 +243,12 @@ func compile(src []byte, c *config) (*Result, error) {
 	res.Files = pre.Files
 	res.srcs = pre.Sources
 	res.Unit = syntax.Parse(pre.Tokens, bag, lim.MaxNesting)
-	if !bag.HasErrors() {
-		res.info = sema.Check(res.Unit, bag, sema.Options{Enable16BitTypes: c.enable16, DefaultMatrixPacking: c.packing, EntryPoints: semaEntries(c.entries)})
+	if !bag.HasErrors() && !bag.Stopped() {
+		res.info = sema.Check(res.Unit, bag, sema.Options{Enable16BitTypes: c.enable16, DefaultMatrixPacking: c.packing, EntryPoints: semaEntries(c.entries),
+			MaxTemplateInstantiations: lim.MaxTemplateInstantiations, MaxArrayBytes: lim.MaxArrayBytes,
+			WarnSharedWebGPU: wantsTarget(c, TargetWGSL), WarnSharedMetal: wantsTarget(c, TargetMSL)})
 	}
-	if res.info != nil && !bag.HasErrors() {
+	if res.info != nil && !bag.HasErrors() && !bag.Stopped() {
 		generate(res, c, bag)
 	}
 	res.Diagnostics = bag.Items

@@ -19,6 +19,15 @@ type Options struct {
 	DefaultMatrixPacking layout.MatrixPacking
 	// MaxInstantiationDepth bounds nested template instantiation (default 64).
 	MaxInstantiationDepth int
+	// MaxTemplateInstantiations bounds the distinct template instantiations of one file (default
+	// core.DefaultMaxTemplateInstantiations).
+	MaxTemplateInstantiations int
+	// MaxArrayBytes bounds the size in bytes of one array (all dimensions) or struct (default
+	// core.DefaultMaxArrayBytes).
+	MaxArrayBytes int64
+	// WarnSharedWebGPU and WarnSharedMetal ask for warning OSH0369 when an entry point's groupshared
+	// memory is more than WebGPU (16384 bytes) or Metal (32768 bytes) guarantee.
+	WarnSharedWebGPU, WarnSharedMetal bool
 	// EntryPoints, when not empty, replaces discovery by [shader(...)] attributes: exactly these functions
 	// are entry points, with the given stages.
 	EntryPoints []EntryRequest

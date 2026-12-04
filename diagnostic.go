@@ -115,6 +115,7 @@ const (
 	CodeBadVariable          = core.SemBadVariable
 	CodeBadFunction          = core.SemBadFunction
 	CodeLimit                = core.SemLimit
+	CodeSharedMemory         = core.SemSharedMemory
 	CodeInstantiation        = core.SemInstantiation
 	CodeSixteenBitTypesOff   = core.SemSixteenBitTypesOff
 	CodeDoubleNarrowed       = core.SemDoubleNarrowed

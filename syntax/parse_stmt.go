@@ -12,6 +12,9 @@ func (p *parser) parseBlock(attrs []*Attribute) *BlockStmt {
 		return b
 	}
 	for !p.at(RBrace) && !p.eof() {
+		if p.bag.Stopped() {
+			break
+		}
 		before := p.pos
 		if p.at(Pragma) {
 			p.pos++

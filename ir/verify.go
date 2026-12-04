@@ -45,6 +45,7 @@ type Error struct {
 	Msg   string
 }
 
+// Error implements error: it describes what went wrong.
 func (e Error) Error() string {
 	var sb strings.Builder
 	if e.Pos.Line != 0 {
@@ -70,6 +71,7 @@ type VerifyError struct {
 	Truncated bool // more problems were found than kept
 }
 
+// Error implements error: it describes what went wrong.
 func (e *VerifyError) Error() string {
 	var sb strings.Builder
 	for i, x := range e.Errors {

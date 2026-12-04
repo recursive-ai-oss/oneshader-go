@@ -7,6 +7,7 @@
 package lower
 
 import (
+	"errors"
 	"fmt"
 
 	"recursiveai.org/go/oneshader/internal/core"
@@ -29,6 +30,8 @@ type Options struct {
 	SpecOverrides map[string]float64
 	// ResourceHeap and SamplerHeap place the descriptor heaps; nil takes the first free binding of set 0.
 	ResourceHeap, SamplerHeap *[2]int
+	// MaxInstructions bounds the instructions of the whole module (default core.DefaultMaxIRInstructions).
+	MaxInstructions int
 }
 
 // Resource is a lowered global resource: the IR global and what reflection needs to know.
@@ -97,6 +100,8 @@ type lowerer struct {
 	specVals map[*sema.Var]*ir.Const
 	heaps    [2]*Heap
 	err      error
+	budget   int
+	maxInsts int
 }
 
 type cbRef struct {
@@ -115,6 +120,11 @@ func Lower(info *sema.Info, opts Options, bag *core.Bag) (res *Result, err error
 	l := &lowerer{info: info, opts: opts, bag: bag, m: ir.NewModule(), tcache: map[layout.Type]*ir.Type{}, scache: map[*layout.Struct]*ir.Type{},
 		globals: map[*sema.Var]*ir.Global{}, cbGlobal: map[*sema.Var]cbRef{}, funcs: map[*sema.Func]*ir.Func{}, specs: map[*sema.Var]*ir.SpecConst{}, specVals: map[*sema.Var]*ir.Const{}}
 	l.ts = l.m.Types
+	l.budget = opts.MaxInstructions
+	if l.budget <= 0 {
+		l.budget = core.DefaultMaxIRInstructions
+	}
+	l.maxInsts = l.budget
 	l.res = &Result{Module: l.m, Packing: opts.MatrixPacking}
 	l.declareGlobals()
 	for _, e := range info.Entries {
@@ -122,12 +132,12 @@ func Lower(info *sema.Info, opts Options, bag *core.Bag) (res *Result, err error
 			continue
 		}
 		l.lowerEntry(e)
-		if l.err != nil {
+		if l.err != nil || bag.Stopped() {
 			break
 		}
 	}
 	l.numberCounters()
-	for len(l.pending) > 0 && l.err == nil {
+	for len(l.pending) > 0 && l.err == nil && !bag.Stopped() {
 		f := l.pending[0]
 		l.pending = l.pending[1:]
 		l.lowerFunc(f)
@@ -156,6 +166,28 @@ func contains(s []string, x string) bool {
 }
 
 // fail records the first internal failure; lowering stops after it.
+func (l *lowerer) newBuilder() *ir.Builder {
+	b := ir.NewBuilder(l.m)
+	b.Budget = &l.budget
+	return b
+}
+
+// builderErr turns the first error a function's builder recorded into a diagnostic.
+func (l *lowerer) builderErr(b *ir.Builder) {
+	err := b.Err()
+	if err == nil || l.err != nil {
+		return
+	}
+	sp := coreSpan{Line: b.ErrPos().Line, Column: b.ErrPos().Col}
+	if errors.Is(err, ir.ErrBudget) {
+		msg := fmt.Sprintf("the shader lowers to more than %d instructions (Limits.MaxIRInstructions); split it up or use fewer unrolled loops and inlined calls", l.maxInsts)
+		l.bag.Add(core.Diagnostic{Severity: core.Error, Code: core.SemLimit, Message: msg, Span: sp})
+		l.err = errors.New("lower: " + msg)
+		return
+	}
+	l.fail(sp, "%v", err)
+}
+
 func (l *lowerer) fail(sp core.Span, format string, a ...any) {
 	if l.err != nil {
 		return

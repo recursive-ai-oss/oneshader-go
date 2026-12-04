@@ -8,6 +8,7 @@ type Pos struct {
 	Line, Col int
 }
 
+// String returns the name of the pos as the text form spells it.
 func (p Pos) String() string {
 	if p.Line == 0 {
 		return ""
@@ -177,6 +178,7 @@ const (
 
 var hintNames = [...]string{"none", "unroll", "dontunroll", "flatten", "dontflatten"}
 
+// String returns the name of the hint as the text form spells it.
 func (h Hint) String() string {
 	if int(h) < len(hintNames) {
 		return hintNames[h]
@@ -234,6 +236,7 @@ const (
 
 var stageNames = [...]string{"vertex", "fragment", "compute"}
 
+// String returns the name of the stage as the text form spells it.
 func (s Stage) String() string {
 	if int(s) < len(stageNames) {
 		return stageNames[s]
@@ -255,6 +258,7 @@ const (
 
 var depthNames = [...]string{"any", "greater", "less", "unchanged"}
 
+// String returns the name of the depthmode as the text form spells it.
 func (d DepthMode) String() string {
 	if int(d) < len(depthNames) {
 		return depthNames[d]

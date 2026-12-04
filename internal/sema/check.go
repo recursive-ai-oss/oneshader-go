@@ -25,6 +25,7 @@ type checker struct {
 	allFuncs    []*Func
 	instCache   map[string]any
 	preCache    string
+	instCount   int
 	usedGlobals map[*Func][]*Var
 	globalUses  map[*Var]bool
 	enumSyms    []*enumSym
@@ -46,6 +47,12 @@ func Check(unit *syntax.Unit, bag *core.Bag, opts Options) *Info {
 	if opts.MaxInstantiationDepth <= 0 {
 		opts.MaxInstantiationDepth = 64
 	}
+	if opts.MaxTemplateInstantiations <= 0 {
+		opts.MaxTemplateInstantiations = core.DefaultMaxTemplateInstantiations
+	}
+	if opts.MaxArrayBytes <= 0 {
+		opts.MaxArrayBytes = core.DefaultMaxArrayBytes
+	}
 	c := &checker{bag: bag, opts: opts, ids: map[any]int{}, instCache: map[string]any{},
 		usedGlobals: map[*Func][]*Var{}, globalUses: map[*Var]bool{}, packing: opts.DefaultMatrixPacking}
 	c.info = &Info{Unit: unit, Opts: opts}
@@ -56,7 +63,7 @@ func Check(unit *syntax.Unit, bag *core.Bag, opts Options) *Info {
 		c.declareDecls(c.global, unit.Decls, nil)
 	}
 	c.implicitGlobals()
-	for len(c.work) > 0 {
+	for len(c.work) > 0 && !bag.Stopped() {
 		w := c.work[0]
 		c.work = c.work[1:]
 		w()
@@ -365,6 +372,9 @@ func (c *checker) completeStruct(sc *scope, st *Struct, d *syntax.StructDecl, ar
 	}
 	st.Type.SetFields(fields)
 	st.building = false
+	if sz, ok := c.sizeBytes(st.Type); ok && sz > c.opts.MaxArrayBytes {
+		c.errorf(core.SemLimit, d.Span(), "struct '%s' is %d bytes, more than the limit of %d (Limits.MaxArrayBytes); use smaller arrays", st.Type.Name, sz, c.opts.MaxArrayBytes)
+	}
 	st.hasRes = 2
 	for i := range fields {
 		if containsResource(fields[i].Type) {

@@ -270,3 +270,23 @@ type Reflection struct {
 	SpecConstants []SpecConstant
 	EntryPoints   []EntryPoint
 }
+
+// UsesSubgroups reports whether the entry point uses any subgroup (wave) operation.
+func (e *EntryPoint) UsesSubgroups() bool { return e.SubgroupOperations != 0 }
+
+// UsesSubgroups reports whether any entry point uses a subgroup (wave) operation.
+func (r *Reflection) UsesSubgroups() bool {
+	for i := range r.EntryPoints {
+		if r.EntryPoints[i].UsesSubgroups() {
+			return true
+		}
+	}
+	return false
+}
+
+// ReflectedTypeFromLayout describes l, a layout computed with layout.Compute, the way reflection describes a
+// buffer's element type: kind, size, alignment, member offsets, array and matrix strides. enable16 must match
+// the layout.Options the layout was computed with; it says whether half-precision types are 16 bits wide.
+func ReflectedTypeFromLayout(l *layout.Layout, enable16 bool) *ReflectedType {
+	return reflectType(l, enable16)
+}

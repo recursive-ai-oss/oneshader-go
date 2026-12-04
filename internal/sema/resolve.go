@@ -525,9 +525,23 @@ func (c *checker) applyDims(sc *scope, base layout.Type, dims []syntax.Expr, bod
 			return tErr
 		}
 	}
+	if sz, ok := c.sizeBytes(base); ok && sz > 0 && int64(total) > c.opts.MaxArrayBytes/sz {
+		c.errorf(core.SemLimit, at, "this array is more than %d bytes (Limits.MaxArrayBytes); use fewer or smaller dimensions", c.opts.MaxArrayBytes)
+		return tErr
+	}
 	t := base
 	for i := len(lens) - 1; i >= 0; i-- {
 		t = layout.Array(t, lens[i])
 	}
 	return t
+}
+
+// sizeBytes is the storage size of t as a buffer would hold it; ok is false for types with no layout
+// (resources, samplers, runtime-sized arrays' elements still count as one element).
+func (c *checker) sizeBytes(t layout.Type) (int64, bool) {
+	l, err := layout.Compute(t, layout.RulesStorage, layout.Options{Enable16BitTypes: c.opts.Enable16BitTypes, DefaultMatrixPacking: c.opts.DefaultMatrixPacking})
+	if err != nil {
+		return 0, false
+	}
+	return int64(l.Size), true
 }

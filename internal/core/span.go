@@ -146,8 +146,12 @@ func (d Diagnostic) String() string {
 type Bag struct {
 	Items     []Diagnostic
 	MaxErrors int
-	errors    int
-	full      bool
+	// Stop, when set, is polled by the compiler's long loops; once it returns true the phase in progress
+	// ends early and the answer stays true. A nil Stop never stops.
+	Stop    func() bool
+	errors  int
+	full    bool
+	stopped bool
 }
 
 // NewBag returns a bag that keeps at most maxErrors errors (0 means DefaultMaxErrors).
@@ -184,6 +188,18 @@ func (b *Bag) Add(d Diagnostic) {
 		return
 	}
 	b.Items = append(b.Items, d)
+}
+
+// Stopped reports whether Stop has asked the compile to end. It is cheap enough to call every few hundred
+// steps of a loop.
+func (b *Bag) Stopped() bool {
+	if b.stopped {
+		return true
+	}
+	if b.Stop != nil && b.Stop() {
+		b.stopped = true
+	}
+	return b.stopped
 }
 
 // Errors returns the number of errors recorded.

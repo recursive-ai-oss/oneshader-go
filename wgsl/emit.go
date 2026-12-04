@@ -44,6 +44,7 @@ type Error struct {
 	Msg         string
 }
 
+// Error implements error: it describes what went wrong.
 func (e *Error) Error() string {
 	if len(e.Diagnostics) > 0 {
 		parts := make([]string, len(e.Diagnostics))

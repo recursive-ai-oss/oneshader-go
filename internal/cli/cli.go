@@ -4,6 +4,7 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -18,6 +19,8 @@ type Env struct {
 	Stdout, Stderr io.Writer
 	// Getenv reads an environment variable; the default is os.Getenv.
 	Getenv func(string) string
+	// Context ends compiles early (the command wires it to an interrupt); the default never ends.
+	Context context.Context
 	// Version is printed by --version; the default is oneshader.Version.
 	Version string
 }

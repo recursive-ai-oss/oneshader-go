@@ -109,7 +109,7 @@ func (c *Cache) Clear() {
 
 // Compile is oneshader.Compile through the cache. A cancelled ctx, before the call or while it waits for
 // another caller's compile, returns ctx.Err() and caches nothing; a compile that ctx ends is abandoned at
-// its next include lookup and caches nothing either.
+// its next check (see CompileContext) and caches nothing either.
 func (c *Cache) Compile(ctx context.Context, src []byte, opts ...Option) (*Result, error) {
 	cfg := config{name: "main.hlsl"}
 	for _, o := range opts {
@@ -152,11 +152,6 @@ func (c *Cache) CompileFile(ctx context.Context, path string, opts ...Option) (*
 		}}
 	}
 	return c.compile(ctx, src, &cfg)
-}
-
-func unreadable(path string, err error) (*Result, error) {
-	d := Diagnostic{Severity: SeverityError, Code: CodeFileNotReadable, Message: "cannot read " + path + ": " + err.Error()}
-	return &Result{Diagnostics: []Diagnostic{d}, Files: []string{path}}, &DiagnosticsError{Diagnostics: []Diagnostic{d}}
 }
 
 func (c *Cache) compile(ctx context.Context, src []byte, cfg *config) (*Result, error) {
@@ -226,7 +221,7 @@ func (c *Cache) lead(ctx context.Context, key [32]byte, f *flight, src []byte, c
 	if inner != nil {
 		run.resolver = rec
 	}
-	res, err := compile(src, &run)
+	res, err := compile(ctx, src, &run)
 
 	c.mu.Lock()
 	defer c.mu.Unlock()

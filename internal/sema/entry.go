@@ -339,6 +339,9 @@ func (c *checker) stageRules(e *Entry) {
 			}
 		}
 	}
+	if e.Stage == StageCompute {
+		c.sharedMemory(e, fns)
+	}
 	// One push-constant block per entry point.
 	var blocks []*Var
 	seen := map[*Var]bool{}
@@ -469,5 +472,36 @@ func (c *checker) bindingCollisions() {
 		case cb.Register != nil:
 			check(cb.Register.Space, cb.Register.Index, cb.Name, cb.Decl.Name.Span)
 		}
+	}
+}
+
+// maxSharedBytes is the most groupshared memory one entry point may declare.
+const maxSharedBytes = 256 << 10
+
+// sharedMemory checks the groupshared variables the entry point and its callees use against the limit and,
+// when asked, against what WebGPU and Metal guarantee.
+func (c *checker) sharedMemory(e *Entry, fns []*Func) {
+	var total int64
+	seen := map[*Var]bool{}
+	for _, f := range fns {
+		for _, v := range c.usedGlobals[f] {
+			if v.Mods&syntax.ModGroupShared == 0 || seen[v] {
+				continue
+			}
+			seen[v] = true
+			if sz, ok := c.sizeBytes(v.Type); ok {
+				total += sz
+			}
+		}
+	}
+	if total > maxSharedBytes {
+		c.errorf(core.SemLimit, e.Func.nameSpan, "the entry point '%s' uses %d bytes of groupshared memory; the most allowed is %d; use smaller arrays or fewer tiles", e.Name, total, maxSharedBytes)
+		return
+	}
+	if c.opts.WarnSharedWebGPU && total > 16384 {
+		c.warnf(core.SemSharedMemory, e.Func.nameSpan, "the entry point '%s' uses %d bytes of groupshared memory; WebGPU guarantees only 16384, so it may fail on some devices", e.Name, total)
+	}
+	if c.opts.WarnSharedMetal && total > 32768 {
+		c.warnf(core.SemSharedMemory, e.Func.nameSpan, "the entry point '%s' uses %d bytes of groupshared memory; Metal guarantees only 32768, so it may fail on some devices", e.Name, total)
 	}
 }

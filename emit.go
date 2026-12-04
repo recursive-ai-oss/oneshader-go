@@ -1,6 +1,7 @@
 package oneshader
 
 import (
+	"io"
 	"math"
 	"sort"
 	"strconv"
@@ -42,9 +43,9 @@ func generate(res *Result, c *config, bag *core.Bag) {
 		return
 	}
 	lopts := lower.Options{Enable16BitTypes: c.enable16, MatrixPacking: res.info.Packing, RefuseBoolMatrix: wantsTarget(c, TargetSPIRV), SpecOverrides: over,
-		ResourceHeap: heapArg(c.resHeap), SamplerHeap: heapArg(c.sampHeap)}
+		ResourceHeap: heapArg(c.resHeap), SamplerHeap: heapArg(c.sampHeap), MaxInstructions: c.limits.WithDefaults().MaxIRInstructions}
 	lr, err := lower.Lower(res.info, lopts, bag)
-	if err != nil {
+	if err != nil || bag.Stopped() {
 		return
 	}
 	if err := ir.Verify(lr.Module); err != nil {
@@ -69,6 +70,9 @@ func generate(res *Result, c *config, bag *core.Bag) {
 			}
 		}
 	}
+	if bag.Stopped() {
+		return
+	}
 	mod := lr.Module
 	var irBlob []byte
 	if wantIR {
@@ -82,6 +86,9 @@ func generate(res *Result, c *config, bag *core.Bag) {
 	ver := spirv.V15
 	wgslFailed := false
 	for _, e := range mod.Entries {
+		if bag.Stopped() {
+			return
+		}
 		st := StageCompute
 		switch e.Stage {
 		case ir.StageVertex:
@@ -108,6 +115,9 @@ func generate(res *Result, c *config, bag *core.Bag) {
 				wgslFailed = true
 			}
 		}
+	}
+	if bag.Stopped() {
+		return
 	}
 	if wantsTarget(c, TargetMSL) && !bag.HasErrors() {
 		emitMSL(res, c, bag, lr)
@@ -263,4 +273,14 @@ func spirvSources(res *Result) []spirv.Source {
 		out = append(out, spirv.Source{Name: f, Text: res.srcs[f]})
 	}
 	return out
+}
+
+// Text returns the blob as a string: the source of an MSL or WGSL blob, the text form of an IR blob. For SPIR-V
+// and DXIL it is the raw bytes, which are not text.
+func (b Blob) Text() string { return string(b.Data) }
+
+// WriteTo writes the blob's bytes to w, so a blob can go to a file, a hash or a network connection without a copy.
+func (b Blob) WriteTo(w io.Writer) (int64, error) {
+	n, err := w.Write(b.Data)
+	return int64(n), err
 }

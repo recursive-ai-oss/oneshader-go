@@ -225,9 +225,12 @@ func (pp *pre) defineText(name, value string) {
 // run is the main loop: read expanded tokens until the main file ends.
 func (pp *pre) run() {
 	r := &reader{pp: pp, main: true}
-	for {
+	for n := 0; ; n++ {
 		t := r.next()
 		if pp.stopped {
+			break
+		}
+		if n&1023 == 1023 && pp.bag.Stopped() {
 			break
 		}
 		if t.Kind == syntax.EndOfFile {
