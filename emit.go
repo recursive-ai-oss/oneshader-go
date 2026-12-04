@@ -2,6 +2,7 @@ package oneshader
 
 import (
 	"math"
+	"sort"
 	"strconv"
 
 	"recursiveai.org/go/oneshader/internal/core"
@@ -33,7 +34,7 @@ func wantsTarget(c *config, t Target) bool {
 // generate lowers the checked source to IR and emits the selected targets.
 func generate(res *Result, c *config, bag *core.Bag) {
 	wantSPIRV, wantWGSL, wantIR := wantsTarget(c, TargetSPIRV), wantsTarget(c, TargetWGSL), wantsTarget(c, TargetIR)
-	if !wantSPIRV && !wantWGSL && !wantIR {
+	if !wantSPIRV && !wantWGSL && !wantIR && !wantsTarget(c, TargetMSL) {
 		return
 	}
 	over, ok := specOverrides(res, c, bag)
@@ -79,6 +80,7 @@ func generate(res *Result, c *config, bag *core.Bag) {
 		}
 	}
 	ver := spirv.V15
+	wgslFailed := false
 	for _, e := range mod.Entries {
 		st := StageCompute
 		switch e.Stage {
@@ -101,8 +103,76 @@ func generate(res *Result, c *config, bag *core.Bag) {
 			res.Blobs = append(res.Blobs, Blob{Entry: e.Name, Stage: st, Target: TargetSPIRV, Data: data})
 		}
 		if wantWGSL {
-			emitWGSL(res, c, bag, mod, e.Name, st)
+			if !emitWGSL(res, c, bag, mod, e.Name, st) {
+				wgslFailed = true
+			}
 		}
+	}
+	if wantsTarget(c, TargetMSL) && !bag.HasErrors() {
+		emitMSL(res, c, bag, lr)
+	}
+	if wgslFailed {
+		// A refused compile yields no WGSL for any entry point, whichever ones were fine.
+		kept := res.Blobs[:0]
+		for _, b := range res.Blobs {
+			if b.Target != TargetWGSL {
+				kept = append(kept, b)
+			}
+		}
+		res.Blobs = kept
+	}
+	orderBlobs(res, c, lr.Module)
+	dropUnselectedSlots(res.Reflection)
+}
+
+// orderBlobs lists blobs entry point by entry point in source order and, within one, in target order.
+func orderBlobs(res *Result, c *config, m *ir.Module) {
+	entry := func(name string) int {
+		for i, e := range m.Entries {
+			if e.Name == name {
+				return i
+			}
+		}
+		return len(m.Entries)
+	}
+	sort.SliceStable(res.Blobs, func(a, b int) bool {
+		x, y := res.Blobs[a], res.Blobs[b]
+		if ex, ey := entry(x.Entry), entry(y.Entry); ex != ey {
+			return ex < ey
+		}
+		return targetRank(c.targets, x.Target) < targetRank(c.targets, y.Target)
+	})
+}
+
+// dropUnselectedSlots removes the slots of targets the compile did not select.
+func dropUnselectedSlots(r *Reflection) {
+	if r == nil {
+		return
+	}
+	keep := func(s []Slot) []Slot {
+		out := s[:0]
+		for _, x := range s {
+			if targetRank(r.Targets, x.Target) < len(r.Targets) {
+				out = append(out, x)
+			}
+		}
+		return out
+	}
+	for i := range r.Resources {
+		r.Resources[i].Slots = keep(r.Resources[i].Slots)
+		r.Resources[i].CounterSlots = keep(r.Resources[i].CounterSlots)
+	}
+	for i := range r.PushConstants {
+		r.PushConstants[i].Slots = keep(r.PushConstants[i].Slots)
+	}
+	for i := range r.SpecConstants {
+		out := r.SpecConstants[i].Slots[:0]
+		for _, x := range r.SpecConstants[i].Slots {
+			if targetRank(r.Targets, x.Target) < len(r.Targets) {
+				out = append(out, x)
+			}
+		}
+		r.SpecConstants[i].Slots = out
 	}
 }
 
