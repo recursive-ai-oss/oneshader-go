@@ -45,7 +45,6 @@ func deriveReflection(src string, c *config, lr *lower.Result) *Reflection {
 		}
 		if res.CBuffer != nil {
 			out.Kind = KindConstantBuffer
-			out.HLSLType = "cbuffer"
 			out.Layout = reflectType(res.CBuffer.Layout)
 			out.Layout.Name = res.Name
 		} else {
@@ -260,7 +259,7 @@ var builtInMap = map[ir.BuiltIn]BuiltIn{
 }
 
 func stageVar(g *ir.Global, si lower.SemInfo) StageVariable {
-	v := StageVariable{Name: si.Name, Semantic: canonicalSemantic(si.Semantic), SemanticIndex: uint32(si.Index), Location: -1, Format: si.Format}
+	v := StageVariable{Name: stageVarName(si.Name), Semantic: canonicalSemantic(si.Semantic), SemanticIndex: uint32(si.Index), Location: -1, Format: si.Format}
 	if g.BuiltIn != ir.BuiltInNone {
 		v.BuiltIn = builtInMap[g.BuiltIn]
 	} else {
@@ -404,4 +403,15 @@ func canonicalSemantic(s string) string {
 		return n + s[end:]
 	}
 	return s
+}
+
+// stageVarName is the name a stage variable is reflected under: the parameter or struct member, without the
+// entry-point and parameter prefix lowering gives its global ("VSMain.i.UV" is "UV").
+func stageVarName(n string) string {
+	for i := len(n) - 1; i >= 0; i-- {
+		if n[i] == '.' {
+			return n[i+1:]
+		}
+	}
+	return n
 }
