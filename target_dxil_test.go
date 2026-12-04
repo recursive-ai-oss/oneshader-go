@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"recursiveai.org/go/oneshader/diag"
 	"sort"
 	"strings"
 	"testing"
@@ -270,7 +271,7 @@ void CSMain(uint3 t : SV_GroupThreadID) {
 		}
 		_, err := Compile([]byte(src), opts...)
 		var ce *DiagnosticsError
-		if !errors.As(err, &ce) || !strings.Contains(err.Error(), CodeUnsupported) {
+		if !errors.As(err, &ce) || !strings.Contains(err.Error(), string(diag.CodeUnsupported)) {
 			t.Errorf("targets %v: want OSH0350, got %v", ts, err)
 		}
 	}
