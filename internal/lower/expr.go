@@ -189,14 +189,19 @@ func (fc *fn) name(x *syntax.NameExpr) ir.Value {
 			fc.fail(x, "'%s' has no storage here", r.Name)
 			return nil
 		}
-		switch r.Type.(type) {
-		case *layout.ResourceType, *layout.SamplerType:
+		switch rt := r.Type.(type) {
+		case *layout.ResourceType:
+			if rt.Resource == layout.ConstantBuffer && rt.Element != nil {
+				return fc.loadPlace(place{ptr: p}, rt.Element)
+			}
+			return p
+		case *layout.SamplerType:
 			return p
 		}
 		if g, ok := p.(*ir.Global); ok && g.Space == ir.SpaceUniformConstant {
 			return p
 		}
-		return fc.b.Load(p)
+		return fc.loadPlace(place{ptr: p}, r.Type)
 	}
 	fc.fail(x, "unsupported name reference %T", fc.body.Refs[x])
 	return nil
@@ -277,6 +282,12 @@ func (fc *fn) indexPlace(x *syntax.IndexExpr) (place, bool) {
 		return place{ptr: fc.b.Chain(g, fc.indexValue(x.Index))}, true
 	case *layout.Struct:
 		return place{}, false
+	case *layout.CooperativeMatrixType:
+		bp, ok := fc.place(x.X)
+		if !ok || bp.sw != nil || bp.img != nil {
+			return place{}, false
+		}
+		return place{ptr: fc.b.Chain(bp.ptr, fc.indexValue(x.Index))}, true
 	case *layout.MatrixType:
 		if isDegenerateMatrix(t) {
 			bp, ok := fc.place(x.X)
@@ -307,9 +318,50 @@ func (fc *fn) indexPlace(x *syntax.IndexExpr) (place, bool) {
 		if !ok || bp.sw != nil || bp.img != nil {
 			return place{}, false
 		}
-		return place{ptr: fc.b.Chain(bp.ptr, fc.indexValue(x.Index))}, true
+		iv := fc.indexValue(x.Index)
+		ch := fc.b.Chain(bp.ptr, iv)
+		ch.NonUniform = fc.nonUniformIndex(x.Index, iv)
+		return place{ptr: ch}, true
 	}
 	return place{}, false
+}
+
+// nonUniformIndex reports whether an index was marked with NonUniformResourceIndex, directly or through a
+// local variable that was assigned such a value.
+func (fc *fn) nonUniformIndex(e syntax.Expr, v ir.Value) bool {
+	for i := 0; i < 4; i++ {
+		in, ok := v.(*ir.Inst)
+		if !ok {
+			break
+		}
+		if in.NonUniform {
+			return true
+		}
+		if in.Op != ir.OpConvert && in.Op != ir.OpBitcast {
+			break
+		}
+		v = in.Args[0]
+	}
+	if ne, ok := e.(*syntax.NameExpr); ok {
+		if r, ok := fc.body.Refs[ne].(*sema.Var); ok {
+			return fc.nuVars[r]
+		}
+	}
+	return false
+}
+
+// noteNonUniform records that a local variable now holds a NonUniformResourceIndex value.
+func (fc *fn) noteNonUniform(v *sema.Var, init syntax.Expr) {
+	call, ok := init.(*syntax.CallExpr)
+	if !ok {
+		return
+	}
+	if c := fc.body.Calls[call]; c != nil && c.Intrinsic == "NonUniformResourceIndex" {
+		if fc.nuVars == nil {
+			fc.nuVars = map[*sema.Var]bool{}
+		}
+		fc.nuVars[v] = true
+	}
 }
 
 // indexValue evaluates an index as a 32-bit integer.
@@ -338,8 +390,14 @@ func (fc *fn) loadPlace(p place, t layout.Type) ir.Value {
 	case p.sw != nil && p.mcols > 0:
 		return fc.matSwizzleOf(fc.b.Load(p.ptr), p.sw, p.mcols)
 	case p.sw != nil:
-		v := fc.b.Load(p.ptr)
-		return fc.swizzleOf(v, p.sw)
+		v := fc.swizzleOf(fc.b.Load(p.ptr), p.sw)
+		if t != nil {
+			if want := fc.it(t); v.Type() != want && want.ScalarOf() != nil && v.Type().ScalarOf() != nil &&
+				(want.ScalarOf().Kind == ir.KBool) != (v.Type().ScalarOf().Kind == ir.KBool) {
+				return fc.b.Convert(want, v)
+			}
+		}
+		return v
 	}
 	v := fc.b.Load(p.ptr)
 	if t != nil {
@@ -428,6 +486,11 @@ func (fc *fn) extractExpr(e syntax.Expr) ir.Value {
 	case *syntax.IndexExpr:
 		if _, isStruct := fc.tt(x.X).(*layout.Struct); isStruct {
 			return fc.operatorCall(x, x.X, "operator[]", []syntax.Expr{x.Index})
+		}
+		if _, isCoop := fc.tt(x.X).(*layout.CooperativeMatrixType); isCoop {
+			if p, ok := fc.indexPlace(x); ok {
+				return fc.b.Load(p.ptr)
+			}
 		}
 		base := fc.expr(x.X)
 		if bt := fc.tt(x.X); isDegenerateMatrix(bt) && bt.(*layout.MatrixType).Rows == 1 || base.Type().Kind != ir.KVector && base.Type().Kind != ir.KArray && base.Type().Kind != ir.KMatrix {
@@ -551,6 +614,12 @@ func (fc *fn) scalars(v ir.Value) []ir.Value {
 			}
 		}
 		return out
+	case ir.KArray:
+		var out []ir.Value
+		for i := 0; i < t.N; i++ {
+			out = append(out, fc.scalars(fc.b.Extract(v, int64(i)))...)
+		}
+		return out
 	}
 	return []ir.Value{v}
 }
@@ -574,7 +643,7 @@ func (fc *fn) build(t layout.Type, sc []ir.Value, elem *ir.Type) ir.Value {
 		for r := range rows {
 			rows[r] = fc.b.Construct(ts.Vector(elem, x.Cols), sc[r*x.Cols:(r+1)*x.Cols]...)
 		}
-		return fc.b.Construct(ts.Matrix(elem, x.Rows, x.Cols), rows...)
+		return fc.b.Construct(fc.l.matrixIR(elem, x.Rows, x.Cols), rows...)
 	}
 	return sc[0]
 }
@@ -588,12 +657,29 @@ var cmpOps = map[string]ir.Op{"==": ir.OpEq, "!=": ir.OpNe, "<": ir.OpLt, "<=": 
 // arith applies a component-wise operation, row by row for matrices (which SPIR-V cannot add directly).
 func (fc *fn) arith(op ir.Op, a, b ir.Value) ir.Value {
 	t := a.Type()
-	if t.Kind == ir.KMatrix {
-		rows := make([]ir.Value, t.Rows)
+	if t.Kind == ir.KMatrix || t.Kind == ir.KArray { // an integer matrix is an array of rows
+		n := t.Rows
+		if t.Kind == ir.KArray {
+			n = t.N
+		}
+		rows := make([]ir.Value, n)
 		for i := range rows {
 			rows[i] = fc.b.Bin(op, fc.b.Extract(a, int64(i)), fc.b.Extract(b, int64(i)))
 		}
 		return fc.b.Construct(t, rows...)
+	}
+	if (op == ir.OpShl || op == ir.OpShr) && b.Type().ScalarOf() != nil && b.Type().ScalarOf().Kind == ir.KInt {
+		// HLSL uses only the low bits of a shift count (5 for 32-bit, 6 for 64-bit values); SPIR-V leaves larger counts undefined.
+		w := a.Type().ScalarOf().Width
+		var mask ir.Value = fc.l.scalarConst(b.Type().ScalarOf(), int64(w-1), 0)
+		if b.Type().Kind == ir.KVector {
+			els := make([]*ir.Const, b.Type().N)
+			for i := range els {
+				els[i] = mask.(*ir.Const)
+			}
+			mask = fc.m().Composite(b.Type(), els...)
+		}
+		b = fc.b.Bin(ir.OpAnd, b, mask)
 	}
 	return fc.b.Bin(op, a, b)
 }
@@ -607,6 +693,10 @@ func (fc *fn) binary(x *syntax.BinaryExpr) ir.Value {
 	}
 	if op, ok := cmpOps[x.Op]; ok {
 		lt, rt := fc.tt(x.L), fc.tt(x.R)
+		if _, ok := lt.(*layout.MatrixType); ok && !isDegenerateMatrix(lt) && (op == ir.OpEq || op == ir.OpNe) {
+			fc.l.refuse(fc.b.Pos, "comparing whole matrices with == or != is not supported; compare the rows or elements, or use all()/any() on a vector comparison")
+			return nil
+		}
 		ct := fc.commonType(lt, rt)
 		l, r := fc.rvAs(x.L, ct), fc.rvAs(x.R, ct)
 		return fc.b.Bin(op, l, r)
@@ -788,6 +878,21 @@ func (fc *fn) assign(x *syntax.AssignExpr) ir.Value {
 		return nil
 	}
 	tt := fc.tt(x.Target)
+	if x.Op == "=" && fc.l.handleParamType(tt) != nil {
+		// A resource or sampler variable is a name for a binding: assignment rebinds it for the code that follows.
+		if ne, ok := x.Target.(*syntax.NameExpr); ok {
+			if v, ok := fc.body.Refs[ne].(*sema.Var); ok && (v.Kind == sema.VarLocal || v.Kind == sema.VarParam) {
+				if fc.nest > fc.nestOf[v] {
+					fc.l.refuse(fc.b.Pos, "a resource variable can only be rebound in the code that declares it, not inside a branch or loop; the binding must be known at compile time")
+					return nil
+				}
+				fc.vars[v] = fc.handle(x.Value)
+				return nil
+			}
+		}
+		fc.l.refuse(fc.b.Pos, "a resource can only be assigned to a local variable or parameter that names it")
+		return nil
+	}
 	if x.Op == "=" {
 		var v ir.Value
 		if ne, ok := x.Target.(*syntax.NameExpr); ok {

@@ -47,6 +47,9 @@ func (ts *Types) indexInto(t *Type, idx int64, constant bool) (*Type, error) {
 			return nil, fmt.Errorf("matrix row %d out of range (%d rows)", idx, t.Rows)
 		}
 		return ts.RowType(t), nil
+	case KCoop:
+		// An element of a cooperative matrix, addressed by its per-invocation index.
+		return t.Elem, nil
 	}
 	return nil, fmt.Errorf("cannot index into %s", t)
 }
@@ -420,8 +423,21 @@ func (m *Module) Infer(in *Inst) (*Type, error) {
 	case OpWave:
 		return m.inferWave(in)
 	case OpTexSample, OpTexSampleBias, OpTexSampleLevel, OpTexSampleGrad, OpTexSampleCmp, OpTexSampleCmpLvl0, OpTexGather,
-		OpTexLoad, OpTexStore, OpTexQuerySize, OpTexQueryLevels, OpTexQuerySamples:
+		OpTexLoad, OpTexStore, OpTexQuerySize, OpTexQueryLevels, OpTexQuerySamples,
+		OpTexGatherCmp, OpTexQueryLod, OpTexAtomic, OpTexAtomicCompEx:
 		return m.inferTex(in)
+	case OpBufferLength:
+		if len(a) != 1 || a[0] == nil || a[0].Type() == nil {
+			return nil, fmt.Errorf("bufferlength takes one pointer")
+		}
+		pt := a[0].Type()
+		if pt.Kind != KPointer || pt.Space != SpaceStorage || pt.Elem.Kind != KStruct || len(pt.Elem.Fields) == 0 {
+			return nil, fmt.Errorf("bufferlength needs a pointer to a storage block, has %s", pt)
+		}
+		if last := pt.Elem.Fields[len(pt.Elem.Fields)-1].Type; last.Kind != KArray || last.N != 0 {
+			return nil, fmt.Errorf("bufferlength needs a block ending in a runtime array")
+		}
+		return ts.U32, nil
 	case OpCoopLoad, OpCoopStore, OpCoopMulAdd, OpCoopLength:
 		return m.inferCoop(in)
 	case OpPhi:
@@ -776,6 +792,18 @@ func (m *Module) inferWave(in *Inst) (*Type, error) {
 	return x, nil
 }
 
+// coordTypeNoLayer is the float coordinate type of an image without its array layer.
+func coordTypeNoLayer(ts *Types, im *Type) *Type {
+	n := texDims(im)
+	if im.Dim == DimCube {
+		n = 3
+	}
+	if n == 1 {
+		return ts.F32
+	}
+	return ts.Vector(ts.F32, n)
+}
+
 // texDims returns the number of coordinate components an image takes (without the layer).
 func texDims(t *Type) int {
 	switch t.Dim {
@@ -880,6 +908,52 @@ func (m *Module) inferTex(in *Inst) (*Type, error) {
 			return nil, err
 		}
 		return ts.F32, nil
+	case OpTexGatherCmp:
+		if err := sampler(true); err != nil {
+			return nil, err
+		}
+		if im.Storage {
+			return nil, fmt.Errorf("%s needs a sampled image, not a storage image", in.Op)
+		}
+		if err := check(4, fc, ts.F32); err != nil {
+			return nil, err
+		}
+		if len(in.Imm) < 1 || in.Imm[0] != 0 {
+			return nil, fmt.Errorf("gathercmp needs component 0 as its first immediate")
+		}
+		return ts.Vector(ts.F32, 4), nil
+	case OpTexQueryLod:
+		if err := sampler(false); err != nil {
+			return nil, err
+		}
+		if im.Storage || im.MS || im.Dim == DimBuffer {
+			return nil, fmt.Errorf("%s needs a sampled, single-sample image", in.Op)
+		}
+		lc := coordTypeNoLayer(ts, im)
+		if err := check(3, lc); err != nil {
+			return nil, err
+		}
+		return ts.Vector(ts.F32, 2), nil
+	case OpTexAtomic, OpTexAtomicCompEx:
+		want := 3
+		if in.Op == OpTexAtomicCompEx {
+			want = 4
+		}
+		if len(a) != want || a[1].Type() != ic {
+			return nil, fmt.Errorf("%s takes a storage image, a coordinate of %s and %d value operands", in.Op, ic, want-2)
+		}
+		if !im.Storage || im.MS || (im.Elem != ts.U32 && im.Elem != ts.I32) {
+			return nil, fmt.Errorf("%s needs a single-sample storage image of 32-bit integers, has %s", in.Op, im)
+		}
+		for _, v := range a[2:] {
+			if v.Type() != im.Elem {
+				return nil, fmt.Errorf("%s operand has type %s, texel is %s", in.Op, v.Type(), im.Elem)
+			}
+		}
+		if in.Op == OpTexAtomic && AtomicKind(in.Kind) >= numAtomics {
+			return nil, fmt.Errorf("unknown atomic kind %d", in.Kind)
+		}
+		return im.Elem, nil
 	case OpTexLoad:
 		if len(a) < 2 || len(a) > 3 {
 			return nil, fmt.Errorf("tex.load takes a texture, a coordinate and optionally a level or sample")

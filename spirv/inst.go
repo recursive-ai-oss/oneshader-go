@@ -49,6 +49,8 @@ func (e *emitter) inst(in *ir.Inst) {
 		e.storeValue(p.Elem, e.val(a[0]), p.Space, e.val(a[1]))
 	case ir.OpAccessChain:
 		e.chain(in, res)
+	case ir.OpBufferLength:
+		R(opArrayLength, e.val(a[0]), uint32(len(a[0].Type().Elem.Fields)-1))
 	case ir.OpAdd, ir.OpSub, ir.OpMul, ir.OpDiv, ir.OpRem:
 		e.arith(in, res)
 	case ir.OpNeg:
@@ -202,7 +204,8 @@ func (e *emitter) inst(in *ir.Inst) {
 	case ir.OpWave:
 		e.wave(in, res)
 	case ir.OpTexSample, ir.OpTexSampleBias, ir.OpTexSampleLevel, ir.OpTexSampleGrad, ir.OpTexSampleCmp, ir.OpTexSampleCmpLvl0, ir.OpTexGather,
-		ir.OpTexLoad, ir.OpTexStore, ir.OpTexQuerySize, ir.OpTexQueryLevels, ir.OpTexQuerySamples:
+		ir.OpTexLoad, ir.OpTexStore, ir.OpTexQuerySize, ir.OpTexQueryLevels, ir.OpTexQuerySamples,
+		ir.OpTexGatherCmp, ir.OpTexQueryLod, ir.OpTexAtomic, ir.OpTexAtomicCompEx:
 		e.texture(in, res)
 	case ir.OpCoopLoad:
 		mo := e.memOps(a[0].Type().Space)
@@ -231,7 +234,11 @@ func (e *emitter) inst(in *ir.Inst) {
 	case ir.OpBr:
 		e.emit(opBranch, fs.blocks[in.Targets[0]])
 	case ir.OpCondBr:
-		e.emit(opBranchConditional, e.val(a[0]), fs.blocks[in.Targets[0]], fs.blocks[in.Targets[1]])
+		t0 := in.Targets[0]
+		if h, ok := fs.backTo[in.Block]; ok {
+			t0 = h // the fused back edge (see fusableLoop)
+		}
+		e.emit(opBranchConditional, e.val(a[0]), fs.blocks[t0], fs.blocks[in.Targets[1]])
 	case ir.OpSwitch:
 		words := []uint32{e.val(a[0]), fs.blocks[in.Targets[0]]}
 		wide := a[0].Type().Width == 64
@@ -443,7 +450,9 @@ func (e *emitter) chain(in *ir.Inst, res uint32) {
 		} else {
 			id = e.val(ix)
 			if (space == ir.SpaceUniformConstant || isBlockSpace(space)) && cur.Kind == ir.KArray {
-				e.dynamicIndexCap(cur, space)
+				if cur.N != 0 { // a runtime array is indexed through RuntimeDescriptorArray instead
+					e.dynamicIndexCap(cur, space)
+				}
 				if in.NonUniform {
 					e.nonUniformCap(cur, space)
 				}
@@ -634,6 +643,13 @@ func (e *emitter) convert(in *ir.Inst, res uint32) {
 			e.emit(opBitcast, rt, res, x)
 		case sk == 's':
 			e.emit(opSConvert, rt, res, x)
+		case ds.Signed:
+			// UConvert zero-extends but needs an unsigned result type (SPIR-V 3.37.11): widen, then reinterpret.
+			ut := e.ts.Int(ds.Width, false)
+			if dst.Kind == ir.KVector {
+				ut = e.ts.Vector(ut, dst.N)
+			}
+			e.emit(opBitcast, rt, res, e.emitR(opUConvert, e.typ(ut), x))
 		default:
 			e.emit(opUConvert, rt, res, x)
 		}

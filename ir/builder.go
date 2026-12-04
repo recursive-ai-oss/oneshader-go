@@ -13,6 +13,7 @@ type Builder struct {
 	// Precise marks each new arithmetic instruction (add, sub, mul, div, rem, neg, dot, matmul) precise.
 	Precise bool
 	err     error
+	errPos  Pos
 }
 
 // NewBuilder returns a builder for m.
@@ -20,6 +21,9 @@ func NewBuilder(m *Module) *Builder { return &Builder{M: m} }
 
 // Err returns the first error a builder method recorded.
 func (b *Builder) Err() error { return b.err }
+
+// ErrPos returns the position that was current when the first error was recorded.
+func (b *Builder) ErrPos() Pos { return b.errPos }
 
 // SetFunc selects the function new blocks go to.
 func (b *Builder) SetFunc(f *Func) { b.F = f }
@@ -39,6 +43,7 @@ func (b *Builder) SetBlock(blk *Block) { b.B = blk }
 func (b *Builder) fail(err error) {
 	if b.err == nil {
 		b.err = err
+		b.errPos = b.Pos
 	}
 }
 

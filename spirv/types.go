@@ -5,7 +5,7 @@ import (
 )
 
 var imageFormats = map[string]uint32{
-	"rgba32f": 1, "rgba16f": 2, "r32f": 3, "rgba8": 4, "rgba8snorm": 5, "rg32f": 6, "rg16f": 7, "r11fg11fb10f": 8, "r16f": 9,
+	"rgba32f": 1, "rgba16f": 2, "r32f": 3, "rgba8": 4, "rgba8snorm": 5, "rg32f": 6, "rg16f": 7, "r11fg11fb10f": 8, "r11g11b10f": 8, "r16f": 9,
 	"rgba16": 10, "rgb10a2": 11, "rg16": 12, "rg8": 13, "r16": 14, "r8": 15, "rgba16snorm": 16, "rg16snorm": 17, "rg8snorm": 18,
 	"r16snorm": 19, "r8snorm": 20, "rgba32i": 21, "rgba16i": 22, "rgba8i": 23, "r32i": 24, "rg32i": 25, "rg16i": 26, "rg8i": 27,
 	"r16i": 28, "r8i": 29, "rgba32ui": 30, "rgba16ui": 31, "rgba8ui": 32, "r32ui": 33, "rgb10a2ui": 34, "rg32ui": 35, "rg16ui": 36,
@@ -79,6 +79,30 @@ func (e *emitter) blockType(t *ir.Type) uint32 {
 	}
 	e.blockTy[t] = id
 	return id
+}
+
+// blockMembers puts an access decoration on every member of a storage buffer's block, as HLSL compilers do, and
+// reports whether it did. A block is decorated once.
+func (e *emitter) blockMembers(g *ir.Global, dec uint32) bool {
+	t := g.Pointee
+	for t.Kind == ir.KArray {
+		t = t.Elem
+	}
+	if t.Kind != ir.KStruct {
+		return false
+	}
+	id := e.blockType(t)
+	key := [2]uint32{id, dec}
+	if e.memberDec == nil {
+		e.memberDec = map[[2]uint32]bool{}
+	}
+	if !e.memberDec[key] {
+		e.memberDec[key] = true
+		for i := range t.Fields {
+			put(&e.annot, opMemberDecorate, id, uint32(i), dec)
+		}
+	}
+	return true
 }
 
 func (e *emitter) mkType(t *ir.Type, block bool) uint32 {
@@ -436,6 +460,9 @@ func (e *emitter) globalVar(g *ir.Global) {
 	}{{g.Flat, decFlat}, {g.NoPerspective, decNoPerspective}, {g.Centroid, decCentroid}, {g.Sample, decSample}, {g.Invariant, decInvariant},
 		{g.NonWritable, decNonWritable}, {g.NonReadable, decNonReadable}} {
 		if d.on {
+			if g.Space == ir.SpaceStorage && e.blockMembers(g, d.dec) {
+				continue
+			}
 			e.decorate(id, d.dec)
 		}
 	}
@@ -455,9 +482,7 @@ func (e *emitter) globalVar(g *ir.Global) {
 	if g.Space == ir.SpaceUniformConstant || isBlockSpace(g.Space) {
 		if g.Pointee.Kind == ir.KArray && g.Pointee.N == 0 {
 			e.cap(capRuntimeDescriptorArray)
-			if e.ver < uint32(V15) {
-				e.ext("SPV_EXT_descriptor_indexing")
-			}
+			e.ext("SPV_EXT_descriptor_indexing") // core since 1.5; named anyway, as older consumers expect it
 		}
 	}
 }

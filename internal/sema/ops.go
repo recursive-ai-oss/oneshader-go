@@ -304,6 +304,7 @@ func (fc *fnCtx) operatorMethod(at syntax.Expr, st *layout.Struct, name string, 
 	if f == nil {
 		return errOp(), true
 	}
+	fc.body.Operators[at] = f
 	return operand{t: ret}, true
 }
 

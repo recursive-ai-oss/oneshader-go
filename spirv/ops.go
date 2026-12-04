@@ -168,28 +168,42 @@ func (e *emitter) atomic(in *ir.Inst, res uint32) {
 		// SPIR-V takes the new value first, then the comparand.
 		e.emit(opAtomicCompareExchange, rt, res, ptr, scope, none, none, e.val(a[2]), e.val(a[1]))
 	default:
-		signed := p.Elem.Signed
-		var o op
-		switch ir.AtomicKind(in.Kind) {
-		case ir.AtomicAdd:
-			o = opAtomicIAdd
-		case ir.AtomicSub:
-			o = opAtomicISub
-		case ir.AtomicMin:
-			o = map[bool]op{true: opAtomicSMin, false: opAtomicUMin}[signed]
-		case ir.AtomicMax:
-			o = map[bool]op{true: opAtomicSMax, false: opAtomicUMax}[signed]
-		case ir.AtomicAnd:
-			o = opAtomicAnd
-		case ir.AtomicOr:
-			o = opAtomicOr
-		case ir.AtomicXor:
-			o = opAtomicXor
-		default:
-			o = opAtomicExchange
-		}
-		e.emit(o, rt, res, ptr, scope, none, e.val(a[1]))
+		e.emit(atomicOpFor(ir.AtomicKind(in.Kind), p.Elem.Signed), rt, res, ptr, scope, none, e.val(a[1]))
 	}
+}
+
+func atomicOpFor(k ir.AtomicKind, signed bool) op {
+	switch k {
+	case ir.AtomicAdd:
+		return opAtomicIAdd
+	case ir.AtomicSub:
+		return opAtomicISub
+	case ir.AtomicMin:
+		return map[bool]op{true: opAtomicSMin, false: opAtomicUMin}[signed]
+	case ir.AtomicMax:
+		return map[bool]op{true: opAtomicSMax, false: opAtomicUMax}[signed]
+	case ir.AtomicAnd:
+		return opAtomicAnd
+	case ir.AtomicOr:
+		return opAtomicOr
+	case ir.AtomicXor:
+		return opAtomicXor
+	}
+	return opAtomicExchange
+}
+
+// texelPointer emits OpImageTexelPointer for a storage image texel (SPIR-V 3.42.17); atomics on the
+// texel use the device scope.
+func (e *emitter) texelPointer(img *ir.Type, image, coord uint32) uint32 {
+	st := e.typ(img.Elem)
+	key := "tp" + itoa(st)
+	pt, ok := e.fnTy[key]
+	if !ok {
+		pt = e.newID()
+		put(&e.types, opTypePointer, pt, scImage, st)
+		e.fnTy[key] = pt
+	}
+	return e.emitR(opImageTexelPointer, pt, image, coord, e.u32(0))
 }
 
 func (e *emitter) barrier(f ir.BarrierFlags) {
@@ -363,6 +377,21 @@ func (e *emitter) texture(in *ir.Inst, res uint32) {
 			e.emit(opImageQuerySize, rt, res, h)
 		}
 		return
+	case ir.OpTexAtomic, ir.OpTexAtomicCompEx:
+		ptr := e.texelPointer(img, e.val(a[0]), e.val(a[1]))
+		scope, none := e.u32(1), e.u32(0)
+		if in.Op == ir.OpTexAtomicCompEx {
+			e.emit(opAtomicCompareExchange, rt, res, ptr, scope, none, none, e.val(a[3]), e.val(a[2]))
+		} else {
+			e.emit(atomicOpFor(ir.AtomicKind(in.Kind), img.Elem.Signed), rt, res, ptr, scope, none, e.val(a[2]))
+		}
+		return
+	case ir.OpTexQueryLod:
+		e.cap(capImageQuery)
+		h, s := e.loadHandle(a[0]), e.loadHandle(a[1])
+		si := e.emitR(opSampledImage, e.sampledImageType(e.typ(img)), h, s)
+		e.emit(opImageQueryLod, rt, res, si, e.val(a[2]))
+		return
 	case ir.OpTexStore:
 		if img.Format == "" {
 			e.cap(capStorageImageWriteNoFmt)
@@ -415,7 +444,7 @@ func (e *emitter) texture(in *ir.Inst, res uint32) {
 	}
 	coord := e.val(a[2])
 	imm := in.Imm
-	if in.Op == ir.OpTexGather {
+	if in.Op == ir.OpTexGather || in.Op == ir.OpTexGatherCmp {
 		imm = imm[1:]
 	}
 	offs, hasOff = e.offsetConst(in, imm, texDims(img))
@@ -447,6 +476,9 @@ func (e *emitter) texture(in *ir.Inst, res uint32) {
 	case ir.OpTexGather:
 		o = opImageGather
 		extra = []uint32{e.u32(uint32(in.Imm[0]))}
+	case ir.OpTexGatherCmp:
+		o = opImageDrefGather
+		extra = []uint32{e.val(a[3])}
 	}
 	if hasOff {
 		add(0x8, offs)

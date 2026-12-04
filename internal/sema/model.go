@@ -167,13 +167,15 @@ type Body struct {
 	TypeExprs map[syntax.TypeExpr]layout.Type
 	// Swizzles maps a swizzle MemberExpr to the component indices it selects.
 	Swizzles map[*syntax.MemberExpr][]int
+	// Operators maps an expression that calls a user-defined operator method to that method.
+	Operators map[syntax.Expr]*Func
 }
 
 func newBody() *Body {
 	return &Body{Types: map[syntax.Expr]layout.Type{}, Conv: map[syntax.Expr]layout.Type{},
 		Refs: map[syntax.Node]any{}, Calls: map[*syntax.CallExpr]*Callee{}, Consts: map[syntax.Expr]*ConstValue{},
 		Decls: map[*syntax.Declarator]*Var{}, TypeExprs: map[syntax.TypeExpr]layout.Type{},
-		Swizzles: map[*syntax.MemberExpr][]int{}}
+		Swizzles: map[*syntax.MemberExpr][]int{}, Operators: map[syntax.Expr]*Func{}}
 }
 
 // Callee is what a call resolved to: a user function, an intrinsic or a resource or matrix method.
