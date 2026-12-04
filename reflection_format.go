@@ -757,8 +757,8 @@ func parseSpec(r *fmtRec, kids []fmtRec) (SpecConstant, error) {
 	return x, nil
 }
 
-// maxTypeDepth bounds the nesting of type records a document may hold.
-const maxTypeDepth = 64
+// maxFormatTypeDepth bounds the nesting of type records a document may hold.
+const maxFormatTypeDepth = 64
 
 // parseLayout reads the type child of a layout record; rest starts after the layout record.
 func parseLayout(rest []fmtRec, depth int) (*ReflectedType, error) {
@@ -777,8 +777,8 @@ func parseLayout(rest []fmtRec, depth int) (*ReflectedType, error) {
 // parseType parses the type record at recs[i] and its children; it returns the index after them.
 func parseType(recs []fmtRec, i, level int) (*ReflectedType, int, error) {
 	r := &recs[i]
-	if level > maxTypeDepth {
-		return nil, 0, fmtErr(r.line, "type nesting deeper than %d", maxTypeDepth)
+	if level > maxFormatTypeDepth {
+		return nil, 0, fmtErr(r.line, "type nesting deeper than %d", maxFormatTypeDepth)
 	}
 	t := &ReflectedType{}
 	ks, err := strAttr(r, "kind")
