@@ -2,6 +2,7 @@
 /*
 !/.gitignore
 !/go.mod
+!/.github/
 !/*.go
 !/README.md
 !/LICENSE-APACHE
