@@ -63,6 +63,26 @@ func deriveReflection(src string, c *config, lr *lower.Result) *Reflection {
 		}
 		r.Resources = append(r.Resources, out)
 	}
+	for _, h := range lr.Heaps {
+		out := Resource{Name: h.Name, Count: 0, Slots: []Slot{{Target: TargetSPIRV, Set: uint32(h.Set), Binding: uint32(h.Binding)}}, Heap: HeapResource}
+		if h.Samplers {
+			out.Heap = HeapSampler
+		}
+		for _, t := range h.Types {
+			k := KindSampler
+			if rt, ok := t.(*layout.ResourceType); ok {
+				k = kindOfResource(rt.Resource)
+			}
+			out.HeapKinds = appendResKind(out.HeapKinds, k)
+		}
+		if len(out.HeapKinds) > 0 {
+			out.Kind = out.HeapKinds[0]
+		}
+		for _, g := range h.Globals {
+			out.Stages |= stagesOf(g)
+		}
+		r.Resources = append(r.Resources, out)
+	}
 	if lr.Push != nil {
 		pc := PushConstant{Name: lr.Push.Name, Stages: stagesOf(lr.Push.Global), Slots: []Slot{{Target: TargetSPIRV}}}
 		if lay, err := layout.Compute(lr.Push.Layout, layout.RulesStorage, lo); err == nil {
@@ -99,6 +119,24 @@ func deriveReflection(src string, c *config, lr *lower.Result) *Reflection {
 				ep.UsedResources = append(ep.UsedResources, res.Name)
 			}
 		}
+		kinds := 0
+		for _, h := range lr.Heaps {
+			used := false
+			for _, g := range h.Globals {
+				used = used || uses[i][g]
+			}
+			if !used {
+				continue
+			}
+			ep.UsedResources = append(ep.UsedResources, h.Name)
+			if h.Samplers {
+				ep.DescriptorHeaps |= HeapSampler
+			} else {
+				ep.DescriptorHeaps |= HeapResource
+				kinds = len(heapKindsOf(h))
+			}
+		}
+		ep.RequiredFeatures, ep.SubgroupOperations = scanFeatures(e.IR, uses[i], kinds)
 		if lr.Push != nil && uses[i][lr.Push.Global] {
 			ep.PushConstant = lr.Push.Name
 		}
@@ -284,3 +322,24 @@ func reflectType(l *layout.Layout) *ReflectedType {
 }
 
 var _ = sema.StageVertex
+
+func appendResKind(ks []ResourceKind, k ResourceKind) []ResourceKind {
+	for _, x := range ks {
+		if x == k {
+			return ks
+		}
+	}
+	return append(ks, k)
+}
+
+func heapKindsOf(h *lower.Heap) []ResourceKind {
+	var ks []ResourceKind
+	for _, t := range h.Types {
+		k := KindSampler
+		if rt, ok := t.(*layout.ResourceType); ok {
+			k = kindOfResource(rt.Resource)
+		}
+		ks = appendResKind(ks, k)
+	}
+	return ks
+}

@@ -170,6 +170,9 @@ func (fc *fn) name(x *syntax.NameExpr) ir.Value {
 			if s, ok := fc.l.specs[r]; ok {
 				return s
 			}
+			if k, ok := fc.l.specVals[r]; ok {
+				return k
+			}
 		}
 		if r.Const != nil && !r.Const.Spec && r.Kind != sema.VarLocal && r.Kind != sema.VarParam {
 			if k := fc.l.splatConst(fc.it(r.Type), r.Const); k != nil {
@@ -254,6 +257,16 @@ func (fc *fn) indexPlace(x *syntax.IndexExpr) (place, bool) {
 	switch t := bt.(type) {
 	case *layout.ResourceType:
 		return fc.resourceIndexPlace(x, t)
+	case *layout.DescriptorHeapType:
+		target := fc.body.Conv[x]
+		if target == nil {
+			return place{}, false
+		}
+		g := fc.l.heapElement(t.Samplers, target)
+		if g == nil {
+			return place{}, false
+		}
+		return place{ptr: fc.b.Chain(g, fc.indexValue(x.Index))}, true
 	case *layout.Struct:
 		return place{}, false
 	case *layout.ArrayType, *layout.VectorType:

@@ -278,6 +278,10 @@ func (l *lowerer) declareSpec(v *sema.Var) {
 	if v.Const != nil {
 		bits = constBits(t, v.Const)
 	}
+	if f, ok := l.opts.SpecOverrides[v.Name]; ok {
+		l.specVals[v] = l.scalarConst(t, int64(f), f)
+		return
+	}
 	l.specs[v] = l.m.AddSpec(uint32(v.SpecID), v.Name, t, bits)
 }
 
