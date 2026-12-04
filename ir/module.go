@@ -266,6 +266,36 @@ type Module struct {
 	Funcs   []*Func
 	Entries []*EntryPoint
 	Specs   []*SpecConst
+	// Notes record source constructs that the IR expresses in a form some targets cannot use. They are not
+	// part of the serialized form.
+	Notes []Note
+}
+
+// NoteKind names a source construct recorded in Module.Notes.
+type NoteKind uint8
+
+const (
+	// NoteIntMatrix: the source uses an integer matrix, which the IR holds as an array of row vectors. MSL and
+	// WGSL have no integer matrices and refuse it.
+	NoteIntMatrix NoteKind = iota + 1
+	// NoteBoolMatrix: the source uses a bool matrix, held as an array of row vectors. SPIR-V, MSL and WGSL refuse it.
+	NoteBoolMatrix
+)
+
+// Note is one recorded construct and where the source first uses it (the zero Pos when unknown).
+type Note struct {
+	Kind NoteKind
+	Pos  Pos
+}
+
+// HasNote reports whether the module records a construct of kind k, and the first such note.
+func (m *Module) HasNote(k NoteKind) (Note, bool) {
+	for _, n := range m.Notes {
+		if n.Kind == k {
+			return n, true
+		}
+	}
+	return Note{}, false
 }
 
 // NewModule returns an empty module with its own type table.

@@ -95,6 +95,9 @@ func itoa(i int) string {
 
 func (l *lowerer) newFn(sf *sema.Func, f *ir.Func) *fn {
 	fc := &fn{l: l, sf: sf, body: sf.Body, f: f, b: ir.NewBuilder(l.m), vars: map[*sema.Var]ir.Value{}, ret: f.Ret}
+	if sf.Decl != nil && sf.Decl.Mods&syntax.ModPrecise != 0 {
+		fc.b.Precise = true // a precise function marks all its arithmetic
+	}
 	fc.b.SetFunc(f)
 	fc.b.SetBlock(f.NewBlock("entry"))
 	return fc
@@ -197,6 +200,9 @@ func (fc *fn) term() bool { return fc.b.B.Terminator() != nil }
 func (fc *fn) block(s syntax.Stmt) {
 	if s == nil {
 		return
+	}
+	if sp := s.Span(); sp.Line != 0 {
+		fc.b.Pos = pos(sp)
 	}
 	switch x := s.(type) {
 	case *syntax.BlockStmt:

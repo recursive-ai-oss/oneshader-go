@@ -113,6 +113,12 @@ func mixAccess(a, b texAccess) texAccess {
 // analyse scans everything the entry point reaches: what WGSL cannot express (collected as
 // diagnostics), which device features the module needs, and per variable how it is used.
 func (e *emitter) analyse() {
+	if n, ok := e.m.HasNote(ir.NoteIntMatrix); ok {
+		e.refuse(n.Pos, "integer matrices are not available in WGSL, which has only float matrices; use an array of vectors")
+	}
+	if n, ok := e.m.HasNote(ir.NoteBoolMatrix); ok {
+		e.refuse(n.Pos, "bool matrices are not available in WGSL; use an array of bool vectors")
+	}
 	seen := map[string]bool{}
 	bad := func(kind string, p ir.Pos) {
 		if seen[kind] {

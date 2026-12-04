@@ -20,6 +20,9 @@ import (
 type Options struct {
 	Enable16BitTypes bool
 	MatrixPacking    layout.MatrixPacking
+	// RefuseBoolMatrix refuses bool matrices while lowering (the SPIR-V target has no form for them); without it
+	// they are recorded as a module note and each emitter decides.
+	RefuseBoolMatrix bool
 	// EntryPoints, when not empty, restricts lowering to the named entry points.
 	EntryPoints []string
 	// SpecOverrides fixes specialization constants by name: they become plain constants.

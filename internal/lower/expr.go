@@ -275,7 +275,7 @@ func (fc *fn) indexPlace(x *syntax.IndexExpr) (place, bool) {
 		if target == nil {
 			return place{}, false
 		}
-		g := fc.l.heapElement(t.Samplers, target)
+		g := fc.l.heapElement(t.Samplers, target, fc.b.Pos)
 		if g == nil {
 			return place{}, false
 		}

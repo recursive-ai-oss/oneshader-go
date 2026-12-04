@@ -612,8 +612,15 @@ func (l *lowerer) matrixIR(elem *ir.Type, rows, cols int) *ir.Type {
 	if elem.Kind == ir.KFloat {
 		return l.ts.Matrix(elem, rows, cols)
 	}
+	kind := ir.NoteIntMatrix
 	if elem.Kind == ir.KBool {
-		l.refuse(ir.Pos{}, "bool matrices are not supported on every target; use an array of bool vectors or an integer matrix")
+		kind = ir.NoteBoolMatrix
+		if l.opts.RefuseBoolMatrix {
+			l.refuse(ir.Pos{}, "bool matrices are not supported on every target; use an array of bool vectors or an integer matrix")
+		}
+	}
+	if _, ok := l.m.HasNote(kind); !ok {
+		l.m.Notes = append(l.m.Notes, ir.Note{Kind: kind})
 	}
 	return l.ts.Array(l.ts.Vector(elem, cols), rows, 0)
 }

@@ -228,6 +228,15 @@ func Emit(m *ir.Module, opt Options) (res *Result, err error) {
 
 // assignSlots numbers every resource global in declaration order.
 func (e *emitter) assignSlots() *Error {
+	for _, k := range []ir.NoteKind{ir.NoteIntMatrix, ir.NoteBoolMatrix} {
+		if n, ok := e.m.HasNote(k); ok {
+			what := "integer"
+			if k == ir.NoteBoolMatrix {
+				what = "bool"
+			}
+			return &Error{Code: CodeUnsupported, Pos: n.Pos, Msg: what + " matrices are not available in Metal, which has only float matrices; use an array of vectors"}
+		}
+	}
 	var nb, nt, ns int
 	for _, g := range e.m.Globals {
 		switch g.Space {

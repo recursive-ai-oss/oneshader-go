@@ -10,6 +10,9 @@ import (
 
 const maxBindingNumber = 65535
 
+// maxSpecID is the largest specialization constant id: SPIR-V takes 32 bits and Vulkan any of them; WGSL stops at 65535 and refuses larger ones.
+const maxSpecID = 1<<31 - 1
+
 func attrName(a *syntax.Attribute) string {
 	var parts []string
 	for _, p := range a.Name.Parts {
@@ -405,8 +408,8 @@ func (c *checker) declareGlobalVar(sc *scope, v *syntax.VarDecl) {
 				if n, ok := fc.attrInt(a, 0, 1, 1); ok {
 					specSeen = true
 					specID = int(n)
-					if n < 0 || n > maxBindingNumber {
-						c.errorf(core.SemBadSpecConstant, a.Span(), "a specialization constant id must be between 0 and %d, not %d", maxBindingNumber, n)
+					if n < 0 || n > maxSpecID {
+						c.errorf(core.SemBadSpecConstant, a.Span(), "a specialization constant id must be between 0 and %d, not %d", maxSpecID, n)
 						specSeen = false
 					}
 				}
