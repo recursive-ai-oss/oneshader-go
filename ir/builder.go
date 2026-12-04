@@ -12,6 +12,8 @@ type Builder struct {
 	Pos Pos // attached to each new instruction
 	// Precise marks each new arithmetic instruction (add, sub, mul, div, rem, neg, dot, matmul) precise.
 	Precise bool
+	// Relaxed marks each new instruction whose result is a 32-bit integer or float scalar or vector as Inst.Relaxed.
+	Relaxed bool
 	err     error
 	errPos  Pos
 }
@@ -68,6 +70,9 @@ func (b *Builder) finish(in *Inst) {
 		t = b.M.Types.Invalid
 	}
 	in.Ty = t
+	if b.Relaxed && b.relaxable(t) {
+		in.Relaxed = true
+	}
 	if b.B == nil {
 		b.fail(fmt.Errorf("instruction without a current block"))
 		return
@@ -211,4 +216,10 @@ func (b *Builder) Loop(merge, cont *Block, h Hint) {
 	if b.B != nil {
 		b.B.Structure, b.B.Merge, b.B.Continue, b.B.Hint = StructLoop, merge, cont, h
 	}
+}
+
+// relaxable reports whether t is a 32-bit integer or float scalar or vector, the results minimum precision applies to.
+func (b *Builder) relaxable(t *Type) bool {
+	s := t.ScalarOf()
+	return (t.Kind == KVector || t.IsScalar()) && (s.Kind == KInt || s.Kind == KFloat) && s.Width == 32
 }

@@ -121,6 +121,7 @@ func (e *emitter) function(f *ir.Func, fids map[*ir.Func]uint32) {
 			fs.blocks[h.Continue] = fs.blocks[p]
 		}
 	}
+	marked := map[uint32]bool{}
 	for bi, b := range f.Blocks {
 		if _, skip := fs.fused[b]; skip {
 			continue
@@ -146,10 +147,27 @@ func (e *emitter) function(f *ir.Func, fids map[*ir.Func]uint32) {
 				e.merge(b)
 			}
 			e.inst(in)
+			if in.Relaxed && in.HasValue() {
+				e.decorate(fs.vals[in], decRelaxed)
+			}
 			if in.NonUniform && in.HasValue() {
 				e.cap(capShaderNonUniform)
 				e.ext("SPV_EXT_descriptor_indexing")
-				e.decorate(fs.vals[in], decNonUniform)
+				e.nonUniform(fs.vals[in], marked)
+				if in.Op == ir.OpAccessChain {
+					// The index of a non-uniform access chain is non-uniform too.
+					for _, ix := range in.Args[1:] {
+						if iv, ok := ix.(*ir.Inst); ok {
+							e.nonUniform(fs.vals[iv], marked)
+						}
+					}
+				}
+			} else if in.Op == ir.OpLoad {
+				// A value loaded through a non-uniform chain is non-uniform (SPIR-V: NonUniform on the index, the access
+				// chain and the loaded object, as Vulkan's descriptor indexing rules ask).
+				if ch, ok := in.Args[0].(*ir.Inst); ok && ch.Op == ir.OpAccessChain && ch.NonUniform {
+					e.nonUniform(fs.vals[in], marked)
+				}
 			}
 		}
 	}
@@ -271,4 +289,13 @@ func (e *emitter) entryPoint(en *ir.EntryPoint, fid uint32, used map[*ir.Global]
 			e.ext("SPV_KHR_vulkan_memory_model")
 		}
 	}
+}
+
+// nonUniform decorates id NonUniform once.
+func (e *emitter) nonUniform(id uint32, done map[uint32]bool) {
+	if id == 0 || done[id] {
+		return
+	}
+	done[id] = true
+	e.decorate(id, decNonUniform)
 }

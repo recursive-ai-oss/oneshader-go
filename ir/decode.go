@@ -236,7 +236,8 @@ func (d *decoder) types() {
 				m.Name = d.str()
 				m.Type = d.typ(known)
 				m.Offset = d.int("offset")
-				m.RowMajor = d.small("row-major flag", 2) == 1
+				mf := d.small("member flags", 4)
+				m.RowMajor, m.Relaxed = mf&1 != 0, mf&2 != 0
 				m.MatrixStride = d.small("matrix stride", 1<<31)
 				fields = append(fields, m)
 			}
@@ -458,8 +459,8 @@ func (d *decoder) function(f *Func, total *int) {
 		in.Kind = d.byte()
 		in.Ty = d.typ(nt)
 		fl := d.byte()
-		in.Precise, in.NonUniform = fl&1 != 0, fl&2 != 0
-		if fl&^15 != 0 || (!d.debug && fl&12 != 0) {
+		in.Precise, in.NonUniform, in.Relaxed = fl&1 != 0, fl&2 != 0, fl&16 != 0
+		if fl&^31 != 0 || (!d.debug && fl&12 != 0) {
 			d.fail("bad instruction flags %#x", fl)
 		}
 		na := d.count("operand", lim.MaxOperands, 1)

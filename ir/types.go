@@ -100,6 +100,8 @@ type Member struct {
 	Offset       int
 	RowMajor     bool
 	MatrixStride int
+	// Relaxed marks a member HLSL declared with a minimum-precision type (see Inst.Relaxed); only laid-out structs keep it.
+	Relaxed bool
 }
 
 // Type is an interned IR type. Compare types with ==; they belong to the Types table that made them.
@@ -334,7 +336,7 @@ func (ts *Types) Struct(name string, members []Member, layout bool, size int) *T
 			return ts.Invalid
 		}
 		if !layout {
-			m.Offset, m.MatrixStride, m.RowMajor = -1, 0, false
+			m.Offset, m.MatrixStride, m.RowMajor, m.Relaxed = -1, 0, false, false
 			m.Type = m.Type.plain
 		}
 		fields[i] = m
@@ -351,6 +353,9 @@ func (ts *Types) Struct(name string, members []Member, layout bool, size int) *T
 		key.WriteString(":" + strconv.Itoa(m.Type.id) + "@" + strconv.Itoa(m.Offset) + "/" + strconv.Itoa(m.MatrixStride))
 		if m.RowMajor {
 			key.WriteString("R")
+		}
+		if m.Relaxed {
+			key.WriteString("X")
 		}
 	}
 	if o, ok := ts.byKey[key.String()]; ok {

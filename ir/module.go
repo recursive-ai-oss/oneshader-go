@@ -119,7 +119,11 @@ type Inst struct {
 	Precise bool // forbid reassociation, fusing and algebraic rewrites
 	// NonUniform marks an index, handle or access chain as non-uniform across the subgroup.
 	NonUniform bool
-	Block      *Block
+	// Relaxed marks a 32-bit result that HLSL declared with a minimum-precision type (min16float, min16int, min10float...)
+	// and that the target may compute with less precision (SPIR-V RelaxedPrecision). It never changes the value the
+	// interpreter computes.
+	Relaxed bool
+	Block   *Block
 }
 
 // Type returns the result type (Void for none).

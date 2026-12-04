@@ -101,6 +101,9 @@ func (p *printer) structName(t *Type) string {
 			if f.RowMajor {
 				s += " rowmajor"
 			}
+			if f.Relaxed {
+				s += " relaxed"
+			}
 			if f.MatrixStride != 0 {
 				s += " mstride=" + strconv.Itoa(f.MatrixStride)
 			}
@@ -365,6 +368,9 @@ func (p *printer) function(w *strings.Builder, m *Module, f *Func) {
 				}
 				if in.NonUniform {
 					w.WriteString(" nonuniform")
+				}
+				if in.Relaxed {
+					w.WriteString(" relaxed")
 				}
 			}
 			if in.Name != "" {
