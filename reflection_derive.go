@@ -386,6 +386,9 @@ func reflectType(l *layout.Layout, enable16 bool) *ReflectedType {
 		}
 		t.Kind, t.Scalar, t.Rows, t.Cols = TypeMatrix, reflectScalar(x.Elem.ScalarKind(), enable16), uint32(x.Rows), uint32(x.Cols)
 		t.MatrixStride, t.Packing = uint32(l.MatrixStride), l.Packing
+		if n := x.Elem.StorageBytes(enable16); n != 4 {
+			t.ElementBytes = uint32(n)
+		}
 	case *layout.ArrayType:
 		t.Kind, t.ArrayLength, t.ArrayStride = TypeArray, uint32(l.Length), uint32(l.Stride)
 		t.Element = reflectType(l.Element, enable16)

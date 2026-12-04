@@ -18,6 +18,7 @@ type jType struct {
 	Rows         uint32    `json:"rows"`
 	Columns      uint32    `json:"columns"`
 	MatrixStride uint32    `json:"matrixStride"`
+	ElementBytes uint32    `json:"elementBytes"`
 	Packing      string    `json:"packing"`
 	Length       uint32    `json:"length"`
 	Stride       uint32    `json:"stride"`
@@ -332,7 +333,7 @@ func typeFromJSON(j *jType, depth int) (*ReflectedType, error) {
 	case TypeVector:
 		t.Components = j.Components
 	case TypeMatrix:
-		t.Rows, t.Cols, t.MatrixStride = j.Rows, j.Columns, j.MatrixStride
+		t.Rows, t.Cols, t.MatrixStride, t.ElementBytes = j.Rows, j.Columns, j.MatrixStride, j.ElementBytes
 		if j.Packing == "RowMajor" {
 			t.Packing = layout.RowMajor
 		}

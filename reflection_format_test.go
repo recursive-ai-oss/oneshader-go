@@ -143,3 +143,45 @@ func FuzzParseReflection(f *testing.F) {
 		}
 	})
 }
+
+// A matrix element that is not 4 bytes wide is recorded in ElementBytes, written as ebytes, and survives both the
+// text and the JSON round trip; 4-byte elements write nothing.
+func TestReflectionElementBytes(t *testing.T) {
+	src := `cbuffer C : register(b0) { half2x2 H; double2x2 D; float2x2 F; };
+RWStructuredBuffer<float> O : register(u1);
+[shader("compute")] [numthreads(1,1,1)] void CSMain() { O[0] = (float)H[0][0] + (float)D[0][0] + F[0][0]; }`
+	res, err := Compile([]byte(src), WithName("m.hlsl"), WithTargets(TargetSPIRV), WithEnable16BitTypes(true))
+	if err != nil || !res.Success() {
+		t.Fatalf("compile: %v %v", err, res)
+	}
+	text, _ := res.Reflection.MarshalText()
+	for _, want := range []string{"kind=Matrix scalar=Half ", "kind=Matrix scalar=Double "} {
+		if !strings.Contains(string(text), want) {
+			t.Fatalf("text lacks %q:\n%s", want, text)
+		}
+	}
+	got := map[string]string{}
+	for _, l := range strings.Split(string(text), "\n") {
+		if strings.Contains(l, "kind=Matrix") {
+			sc := strings.Fields(strings.SplitN(l, "scalar=", 2)[1])[0]
+			got[sc] = l
+		}
+	}
+	for sc, eb := range map[string]string{"Half": " ebytes=2", "Double": " ebytes=8"} {
+		if !strings.HasSuffix(got[sc], eb) {
+			t.Errorf("%s matrix line %q lacks %q", sc, got[sc], eb)
+		}
+	}
+	if strings.Contains(got["Float"], "ebytes") {
+		t.Errorf("float matrix writes ebytes: %q", got["Float"])
+	}
+	back, err := ParseReflection(text)
+	if err != nil || !res.Reflection.Equal(back) {
+		t.Fatalf("text round trip: %v", err)
+	}
+	j, _ := res.Reflection.MarshalJSON()
+	var jb Reflection
+	if err := jb.UnmarshalJSON(j); err != nil || !res.Reflection.Equal(&jb) {
+		t.Fatalf("json round trip: %v", err)
+	}
+}

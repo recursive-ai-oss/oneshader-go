@@ -138,6 +138,9 @@ func jsonType(t *ReflectedType) jsonObj {
 		o.add("rows", t.Rows)
 		o.add("columns", t.Cols)
 		o.add("matrixStride", t.MatrixStride)
+		if t.ElementBytes != 0 {
+			o.add("elementBytes", t.ElementBytes)
+		}
 		o.add("packing", t.Packing.String())
 	case TypeArray:
 		o.add("length", t.ArrayLength)

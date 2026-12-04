@@ -239,10 +239,18 @@ func (w *fmtWriter) layout(depth int, t *ReflectedType) {
 	w.typ(depth+1, t)
 }
 
+// ebytesAttr writes the element width of a matrix whose elements are not 4 bytes wide, and nothing otherwise.
+func ebytesAttr(n uint32) string {
+	if n == 0 {
+		return ""
+	}
+	return " ebytes=" + u32(n)
+}
+
 func (w *fmtWriter) typ(depth int, t *ReflectedType) {
 	w.line(depth, "type kind="+t.Kind.String()+" scalar="+t.Scalar.String()+" rows="+u32(t.Rows+t.Components)+" cols="+u32(t.Cols)+
 		" name="+quoteValue(t.Name)+" size="+u32(t.Size)+" align="+u32(t.Alignment)+" length="+u32(t.ArrayLength)+
-		" stride="+u32(t.ArrayStride)+" mstride="+u32(t.MatrixStride)+" packing="+t.Packing.String())
+		" stride="+u32(t.ArrayStride)+" mstride="+u32(t.MatrixStride)+" packing="+t.Packing.String()+ebytesAttr(t.ElementBytes))
 	if t.Kind == TypeArray && t.Element != nil {
 		w.line(depth+1, "element")
 		w.typ(depth+2, t.Element)
@@ -811,7 +819,7 @@ func parseType(recs []fmtRec, i, level int) (*ReflectedType, int, error) {
 		k string
 		p *uint32
 	}{{"rows", &t.Rows}, {"cols", &t.Cols}, {"size", &t.Size}, {"align", &t.Alignment}, {"length", &t.ArrayLength},
-		{"stride", &t.ArrayStride}, {"mstride", &t.MatrixStride}} {
+		{"stride", &t.ArrayStride}, {"mstride", &t.MatrixStride}, {"ebytes", &t.ElementBytes}} {
 		if _, ok := r.get(f.k); ok {
 			if *f.p, err = numAttr(r, f.k); err != nil {
 				return nil, 0, err

@@ -172,6 +172,9 @@ type ReflectedType struct {
 	ArrayStride uint32
 	// MatrixStride: Matrix: the byte distance between rows or columns, as Packing says.
 	MatrixStride uint32
+	// ElementBytes: Matrix: the bytes one element takes when that is not 4 (2 for 16-bit types, 8 for 64-bit
+	// types); 0 means 4.
+	ElementBytes uint32
 	// Packing: Matrix: how the matrix is stored.
 	Packing layout.MatrixPacking
 	Element *ReflectedType // Array
