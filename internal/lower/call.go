@@ -32,17 +32,25 @@ func (fc *fn) call(x *syntax.CallExpr) ir.Value {
 func (fc *fn) userCall(x *syntax.CallExpr, c *sema.Callee) ir.Value {
 	f := fc.l.funcFor(c.Func)
 	var args []ir.Value
+	var copyBacks []func()
 	if c.Func.Owner != nil && !c.Func.Static {
 		switch {
 		case c.Receiver != nil:
+			var rp ir.Value
 			if p, ok := fc.place(c.Receiver); ok {
-				args = append(args, p.ptr)
+				rp = p.ptr
 			} else {
 				v := fc.expr(c.Receiver)
 				tmp := fc.alloca(v.Type(), "recv")
 				fc.b.Store(tmp, v)
-				args = append(args, tmp)
+				rp = tmp
 			}
+			if len(f.Params) > 0 && f.Params[0].Type().Kind == ir.KPointer {
+				np, back := fc.ptrFor(rp, f.Params[0].Type().Elem)
+				rp = np
+				copyBacks = append(copyBacks, back)
+			}
+			args = append(args, rp)
 		case fc.this != nil:
 			args = append(args, fc.this)
 		}
@@ -81,9 +89,16 @@ func (fc *fn) userCall(x *syntax.CallExpr, c *sema.Callee) ir.Value {
 			}
 			continue
 		}
-		args = append(args, fc.rvAs(a, p.Type))
+		av := fc.rvAs(a, p.Type)
+		if fp := fc.it(p.Type); av != nil && av.Type() != fp {
+			av = fc.valueAs(av, fp)
+		}
+		args = append(args, av)
 	}
 	r := fc.b.Call(f, args...)
+	for _, cb := range copyBacks {
+		cb()
+	}
 	for _, bk := range backs {
 		fc.storePlace(bk.p, fc.conv(fc.b.Load(bk.tmp), bk.t, bk.to))
 	}
@@ -247,6 +262,9 @@ func (fc *fn) intrinsic(x *syntax.CallExpr, c *sema.Callee) ir.Value {
 	case "dot":
 		ct := fc.commonType(fc.tt(x.Args[0]), fc.tt(x.Args[1]))
 		a, b := fc.rvAs(x.Args[0], ct), fc.rvAs(x.Args[1], ct)
+		if a.Type().Kind != ir.KVector { // dot of two scalars is their product
+			return fc.convResult(fc.b.Bin(ir.OpMul, a, b), ret)
+		}
 		if a.Type().IsFloat() {
 			return fc.convResult(fc.b.Bin(ir.OpDot, a, b), ret)
 		}

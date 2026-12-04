@@ -11,24 +11,6 @@ import (
 	"recursiveai.org/go/oneshader/msl"
 )
 
-// DebugInfo is how much source position information the generated code carries.
-type DebugInfo uint8
-
-// Debug information levels. The zero value is none, and then the output is byte for byte what it
-// is without the option.
-const (
-	// DebugNone adds nothing.
-	DebugNone DebugInfo = iota
-	// DebugLines adds source positions: #line directives in MSL.
-	DebugLines
-	// DebugFull adds everything a target can carry; for MSL that is the same as DebugLines.
-	DebugFull
-)
-
-// WithDebugInfo selects the source position information of generated code; see DebugInfo. The default is
-// DebugNone.
-func WithDebugInfo(level DebugInfo) Option { return func(c *config) { c.debug = level } }
-
 // WithDebugSourceRoot sets the folder file names in debug information are made relative to, written with
 // '/' separators. A path under no root becomes its file name; with no root a relative path keeps its
 // spelling and an absolute path becomes its file name, so no machine path reaches generated code.

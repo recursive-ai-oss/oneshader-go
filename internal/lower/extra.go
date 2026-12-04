@@ -41,6 +41,9 @@ func (fc *fn) extraIntrinsic(x *syntax.CallExpr, name string, ret layout.Type) (
 		}
 		return fc.b.Wave(k, args...), true
 	}
+	if v, ok := fc.moreIntrinsics(x, name, ret); ok {
+		return v, true
+	}
 	switch name {
 	case "WaveGetLaneIndex":
 		return fc.b.Load(fc.l.builtinGlobal(ir.BuiltInSubgroupLocalInvocationID, u32, "gl_SubgroupInvocationID")), true

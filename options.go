@@ -66,10 +66,41 @@ type config struct {
 	targets     []Target
 	enable16    bool
 	packing     layout.MatrixPacking
+	entries     []EntryRequest
+	specs       []specOverride
+	resHeap     *HeapBinding
+	sampHeap    *HeapBinding
 	dropNames   bool
 	debug       DebugInfo
 	debugRoot   string
+	noOptimize  bool
 }
+
+type specOverride struct {
+	name  string
+	value float64
+}
+
+// EntryRequest names a function to compile as an entry point of the given stage.
+type EntryRequest struct {
+	Name  string
+	Stage Stage
+}
+
+// HeapBinding is the Vulkan descriptor set and binding of a descriptor heap array.
+type HeapBinding struct {
+	Binding, Set int
+}
+
+// DebugInfo says how much source information blobs carry: SPIR-V debug instructions, MSL #line directives.
+type DebugInfo uint8
+
+// Debug information levels. The zero value, DebugNone, carries none.
+const (
+	DebugNone DebugInfo = iota
+	DebugLines
+	DebugFull
+)
 
 func (c *config) keepNames() bool { return !c.dropNames }
 
@@ -151,4 +182,45 @@ func WithMatrixPacking(p layout.MatrixPacking) Option { return func(c *config) {
 // WithKeepNames chooses whether the WGSL and MSL targets keep the shader's own names for structures, members,
 // resources and local variables (the default, true) or replaces them with generated ones. Entry function
 // names are always kept, except where WGSL reserves them (see the wgsl package). Other targets ignore it.
+// WithEntryPoints replaces discovery by [shader(...)] attributes: exactly the listed functions are compiled,
+// each with the given stage, whether or not they carry the attribute. A name the file does not define is
+// the error OSH0320. Blobs and reflection list entry points in source order, not list order.
+func WithEntryPoints(eps ...EntryRequest) Option {
+	return func(c *config) { c.entries = append(c.entries, eps...) }
+}
+
+// WithSpecConstant fixes the specialization constant name to value, so the compiled shader has a plain
+// constant in its place and reflection no longer lists it. value must fit the constant's type (a bool takes
+// 0 or 1, an int or uint a whole number in range, a float a finite 32-bit value) or the compile fails with
+// OSH0335; a name the file has no constant of is the warning OSH0335 (names are case-sensitive). Later
+// calls for the same name win.
+func WithSpecConstant(name string, value float64) Option {
+	return func(c *config) { c.specs = append(c.specs, specOverride{name, value}) }
+}
+
+// WithResourceHeapBinding places ResourceDescriptorHeap at the given Vulkan binding and set. Without it the
+// heap takes the first free binding of set 0.
+func WithResourceHeapBinding(binding, set int) Option {
+	return func(c *config) { c.resHeap = &HeapBinding{binding, set} }
+}
+
+// WithSamplerHeapBinding places SamplerDescriptorHeap at the given Vulkan binding and set, like
+// WithResourceHeapBinding.
+func WithSamplerHeapBinding(binding, set int) Option {
+	return func(c *config) { c.sampHeap = &HeapBinding{binding, set} }
+}
+
+// WithKeepNames chooses whether SPIR-V blobs name types, variables, functions and members (OpName,
+// OpMemberName) and whether the WGSL target keeps the shader's own names for structures, members, resources
+// and local variables (the default, true) or replaces them with generated ones. Entry function names are
+// always kept, except where WGSL reserves them (see the wgsl package). Reflection and behaviour do not
+// depend on it.
 func WithKeepNames(keep bool) Option { return func(c *config) { c.dropNames = !keep } }
+
+// WithDebugInfo sets the source information carried by blobs (default DebugNone). For MSL, DebugLines and
+// DebugFull both add #line directives.
+func WithDebugInfo(level DebugInfo) Option { return func(c *config) { c.debug = level } }
+
+// WithOptimize switches the IR optimizer on (the default) or off. Blobs from either setting behave the
+// same.
+func WithOptimize(on bool) Option { return func(c *config) { c.noOptimize = !on } }
