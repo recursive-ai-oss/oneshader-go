@@ -94,7 +94,8 @@ func generate(res *Result, c *config, bag *core.Bag) {
 			res.Blobs = append(res.Blobs, Blob{Entry: e.Name, Stage: st, Target: TargetIR, Data: irBlob})
 		}
 		if wantSPIRV {
-			data, err := spirv.Emit(mod, spirv.Options{Version: ver, EntryPoint: e.Name, DebugNames: c.keepNames()})
+			data, err := spirv.Emit(mod, spirv.Options{Version: ver, EntryPoint: e.Name, DebugNames: c.keepNames(), Debug: spirvDebug(c.debug),
+				FileName: c.debugFileName, Sources: spirvSources(res)})
 			if err != nil {
 				bag.Add(Diagnostic{Severity: SeverityError, Code: core.SemInternal, Message: "internal error: " + err.Error(),
 					Span: Span{File: c.name, Line: 1, Column: 1}})
@@ -240,4 +241,23 @@ func (r *Result) Find(entry string, target Target) (Blob, bool) {
 		}
 	}
 	return Blob{}, false
+}
+
+func spirvDebug(d DebugInfo) spirv.DebugLevel {
+	switch d {
+	case DebugLines:
+		return spirv.DebugLines
+	case DebugFull:
+		return spirv.DebugFull
+	}
+	return spirv.DebugNone
+}
+
+// spirvSources lists the files the compile read with their text, the main file first.
+func spirvSources(res *Result) []spirv.Source {
+	out := make([]spirv.Source, 0, len(res.Files))
+	for _, f := range res.Files {
+		out = append(out, spirv.Source{Name: f, Text: res.srcs[f]})
+	}
+	return out
 }

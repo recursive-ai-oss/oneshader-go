@@ -98,6 +98,9 @@ func (l *lowerer) newFn(sf *sema.Func, f *ir.Func) *fn {
 	if sf.Decl != nil && sf.Decl.Mods&syntax.ModPrecise != 0 {
 		fc.b.Precise = true // a precise function marks all its arithmetic
 	}
+	if sf.Decl != nil {
+		f.Pos = pos(sf.Decl.Span())
+	}
 	fc.b.SetFunc(f)
 	fc.b.SetBlock(f.NewBlock("entry"))
 	return fc

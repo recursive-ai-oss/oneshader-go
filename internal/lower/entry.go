@@ -164,6 +164,9 @@ func (l *lowerer) lowerEntry(e *sema.Entry) {
 	l.res.Entries = append(l.res.Entries, info)
 	ec := &entryCtx{l: l, e: e, info: &l.res.Entries[len(l.res.Entries)-1], stage: stage}
 	fc := &fn{l: l, sf: e.Func, body: e.Func.Body, f: w, b: ir.NewBuilder(l.m), vars: map[*sema.Var]ir.Value{}, ret: l.ts.Void}
+	if e.Func.Decl != nil {
+		w.Pos = pos(e.Func.Decl.Span())
+	}
 	fc.b.SetFunc(w)
 	fc.b.SetBlock(w.NewBlock("entry"))
 	ec.fn = fc

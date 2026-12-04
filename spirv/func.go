@@ -16,6 +16,8 @@ type fstate struct {
 	fused  map[*ir.Block]*ir.Block
 	backTo map[*ir.Block]*ir.Block
 	pos    ir.Pos
+	// lastPos is the position of the last OpLine in the current block.
+	lastPos ir.Pos
 }
 
 const aggregateBudget = 1 << 16
@@ -126,12 +128,16 @@ func (e *emitter) function(f *ir.Func, fids map[*ir.Func]uint32) {
 			continue
 		}
 		put(&fs.body, opLabel, fs.blocks[b])
+		fs.lastPos = ir.Pos{}
 		if bi == 0 {
 			for _, in := range b.Insts {
 				if in.Op == ir.OpAlloca {
 					put(&fs.body, opVariable, e.ptrType(in.Ty, false), fs.vals[in], scFunction)
 					e.name(fs.vals[in], in.Name)
 				}
+			}
+			if e.opt.Debug == DebugFull {
+				e.diFunctionBody(f, fid, b)
 			}
 		}
 		for _, in := range b.Insts {
@@ -142,6 +148,7 @@ func (e *emitter) function(f *ir.Func, fids map[*ir.Func]uint32) {
 			if in.Op == ir.OpAlloca {
 				continue
 			}
+			e.line(in)
 			if in.Op.IsTerminator() {
 				e.merge(b)
 			}

@@ -31,6 +31,14 @@ type Options struct {
 	EntryPoint string
 	// DebugNames adds OpName and OpMemberName for globals, functions, parameters and struct members.
 	DebugNames bool
+	// Debug selects the source information: none, lines (OpString, OpSource, OpLine) or full (adds the
+	// NonSemantic.Shader.DebugInfo.100 description of functions, parameters and locals).
+	Debug DebugLevel
+	// FileName maps a file name carried by IR positions to the name written to the module; nil keeps it.
+	FileName func(string) string
+	// Sources holds the text of the source files, the main file first. A file that is missing here is named
+	// but its text is not included.
+	Sources []Source
 }
 
 // ErrUnsupported is matched (errors.Is) by errors for IR constructs this back end cannot express.
@@ -94,6 +102,7 @@ type emitter struct {
 
 	fs   *fstate
 	fids map[*ir.Func]uint32
+	ds   *debugState
 }
 
 func (e *emitter) fail(pos ir.Pos, format string, a ...any) {
@@ -282,6 +291,7 @@ func (e *emitter) run() []byte {
 }
 
 func (e *emitter) assemble() []byte {
+	e.finishDebug()
 	var w []uint32
 	capList := make([]int, 0, len(e.caps))
 	for c := range e.caps {
@@ -302,6 +312,9 @@ func (e *emitter) assemble() []byte {
 	if e.glsl != 0 {
 		put(&w, opExtInstImport, append([]uint32{e.glsl}, strWords("GLSL.std.450")...)...)
 	}
+	if e.ds != nil && e.ds.ext != 0 {
+		put(&w, opExtInstImport, append([]uint32{e.ds.ext}, strWords("NonSemantic.Shader.DebugInfo.100")...)...)
+	}
 	mm := uint32(1) // GLSL450
 	if e.vmm {
 		mm = 3 // Vulkan
@@ -309,9 +322,15 @@ func (e *emitter) assemble() []byte {
 	put(&w, opMemoryModel, 0, mm)
 	w = append(w, e.entries...)
 	w = append(w, e.modes...)
+	if e.ds != nil {
+		w = append(w, e.ds.str...)
+	}
 	w = append(w, e.debug...)
 	w = append(w, e.annot...)
 	w = append(w, e.types...)
+	if e.ds != nil {
+		w = append(w, e.ds.global...)
+	}
 	w = append(w, e.funcs...)
 	hdr := []uint32{0x07230203, e.ver, 0, e.next + 1, 0}
 	all := append(hdr, w...)

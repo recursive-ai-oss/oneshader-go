@@ -29,6 +29,7 @@ type Result struct {
 	Reflection *Reflection
 
 	info *sema.Info
+	srcs map[string][]byte // text of each file read, for debug information
 }
 
 // Success reports whether the compile produced no errors.
@@ -153,6 +154,7 @@ func compile(src []byte, c *config) (*Result, error) {
 	}
 	pre := preprocess.Preprocess(c.name, src, &popts, bag)
 	res.Files = pre.Files
+	res.srcs = pre.Sources
 	res.Unit = syntax.Parse(pre.Tokens, bag, lim.MaxNesting)
 	if !bag.HasErrors() {
 		res.info = sema.Check(res.Unit, bag, sema.Options{Enable16BitTypes: c.enable16, DefaultMatrixPacking: c.packing, EntryPoints: semaEntries(c.entries)})
