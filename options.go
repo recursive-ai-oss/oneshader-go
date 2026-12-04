@@ -15,9 +15,12 @@ const (
 	TargetSPIRV Target = iota + 1
 	TargetMSL
 	TargetWGSL
+	// TargetIR is the verified intermediate representation in its binary form (see ir.Encode). It lets a
+	// CPU executor run the same shader the GPU targets run.
+	TargetIR
 )
 
-// String returns "SPIR-V", "MSL" or "WGSL".
+// String returns "SPIR-V", "MSL", "WGSL" or "IR".
 func (t Target) String() string {
 	switch t {
 	case TargetSPIRV:
@@ -26,11 +29,13 @@ func (t Target) String() string {
 		return "MSL"
 	case TargetWGSL:
 		return "WGSL"
+	case TargetIR:
+		return "IR"
 	}
 	return "Target(invalid)"
 }
 
-func (t Target) valid() bool { return t >= TargetSPIRV && t <= TargetWGSL }
+func (t Target) valid() bool { return t >= TargetSPIRV && t <= TargetIR }
 
 // IncludeRequest asks an IncludeResolver for a file; see the preprocess package.
 type IncludeRequest = preprocess.IncludeRequest
@@ -61,10 +66,12 @@ type config struct {
 	targets     []Target
 	enable16    bool
 	packing     layout.MatrixPacking
-	noNames     bool
+	dropNames   bool
 	debug       DebugInfo
 	debugRoot   string
 }
+
+func (c *config) keepNames() bool { return !c.dropNames }
 
 // Option configures Compile.
 type Option func(*config)
@@ -140,3 +147,8 @@ func WithEnable16BitTypes(on bool) Option { return func(c *config) { c.enable16 
 // WithMatrixPacking sets the packing of matrices that have no row_major or column_major qualifier. The
 // default is layout.ColumnMajor, as in HLSL.
 func WithMatrixPacking(p layout.MatrixPacking) Option { return func(c *config) { c.packing = p } }
+
+// WithKeepNames chooses whether the WGSL and MSL targets keep the shader's own names for structures, members,
+// resources and local variables (the default, true) or replaces them with generated ones. Entry function
+// names are always kept, except where WGSL reserves them (see the wgsl package). Other targets ignore it.
+func WithKeepNames(keep bool) Option { return func(c *config) { c.dropNames = !keep } }

@@ -56,3 +56,25 @@ func ExampleParse() {
 	// Output:
 	// 1 <nil>
 }
+
+// A module survives the binary form unchanged.
+func ExampleEncode() {
+	m := ir.NewModule()
+	f := m.AddFunc("main", m.Types.Void)
+	b := ir.NewBuilder(m)
+	b.SetFunc(f)
+	b.SetBlock(f.NewBlock("entry"))
+	b.Ret(nil)
+	m.AddEntry("main", ir.StageCompute, f)
+
+	data, err := ir.Encode(m)
+	if err != nil {
+		panic(err)
+	}
+	back, err := ir.Decode(data)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(ir.Print(back) == ir.Print(m))
+	// Output: true
+}

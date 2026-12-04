@@ -28,7 +28,7 @@ func wantsTarget(c *config, t Target) bool {
 
 // generate lowers the checked source to IR and emits the selected targets.
 func generate(res *Result, c *config, bag *core.Bag) {
-	if !wantsTarget(c, TargetSPIRV) && !wantsTarget(c, TargetMSL) {
+	if !wantsTarget(c, TargetSPIRV) && !wantsTarget(c, TargetMSL) && !wantsTarget(c, TargetWGSL) {
 		return
 	}
 	lr, err := lower.Lower(res.info, lower.Options{Enable16BitTypes: c.enable16, MatrixPacking: c.packing}, bag)
@@ -43,15 +43,6 @@ func generate(res *Result, c *config, bag *core.Bag) {
 	res.Reflection = deriveReflection(c.name, c, lr)
 	ver := spirv.V15
 	for _, e := range lr.Module.Entries {
-		if !wantsTarget(c, TargetSPIRV) {
-			break
-		}
-		data, err := spirv.Emit(lr.Module, spirv.Options{Version: ver, EntryPoint: e.Name})
-		if err != nil {
-			bag.Add(Diagnostic{Severity: SeverityError, Code: core.SemInternal, Message: "internal error: " + err.Error(),
-				Span: Span{File: c.name, Line: 1, Column: 1}})
-			return
-		}
 		st := StageCompute
 		switch e.Stage {
 		case ir.StageVertex:
@@ -59,7 +50,18 @@ func generate(res *Result, c *config, bag *core.Bag) {
 		case ir.StageFragment:
 			st = StagePixel
 		}
-		res.Blobs = append(res.Blobs, Blob{Entry: e.Name, Stage: st, Target: TargetSPIRV, Data: data})
+		if wantsTarget(c, TargetSPIRV) {
+			data, err := spirv.Emit(lr.Module, spirv.Options{Version: ver, EntryPoint: e.Name})
+			if err != nil {
+				bag.Add(Diagnostic{Severity: SeverityError, Code: core.SemInternal, Message: "internal error: " + err.Error(),
+					Span: Span{File: c.name, Line: 1, Column: 1}})
+				return
+			}
+			res.Blobs = append(res.Blobs, Blob{Entry: e.Name, Stage: st, Target: TargetSPIRV, Data: data})
+		}
+		if wantsTarget(c, TargetWGSL) {
+			emitWGSL(res, c, bag, lr.Module, e.Name, st)
+		}
 	}
 	if wantsTarget(c, TargetMSL) && !bag.HasErrors() {
 		emitMSL(res, c, bag, lr)

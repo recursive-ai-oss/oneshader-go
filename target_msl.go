@@ -25,10 +25,6 @@ const (
 	DebugFull
 )
 
-// WithKeepNames sets whether generated MSL keeps the HLSL names of structs, members and variables (the
-// default) or replaces them with generated ones. Entry point names are always kept.
-func WithKeepNames(on bool) Option { return func(c *config) { c.noNames = !on } }
-
 // WithDebugInfo selects the source position information of generated code; see DebugInfo. The default is
 // DebugNone.
 func WithDebugInfo(level DebugInfo) Option { return func(c *config) { c.debug = level } }
@@ -59,7 +55,7 @@ func (c *config) debugFileName(name string) string {
 
 // emitMSL writes the MSL blobs and records the Metal slots in the reflection.
 func emitMSL(res *Result, c *config, bag *core.Bag, lr *lower.Result) {
-	opt := msl.Options{StripNames: c.noNames, DebugLines: c.debug != DebugNone}
+	opt := msl.Options{StripNames: c.dropNames, DebugLines: c.debug != DebugNone}
 	if opt.DebugLines {
 		opt.FileName = c.debugFileName
 	}
@@ -137,7 +133,11 @@ func addMSLSlots(r *Reflection, lr *lower.Result, out *msl.Result) {
 	}
 	for i, k := range out.Constants {
 		if i < len(r.SpecConstants) {
-			r.SpecConstants[i].Slots = append(r.SpecConstants[i].Slots, SpecSlot{Target: TargetMSL, Index: k.Index, Name: k.Name})
+			for j := range r.SpecConstants[i].Slots {
+				if r.SpecConstants[i].Slots[j].Target == TargetMSL {
+					r.SpecConstants[i].Slots[j] = SpecSlot{Target: TargetMSL, Index: k.Index, Name: k.Name}
+				}
+			}
 		}
 	}
 }

@@ -109,7 +109,6 @@ type emitter struct {
 
 	nextV int
 	fs    *fstate
-	size  int
 }
 
 func (e *emitter) fail(format string, a ...any) {
@@ -298,6 +297,9 @@ func (e *emitter) run() (*Result, error) {
 		return nil, e.err
 	}
 	text := e.assemble()
+	if e.err == nil && len(text) > maxOutput {
+		e.fail("the output is larger than %d bytes", maxOutput)
+	}
 	if e.err != nil {
 		return nil, e.err
 	}
