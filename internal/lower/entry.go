@@ -42,8 +42,11 @@ type entryCtx struct {
 	ins   []*ir.Global
 	outs  []*ir.Global
 	// clip and cull distance components per semantic index, by direction (0 in, 1 out) and kind (0 clip, 1 cull)
-	dist  [2][2]map[int]int
-	distG [2][2]*ir.Global
+	dist [2][2]map[int]int
+	// distPos is where the first clip or cull distance of each direction and kind is declared; curPos is the member being scanned.
+	distPos [2][2]ir.Pos
+	curPos  ir.Pos
+	distG   [2][2]*ir.Global
 }
 
 // distKind reports whether a semantic is a clip (0) or cull (1) distance.
@@ -62,6 +65,7 @@ func distKind(base string) (int, bool) {
 func (ec *entryCtx) scanDist(t layout.Type, sem string, out bool) {
 	if st, ok := t.(*layout.Struct); ok && sem == "" {
 		for _, f := range st.Fields {
+			ec.curPos = fieldPos(st, f.Name)
 			ec.scanDist(f.Type, f.Semantic, out)
 		}
 		return
@@ -74,6 +78,9 @@ func (ec *entryCtx) scanDist(t layout.Type, sem string, out bool) {
 	d := 0
 	if out {
 		d = 1
+	}
+	if ec.distPos[d][k].Line == 0 {
+		ec.distPos[d][k] = ec.curPos
 	}
 	if ec.dist[d][k] == nil {
 		ec.dist[d][k] = map[int]int{}
@@ -114,6 +121,10 @@ func (ec *entryCtx) distGlobal(out bool, k, idx int) (*ir.Global, int) {
 		}
 		g = ec.l.m.AddGlobal(ec.e.Name+"."+name, space, ec.l.ts.Array(ec.l.ts.F32, total, 0))
 		g.BuiltIn = bi
+		g.Pos = ec.distPos[d][k]
+		if g.Pos.Line == 0 && ec.e.Func != nil && ec.e.Func.Decl != nil {
+			g.Pos = pos(ec.e.Func.Decl.Span())
+		}
 		ec.distG[d][k] = g
 		if out {
 			ec.outs = append(ec.outs, g)
@@ -153,6 +164,9 @@ func (l *lowerer) lowerEntry(e *sema.Entry) {
 	l.res.Entries = append(l.res.Entries, info)
 	ec := &entryCtx{l: l, e: e, info: &l.res.Entries[len(l.res.Entries)-1], stage: stage}
 	fc := &fn{l: l, sf: e.Func, body: e.Func.Body, f: w, b: ir.NewBuilder(l.m), vars: map[*sema.Var]ir.Value{}, ret: l.ts.Void}
+	if e.Func.Decl != nil {
+		w.Pos = pos(e.Func.Decl.Span())
+	}
 	fc.b.SetFunc(w)
 	fc.b.SetBlock(w.NewBlock("entry"))
 	ec.fn = fc
@@ -471,4 +485,22 @@ func (ec *entryCtx) writeOutput(name string, t layout.Type, sem string, f *layou
 func isDouble(t layout.Type) bool {
 	_, e, _, ok := scalarShape(t)
 	return ok && e.ScalarKind() == layout.Double
+}
+
+// fieldPos is where a member of a source struct is declared; the zero Pos when the struct has no declaration.
+func fieldPos(st *layout.Struct, name string) ir.Pos {
+	si, _ := st.Info.(*sema.Struct)
+	if si == nil || si.Decl == nil {
+		return ir.Pos{}
+	}
+	for _, m := range si.Decl.Members {
+		if vd, ok := m.(*syntax.VarDecl); ok {
+			for _, dc := range vd.Declarators {
+				if dc.Name != nil && dc.Name.Text == name {
+					return pos(dc.Name.Span)
+				}
+			}
+		}
+	}
+	return ir.Pos{}
 }

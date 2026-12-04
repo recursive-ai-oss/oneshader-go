@@ -75,6 +75,11 @@ func (f *fn) intrinsic(in *ir.Inst) string {
 			v = "select(" + x[0] + ", ~" + paren(x[0]) + ", " + x[0] + " < " + T + "(0))"
 		}
 		return T + "(31) - " + T + "(clz(" + v + "))"
+	case ir.IntrDot4AddI8Packed:
+		// Four signed bytes of each operand, multiplied pairwise and summed with the accumulator, wrapping.
+		return "as_type<int>(as_type<uint>(" + x[2] + ") + as_type<uint>(dot(int4(as_type<char4>(" + x[0] + ")), int4(as_type<char4>(" + x[1] + ")))))"
+	case ir.IntrDot4AddU8Packed:
+		return x[2] + " + dot(uint4(as_type<uchar4>(" + x[0] + ")), uint4(as_type<uchar4>(" + x[1] + ")))"
 	case ir.IntrPackHalf2x16:
 		return "as_type<uint>(half2(" + x[0] + "))"
 	case ir.IntrUnpackHalf2x16:

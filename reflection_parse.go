@@ -242,6 +242,8 @@ func targetFromJSON(s string) (Target, error) {
 		return TargetWGSL, nil
 	case "Ir":
 		return TargetIR, nil
+	case "Dxil":
+		return TargetDXIL, nil
 	}
 	return 0, jerr("unknown target %q", s)
 }

@@ -58,6 +58,9 @@ type Result struct {
 	Tokens []syntax.Token
 	// Files lists every file read: the main file first, then includes in the order first opened.
 	Files []string
+	// Sources holds the bytes of every file in Files, by name; it shares the caller's and the resolver's
+	// slices rather than copying them.
+	Sources map[string][]byte
 	// Stopped is true when a limit ended the run early; Tokens then holds what was produced so far.
 	Stopped bool
 }
@@ -104,6 +107,7 @@ type pre struct {
 	seen    map[string]bool
 	onceSet map[string]bool
 	order   []string
+	sources map[string][]byte
 	steps   int
 	out     []syntax.Token
 	opened  int
@@ -121,11 +125,12 @@ func Preprocess(file string, src []byte, opts *Options, bag *Bag) *Result {
 		bag = core.NewBag(o.Limits.MaxErrors)
 	}
 	pp := &pre{opts: o, lim: o.Limits.WithDefaults(), bag: bag, macros: map[string]*macro{},
-		seen: map[string]bool{file: true}, onceSet: map[string]bool{}, order: []string{file}}
+		seen: map[string]bool{file: true}, onceSet: map[string]bool{}, order: []string{file},
+		sources: map[string][]byte{file: src}}
 	pp.predefine()
 	pp.files = []*fileCtx{{path: file, lex: syntax.NewLexer(file, src, bag), fileName: file}}
 	pp.run()
-	return &Result{Tokens: pp.out, Files: pp.order, Stopped: pp.stopped}
+	return &Result{Tokens: pp.out, Files: pp.order, Sources: pp.sources, Stopped: pp.stopped}
 }
 
 func (pp *pre) report(sev core.Severity, code, msg string, sp core.Span) {
@@ -555,6 +560,7 @@ func (pp *pre) doInclude(f *fileCtx, hash syntax.Token, toks []syntax.Token) {
 	if !pp.seen[file.Path] {
 		pp.seen[file.Path] = true
 		pp.order = append(pp.order, file.Path)
+		pp.sources[file.Path] = file.Data
 	}
 	if pp.onceSet[file.Path] {
 		return

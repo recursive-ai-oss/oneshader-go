@@ -34,14 +34,14 @@ func wantsTarget(c *config, t Target) bool {
 // generate lowers the checked source to IR and emits the selected targets.
 func generate(res *Result, c *config, bag *core.Bag) {
 	wantSPIRV, wantWGSL, wantIR := wantsTarget(c, TargetSPIRV), wantsTarget(c, TargetWGSL), wantsTarget(c, TargetIR)
-	if !wantSPIRV && !wantWGSL && !wantIR && !wantsTarget(c, TargetMSL) {
+	if !wantSPIRV && !wantWGSL && !wantIR && !wantsTarget(c, TargetMSL) && !wantsTarget(c, TargetDXIL) {
 		return
 	}
 	over, ok := specOverrides(res, c, bag)
 	if !ok {
 		return
 	}
-	lopts := lower.Options{Enable16BitTypes: c.enable16, MatrixPacking: c.packing, SpecOverrides: over,
+	lopts := lower.Options{Enable16BitTypes: c.enable16, MatrixPacking: res.info.Packing, RefuseBoolMatrix: wantsTarget(c, TargetSPIRV), SpecOverrides: over,
 		ResourceHeap: heapArg(c.resHeap), SamplerHeap: heapArg(c.sampHeap)}
 	lr, err := lower.Lower(res.info, lopts, bag)
 	if err != nil {
@@ -94,7 +94,8 @@ func generate(res *Result, c *config, bag *core.Bag) {
 			res.Blobs = append(res.Blobs, Blob{Entry: e.Name, Stage: st, Target: TargetIR, Data: irBlob})
 		}
 		if wantSPIRV {
-			data, err := spirv.Emit(mod, spirv.Options{Version: ver, EntryPoint: e.Name, DebugNames: c.keepNames()})
+			data, err := spirv.Emit(mod, spirv.Options{Version: ver, EntryPoint: e.Name, DebugNames: c.keepNames(), Debug: spirvDebug(c.debug),
+				FileName: c.debugFileName, Sources: spirvSources(res)})
 			if err != nil {
 				bag.Add(Diagnostic{Severity: SeverityError, Code: core.SemInternal, Message: "internal error: " + err.Error(),
 					Span: Span{File: c.name, Line: 1, Column: 1}})
@@ -110,6 +111,9 @@ func generate(res *Result, c *config, bag *core.Bag) {
 	}
 	if wantsTarget(c, TargetMSL) && !bag.HasErrors() {
 		emitMSL(res, c, bag, lr)
+	}
+	if wantsTarget(c, TargetDXIL) && !bag.HasErrors() {
+		emitDXIL(res, c, bag, lr)
 	}
 	if wgslFailed {
 		// A refused compile yields no WGSL for any entry point, whichever ones were fine.
@@ -240,4 +244,23 @@ func (r *Result) Find(entry string, target Target) (Blob, bool) {
 		}
 	}
 	return Blob{}, false
+}
+
+func spirvDebug(d DebugInfo) spirv.DebugLevel {
+	switch d {
+	case DebugLines:
+		return spirv.DebugLines
+	case DebugFull:
+		return spirv.DebugFull
+	}
+	return spirv.DebugNone
+}
+
+// spirvSources lists the files the compile read with their text, the main file first.
+func spirvSources(res *Result) []spirv.Source {
+	out := make([]spirv.Source, 0, len(res.Files))
+	for _, f := range res.Files {
+		out = append(out, spirv.Source{Name: f, Text: res.srcs[f]})
+	}
+	return out
 }

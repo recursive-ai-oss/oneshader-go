@@ -236,6 +236,15 @@ func (f *fn) tex(in *ir.Inst) {
 			}
 			f.set(in, t+".gather("+args(smp, pos, layer, off, cmpnt)+")")
 		}
+	case ir.OpTexGatherCmp:
+		smp := f.ptr(a[1]).x
+		pos, layer := f.coordParts(f.val(a[2]), a[2].Type(), im, true)
+		off := f.texOffset(in, im, 1)
+		f.set(in, t+".gather_compare("+args(smp, pos, layer, f.val(a[3]), off)+")")
+	case ir.OpTexQueryLod:
+		smp := f.ptr(a[1]).x
+		pos, _ := f.coordParts(f.val(a[2]), a[2].Type(), im, true)
+		f.set(in, "float2("+t+".calculate_clamped_lod("+smp+", "+pos+"), "+t+".calculate_unclamped_lod("+smp+", "+pos+"))")
 	case ir.OpTexLoad:
 		ct := a[1].Type()
 		pos, layer := f.coordParts(f.val(a[1]), ct, im, false)

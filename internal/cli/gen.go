@@ -83,6 +83,11 @@ func runGen(args []string, env *Env) int {
 	if err != nil {
 		return cliErrorf(env, "%v", err)
 	}
+	for _, t := range targets {
+		if t == oneshader.TargetDXIL {
+			return cliErrorf(env, "OSH0002: -targets dxil is not available in generated code yet; use `oneshader compile --target dxil` for DXIL containers")
+		}
+	}
 	if *pkg == "" {
 		*pkg = env.Getenv("GOPACKAGE")
 	}

@@ -476,6 +476,9 @@ func (r *ResourceType) String() string {
 	if r.Element == nil || r.Resource == ByteAddressBuffer || r.Resource == RWByteAddressBuffer {
 		return r.Resource.String()
 	}
+	if r.Samples > 1 && (r.Resource == Texture2DMS || r.Resource == Texture2DMSArray) {
+		return r.Resource.String() + "<" + r.Element.String() + ", " + strconv.Itoa(r.Samples) + ">"
+	}
 	return r.Resource.String() + "<" + r.Element.String() + ">"
 }
 

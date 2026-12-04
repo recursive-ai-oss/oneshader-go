@@ -43,7 +43,7 @@ func TestParseReflectionRejects(t *testing.T) {
 	for name, doc := range map[string]string{
 		"not json":    "{",
 		"version":     `{"schemaVersion": 2}`,
-		"target":      `{"schemaVersion": 1, "targets": ["Dxil"]}`,
+		"target":      `{"schemaVersion": 1, "targets": ["Glsl"]}`,
 		"stage":       `{"schemaVersion": 1, "entryPoints": [{"name": "x", "stage": "Geometry"}]}`,
 		"deep layout": `{"schemaVersion": 1, "resources": [{"name": "r", "kind": "ConstantBuffer", "layout": ` + strings.Repeat(`{"kind": "Array", "element": `, 70) + `{"kind": "Scalar"}` + strings.Repeat("}", 70) + `}]}`,
 	} {

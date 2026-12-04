@@ -48,9 +48,9 @@ func TestDiagnostics(t *testing.T) {
 		{"16-bit type off", "uint16_t x;\n", core.SemSixteenBitTypesOff, sema.Options{}},
 		{"16-bit type on", "uint16_t x;\n", "", sema.Options{Enable16BitTypes: true}},
 
-		// Binding collisions key on the register class: t0 and u0 and s0 are different slots.
+		// Binding collisions key on the Vulkan set and binding: a register number is shared by every class unless [[vk::binding]] separates them.
 		{"same class collides", "Texture2D a : register(t0);\nTexture2D b : register(t0);\n", core.SemBindingCollision, sema.Options{}},
-		{"classes do not collide", "Texture2D a : register(t0);\nSamplerState b : register(s0);\nRWStructuredBuffer<float> c : register(u0);\ncbuffer C : register(b0) { float x; };\n", "", sema.Options{}},
+		{"classes collide", "Texture2D a : register(t0);\nSamplerState b : register(s0);\n", core.SemBindingCollision, sema.Options{}},
 		{"arrays take one binding", "Texture2D a[4] : register(t0);\nStructuredBuffer<float> b : register(t2);\n", "", sema.Options{}},
 		{"vk binding collides", "[[vk::binding(1, 0)]] Texture2D a;\n[[vk::binding(1, 0)]] Texture2D b;\n", core.SemBindingCollision, sema.Options{}},
 
@@ -201,5 +201,24 @@ func BenchmarkParseAndCheck(b *testing.B) {
 		bag := core.NewBag(0)
 		pre := preprocess.Preprocess("b.hlsl", src, nil, bag)
 		sema.Check(syntax.Parse(pre.Tokens, bag, 0), bag, sema.Options{})
+	}
+}
+
+// Push constants, resources and groupshared or static variables never join the implicit Globals buffer.
+func TestImplicitGlobalsLeavesOutSpecialStorage(t *testing.T) {
+	src := "[[vk::push_constant]] struct { uint x; } P;\n" +
+		"[[vk::push_constant]] struct PC { uint y; };\n" +
+		"uint plain;\nstatic uint s = 1;\ngroupshared uint g[4];\nTexture2D tex : register(t0);\n" +
+		"[shader(\"compute\")] [numthreads(1,1,1)] void CSMain() { g[0] = P.x + plain + s; }\n"
+	info, codes := check(src, sema.Options{})
+	if len(codes) != 0 {
+		t.Fatalf("errors %v", codes)
+	}
+	for _, cb := range info.CBuffers {
+		for _, m := range cb.Members {
+			if m.Name != "plain" {
+				t.Errorf("%s joined the implicit constant buffer", m.Name)
+			}
+		}
 	}
 }

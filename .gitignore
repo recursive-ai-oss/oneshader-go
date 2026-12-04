@@ -15,7 +15,9 @@
 !/spirv/
 !/msl/
 !/wgsl/
+!/dxil/
 !/gen/
 !/shader/
+!/pipeline/
 !/cmd/
 !/examples/

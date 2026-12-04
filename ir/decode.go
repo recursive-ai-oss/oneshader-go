@@ -328,9 +328,9 @@ func (d *decoder) module() {
 		g.Pointee = d.typ(nt)
 		g.Set, g.Binding, g.Location, g.Component = d.int("set"), d.int("binding"), d.int("location"), d.int("component")
 		g.BuiltIn = BuiltIn(d.small("built-in", int(numBuiltIns)))
-		f := d.small("global flags", 128)
+		f := d.small("global flags", 256)
 		g.Flat, g.NoPerspective, g.Centroid, g.Sample, g.Invariant = f&1 != 0, f&2 != 0, f&4 != 0, f&8 != 0, f&16 != 0
-		g.NonWritable, g.NonReadable = f&32 != 0, f&64 != 0
+		g.NonWritable, g.NonReadable, g.Counter = f&32 != 0, f&64 != 0, f&128 != 0
 		g.ImageFormat = d.str()
 		if ci := d.u(); ci != 0 && d.err == nil {
 			if ci-1 >= uint64(len(d.consts)) {

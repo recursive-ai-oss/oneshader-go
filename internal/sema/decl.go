@@ -10,6 +10,9 @@ import (
 
 const maxBindingNumber = 65535
 
+// maxSpecID is the largest specialization constant id: SPIR-V takes 32 bits and Vulkan any of them; WGSL stops at 65535 and refuses larger ones.
+const maxSpecID = 1<<31 - 1
+
 func attrName(a *syntax.Attribute) string {
 	var parts []string
 	for _, p := range a.Name.Parts {
@@ -349,6 +352,15 @@ func (c *checker) checkBindingAttr(fc *fnCtx, a *syntax.Attribute) (*VkBinding, 
 // ---- global variables ----
 
 func (c *checker) declareGlobalVar(sc *scope, v *syntax.VarDecl) {
+	if dt, ok := v.Type.(*syntax.DeclaredType); ok && dt.Decl != nil {
+		if sd, ok := dt.Decl.(*syntax.StructDecl); ok && len(sd.Attrs) > 0 {
+			// In "[[vk::push_constant]] struct { ... } P;" the parser attaches the attributes to the struct; they
+			// belong to the variable.
+			merged := *v
+			merged.Attrs = append(append([]*syntax.Attribute(nil), v.Attrs...), sd.Attrs...)
+			v = &merged
+		}
+	}
 	base := c.resolveTypeExpr(sc, v.Type, c.initBody)
 	fc := c.initCtx(sc)
 	for _, dc := range v.Declarators {
@@ -405,8 +417,8 @@ func (c *checker) declareGlobalVar(sc *scope, v *syntax.VarDecl) {
 				if n, ok := fc.attrInt(a, 0, 1, 1); ok {
 					specSeen = true
 					specID = int(n)
-					if n < 0 || n > maxBindingNumber {
-						c.errorf(core.SemBadSpecConstant, a.Span(), "a specialization constant id must be between 0 and %d, not %d", maxBindingNumber, n)
+					if n < 0 || n > maxSpecID {
+						c.errorf(core.SemBadSpecConstant, a.Span(), "a specialization constant id must be between 0 and %d, not %d", maxSpecID, n)
 						specSeen = false
 					}
 				}

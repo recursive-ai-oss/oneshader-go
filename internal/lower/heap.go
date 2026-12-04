@@ -12,6 +12,8 @@ import (
 // Heap is a descriptor heap (ResourceDescriptorHeap or SamplerDescriptorHeap) as DXC's emulated mapping
 // lays it out: one unbounded array global per resource type read from it, all at one binding.
 type Heap struct {
+	// Pos is where the heap is first used.
+	Pos      ir.Pos
 	Samplers bool
 	Name     string
 	Globals  []*ir.Global
@@ -22,7 +24,7 @@ type Heap struct {
 }
 
 // heapElement returns the unbounded array global of the heap for the resource type t.
-func (l *lowerer) heapElement(samplers bool, t layout.Type) *ir.Global {
+func (l *lowerer) heapElement(samplers bool, t layout.Type, at ir.Pos) *ir.Global {
 	i := 0
 	if samplers {
 		i = 1
@@ -50,6 +52,10 @@ func (l *lowerer) heapElement(samplers bool, t layout.Type) *ir.Global {
 	if g == nil {
 		return nil
 	}
+	if h.Pos.Line == 0 {
+		h.Pos = at // every element array of one heap is reported at the heap's first use
+	}
+	g.Pos = h.Pos
 	h.Types = append(h.Types, t)
 	h.Globals = append(h.Globals, g)
 	return g
