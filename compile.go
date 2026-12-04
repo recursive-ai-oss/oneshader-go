@@ -249,7 +249,8 @@ func compileRun(ctx context.Context, src []byte, c *config) (*Result, error) {
 	if !bag.HasErrors() && !bag.Stopped() {
 		res.info = sema.Check(res.Unit, bag, sema.Options{Enable16BitTypes: c.enable16, DefaultMatrixPacking: c.packing, EntryPoints: semaEntries(c.entries),
 			MaxTemplateInstantiations: lim.MaxTemplateInstantiations, MaxArrayBytes: lim.MaxArrayBytes,
-			WarnSharedWebGPU: wantsTarget(c, TargetWGSL), WarnSharedMetal: wantsTarget(c, TargetMSL)})
+			WarnSharedWebGPU: wantsTarget(c, TargetWGSL), WarnSharedMetal: wantsTarget(c, TargetMSL),
+			PartitionedWaves: len(c.targets) > 0 && onlyTarget(c, TargetDXIL)})
 	}
 	if res.info != nil && !bag.HasErrors() && !bag.Stopped() {
 		generate(res, c, bag)

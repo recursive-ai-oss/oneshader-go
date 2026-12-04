@@ -1,6 +1,7 @@
 package dxil_test
 
 import (
+	"fmt"
 	"testing"
 
 	"recursiveai.org/go/oneshader/ir"
@@ -485,6 +486,59 @@ var modCases = []modCase{
 		b.Barrier(ir.BarrierImage | ir.BarrierGroupSync)
 		b.Ret(nil)
 		x.m.AddEntry("main", ir.StageCompute, f).WorkgroupSize = [3]int{8, 1, 1}
+		return x.done()
+	}},
+	{"texture_atomics", func(x *tb) *ir.Module {
+		ts := x.ts
+		for i, e := range []*ir.Type{ts.U32, ts.I32} {
+			im := x.m.AddGlobal(fmt.Sprintf("tex%d", i), ir.SpaceUniformConstant, ts.Image(ir.ImageDesc{Sampled: e, Dim: ir.Dim2D, Storage: true, Format: []string{"r32ui", "r32i"}[i]}))
+			im.Set, im.Binding = 0, i
+		}
+		f := x.fn("main", ts.Void)
+		b := x.b
+		xy := b.Construct(x.vec(ts.I32, 2), x.i(1), x.i(2))
+		for i, e := range []*ir.Type{ts.U32, ts.I32} {
+			im := x.m.Globals[i]
+			v := b.Convert(e, x.u(5))
+			for k := ir.AtomicAdd; k < ir.AtomicExchange+1; k++ {
+				b.Inst(ir.OpTexAtomic, uint8(k), nil, nil, im, xy, v)
+			}
+			b.Inst(ir.OpTexAtomicCompEx, 0, nil, nil, im, xy, v, v)
+		}
+		b.Ret(nil)
+		x.m.AddEntry("main", ir.StageCompute, f).WorkgroupSize = [3]int{1, 1, 1}
+		return x.done()
+	}},
+	{"cbuffer_dynamic_lane", func(x *tb) *ir.Module {
+		// A constant buffer vector and a 16-bit vector indexed by a value known only at run time: elements less than a row apart.
+		ts := x.ts
+		cb := x.lay("Splits", 32, ir.Member{Name: "depth", Type: x.vec(ts.F32, 4), Offset: 0}, ir.Member{Name: "small", Type: x.vec(ts.I16, 4), Offset: 16})
+		cbg := x.m.AddGlobal("splits", ir.SpaceUniform, cb)
+		cbg.Set, cbg.Binding = 0, 0
+		out := x.buf("out", 0, 1, ts.F32, 4)
+		gid := x.builtin("gid", ir.SpaceInput, x.vec(ts.U32, 3), ir.BuiltInGlobalInvocationID)
+		f := x.fn("main", ts.Void)
+		b := x.b
+		i := b.Convert(ts.I32, b.Extract(b.Load(gid), 0))
+		d := b.Load(b.Chain(cbg, x.i(0), i))
+		s := b.Convert(ts.F32, b.Load(b.Chain(cbg, x.i(1), i)))
+		b.Store(b.Chain(out, x.i(0), x.i(0)), b.Bin(ir.OpAdd, d, s))
+		b.Ret(nil)
+		x.m.AddEntry("main", ir.StageCompute, f).WorkgroupSize = [3]int{4, 1, 1}
+		return x.done()
+	}},
+	{"struct_copy_dead_loads", func(x *tb) *ir.Module {
+		// A whole structure is loaded and one member used: the loads of the others have no users.
+		ts := x.ts
+		el := x.lay("Item", 48, ir.Member{Name: "a", Type: x.vec(ts.F32, 4), Offset: 0}, ir.Member{Name: "b", Type: x.vec(ts.F32, 4), Offset: 16}, ir.Member{Name: "c", Type: x.vec(ts.F32, 4), Offset: 32})
+		in := x.buf("items", 0, 0, el, 48)
+		out := x.buf("out", 0, 1, ts.F32, 4)
+		f := x.fn("main", ts.Void)
+		b := x.b
+		s := b.Load(b.Chain(in, x.i(0), x.i(0)))
+		b.Store(b.Chain(out, x.i(0), x.i(0)), b.Extract(b.Extract(s, 0), 0))
+		b.Ret(nil)
+		x.m.AddEntry("main", ir.StageCompute, f).WorkgroupSize = [3]int{1, 1, 1}
 		return x.done()
 	}},
 	{"dot4_packed", func(x *tb) *ir.Module {

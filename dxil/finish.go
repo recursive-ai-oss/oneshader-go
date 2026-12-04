@@ -22,6 +22,7 @@ func (x *fx) finish() []byte {
 	sm := x.needSM
 	si.minor = max(sm, x.o.ShaderModel)
 	x.dropDeadInputs()
+	x.dropUnusedDecls()
 	x.computeDeps()
 	if x.wideUAVLoad && x.bindingHandles() {
 		x.flags |= 1 << 13
@@ -264,9 +265,6 @@ func usage(e *sigElem, out bool) int {
 // dropDeadInputs removes the signature reads nothing uses (the entry point's wrapper reads every parameter, DXC reads
 // only what the shader needs) and recomputes the components each input element reports as read.
 func (x *fx) dropDeadInputs() {
-	if x.si.kind == kindCompute {
-		return
-	}
 	uses := map[*linst]int{}
 	count := func(delta int) {
 		for _, b := range x.lf.blocks {
@@ -285,7 +283,9 @@ func (x *fx) dropDeadInputs() {
 		case kBin, kCast, kSelect, kCmp, kExtractVal:
 			return true
 		case kCall:
-			return in.callee != nil && strings.HasPrefix(in.callee.name, "dx.op.loadInput")
+			// Reads without effects: a result nobody uses is dropped, as DXC does (a struct copy loads every member, and a long run
+			// of unused resource loads is not worth emitting).
+			return in.callee != nil && pureCall(in.callee.name)
 		}
 		return false
 	}
@@ -308,6 +308,9 @@ func (x *fx) dropDeadInputs() {
 			b.insts = kept
 		}
 	}
+	if x.si.kind == kindCompute {
+		return
+	}
 	for _, e := range x.si.inputs {
 		e.use = 0
 	}
@@ -325,4 +328,38 @@ func (x *fx) dropDeadInputs() {
 			}
 		}
 	}
+}
+
+// pureCall reports whether a DXIL operation only reads: input, buffer, texture and constant-buffer loads.
+func pureCall(name string) bool {
+	for _, p := range [...]string{"dx.op.loadInput", "dx.op.bufferLoad", "dx.op.cbufferLoad", "dx.op.textureLoad"} {
+		if strings.HasPrefix(name, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// dropUnusedDecls removes the dx.op declarations no call refers to any more: the validator rejects an unused external function.
+func (x *fx) dropUnusedDecls() {
+	m := x.b.m
+	used := map[*lfunc]bool{}
+	for _, f := range m.funcs {
+		for _, b := range f.blocks {
+			for _, in := range b.insts {
+				if in.k == kCall && in.callee != nil {
+					used[in.callee] = true
+				}
+			}
+		}
+	}
+	kept := m.funcs[:0]
+	for _, f := range m.funcs {
+		if f.proto && !used[f] && strings.HasPrefix(f.name, "dx.op.") {
+			delete(m.decls, f.name)
+			continue
+		}
+		kept = append(kept, f)
+	}
+	m.funcs = kept
 }

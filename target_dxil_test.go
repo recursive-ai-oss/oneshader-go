@@ -185,3 +185,117 @@ func firstDiag(err error) string {
 	}
 	return strings.Join(strings.Fields(fmt.Sprint(s)), " ")
 }
+
+const dxilLinkSample = `
+struct VO { float4 pos : SV_Position; float2 uv : TEXCOORD0; float ca : SV_ClipDistance0; float cb : SV_ClipDistance1; };
+struct VP { float4 pos : SV_Position; float2 uv : TEXCOORD0; };
+[shader("vertex")]
+VO VSClip(uint id : SV_VertexID) { VO o; o.pos = float4(0, 0, 0, 1); o.uv = float2(id, 1); o.ca = 1; o.cb = 2; return o; }
+[shader("vertex")]
+VP VSPlain(uint id : SV_VertexID) { VP o; o.pos = float4(0, 0, 0, 1); o.uv = float2(id, 1); return o; }
+[shader("pixel")]
+float4 PSPlain(VP i) : SV_Target { return float4(i.uv, 0, 1); }
+[shader("pixel")]
+float4 PSFront(VP i, bool front : SV_IsFrontFace) : SV_Target { return front ? float4(i.uv, 0, 1) : 0; }
+`
+
+// The runtime links a vertex and a pixel shader by register: the interpolant must sit in the same one in both,
+// whatever else the stages declare (clip distances on the vertex side, the front-face flag on the pixel side).
+func TestDXILStageRegistersMatch(t *testing.T) {
+	dir := os.Getenv("ONESHADER_DXC")
+	if dir == "" {
+		t.Skip("ONESHADER_DXC is not set")
+	}
+	reg := func(entry, table string) string {
+		res, err := Compile([]byte(dxilLinkSample), WithName("l.hlsl"), WithTargets(TargetDXIL))
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := res.Find(entry, TargetDXIL)
+		file := filepath.Join(t.TempDir(), entry+".dxil")
+		if err := os.WriteFile(file, b.Data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(filepath.Join(dir, "bin", "dxc"), "-dumpbin", file)
+		cmd.Env = append(os.Environ(), "LD_LIBRARY_PATH="+filepath.Join(dir, "lib"))
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		on := false
+		for _, l := range strings.Split(string(out), "\n") {
+			if strings.HasPrefix(l, "; "+table+" signature:") {
+				on = true
+			} else if strings.HasPrefix(l, "; Input signature:") || strings.HasPrefix(l, "; Output signature:") {
+				on = false
+			}
+			if f := strings.Fields(strings.TrimPrefix(l, ";")); on && len(f) > 4 && f[0] == "TEXCOORD" {
+				return f[3]
+			}
+		}
+		t.Fatalf("no TEXCOORD in %s %s", entry, table)
+		return ""
+	}
+	for _, pair := range [][2]string{{"VSClip", "PSPlain"}, {"VSPlain", "PSFront"}} {
+		if v, p := reg(pair[0], "Output"), reg(pair[1], "Input"); v != p {
+			t.Errorf("%s writes TEXCOORD to register %s but %s reads it from %s", pair[0], v, pair[1], p)
+		}
+	}
+}
+
+// Partitioned subgroup operations exist in shader model 6.5 only: they compile when DXIL is the one target and are refused
+// (OSH0350) when any other target, or none, is asked for.
+func TestPartitionedWavesOnlyForDXIL(t *testing.T) {
+	src := `RWStructuredBuffer<uint> Out : register(u0);
+[shader("compute")] [numthreads(8, 1, 1)]
+void CSMain(uint3 t : SV_GroupThreadID) {
+    uint4 m = WaveMatch(t.x & 1);
+    Out[t.x] = WaveMultiPrefixSum(t.x + 1, m) + WaveMultiPrefixCountBits((t.x & 2) != 0, m);
+}`
+	res, err := Compile([]byte(src), WithName("w.hlsl"), WithTargets(TargetDXIL))
+	if err != nil {
+		t.Fatalf("DXIL alone: %v", err)
+	}
+	b, ok := res.Find("CSMain", TargetDXIL)
+	if !ok {
+		t.Fatal("no DXIL output")
+	}
+	if msg := dxilCheck(t, b.Data); msg != "" {
+		t.Errorf("dxv: %s", msg)
+	}
+	for _, ts := range [][]Target{nil, {TargetSPIRV}, {TargetSPIRV, TargetDXIL}, {TargetMSL}} {
+		opts := []Option{WithName("w.hlsl")}
+		if ts != nil {
+			opts = append(opts, WithTargets(ts...))
+		}
+		_, err := Compile([]byte(src), opts...)
+		var ce *DiagnosticsError
+		if !errors.As(err, &ce) || !strings.Contains(err.Error(), CodeUnsupported) {
+			t.Errorf("targets %v: want OSH0350, got %v", ts, err)
+		}
+	}
+}
+
+// A structure copied from a buffer loads every member; a member nobody reads loses its load, and when that was the last
+// use of an operation the module must not declare it either (the validator rejects unused external functions).
+func TestDXILUnusedLoadDeclaration(t *testing.T) {
+	src := `
+struct Item { float4 a; uint mode; float pad; };
+[[vk::binding(0, 0)]] StructuredBuffer<Item> items;
+[[vk::binding(1, 0)]] RWStructuredBuffer<float> outv;
+[shader("compute")]
+[numthreads(1, 1, 1)]
+void main() { Item s = items[0]; outv[0] = s.a.x; }
+`
+	res, err := Compile([]byte(src), WithName("d.hlsl"), WithTargets(TargetDXIL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, ok := res.Find("main", TargetDXIL)
+	if !ok {
+		t.Fatal("no DXIL blob")
+	}
+	if msg := dxilCheck(t, b.Data); msg != "" {
+		t.Fatalf("dxv: %s", msg)
+	}
+}

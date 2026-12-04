@@ -736,7 +736,7 @@ func (m *Module) inferWave(in *Inst) (*Type, error) {
 	switch k {
 	case WaveIsFirstLane:
 		n = 0
-	case WaveReadLaneAt, QuadReadLaneAt:
+	case WaveReadLaneAt, QuadReadLaneAt, WaveMultiPrefixSum, WaveMultiPrefixProduct, WaveMultiPrefixBitAnd, WaveMultiPrefixBitOr, WaveMultiPrefixBitXor, WaveMultiPrefixCountBits:
 		n = 2
 	}
 	if len(a) != n {
@@ -759,6 +759,31 @@ func (m *Module) inferWave(in *Inst) (*Type, error) {
 			return nil, fmt.Errorf("wave ballot needs a bool")
 		}
 		return ts.Vector(ts.U32, 4), nil
+	case WaveMatch:
+		if !scalarOrVector(x) {
+			return nil, fmt.Errorf("wave match needs a scalar or vector")
+		}
+		return ts.Vector(ts.U32, 4), nil
+	case WaveMultiPrefixSum, WaveMultiPrefixProduct, WaveMultiPrefixBitAnd, WaveMultiPrefixBitOr, WaveMultiPrefixBitXor, WaveMultiPrefixCountBits:
+		if a[1].Type() != ts.Vector(ts.U32, 4) {
+			return nil, fmt.Errorf("wave %s needs a vec(u32,4) partition mask, has %s", k, a[1].Type())
+		}
+		switch {
+		case k == WaveMultiPrefixCountBits:
+			if x != ts.Bool {
+				return nil, fmt.Errorf("wave %s needs a bool", k)
+			}
+			return ts.U32, nil
+		case k == WaveMultiPrefixSum || k == WaveMultiPrefixProduct:
+			if !scalarOrVector(x) || !isNumericElem(x) {
+				return nil, fmt.Errorf("wave %s needs numeric values", k)
+			}
+		default:
+			if !scalarOrVector(x) || x.ScalarOf().Kind != KInt {
+				return nil, fmt.Errorf("wave %s needs integers", k)
+			}
+		}
+		return x, nil
 	case WaveCountBits, WavePrefixCountBits:
 		if x != ts.Bool {
 			return nil, fmt.Errorf("wave %s needs a bool", k)

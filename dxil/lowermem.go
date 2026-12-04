@@ -643,15 +643,24 @@ func (x *fx) loadCBuf(p *place, ty *ir.Type) []lval {
 		sz := scalarBytes(l.leaf)
 		row, col := off/16, int((off%16)/sz)
 		t := x.rawTy(l.leaf)
-		if sz != 4 || byteAddressed {
-			if sz != 4 {
-				x.needSM = max(x.needSM, 2+x.sm64(t))
-			}
+		if sz != 4 {
+			x.needSM = max(x.needSM, 2+x.sm64(t))
+		}
+		if byteAddressed {
+			// The elements are not whole rows apart, so the row and the lane inside it come from the byte address. Loads go through the
+			// legacy form (a whole 16-byte row) in every case: the byte-offset form is not accepted by every driver.
 			var dynB lval
 			if len(p.dyn) > 0 {
 				dynB = x.dynSum(p.dyn, func(d dynTerm) int64 { return d.stride })
 			}
-			var v lval = x.dxop(opCBufferLoad, "cbufferLoad", t, t, fnReadOnly, h, x.plus(dynB, off), x.i32(int(sz)))
+			a := x.plus(dynB, off)
+			r := x.dxop(opCBufferLoadLegacy, "cbufferLoadLegacy", t, x.b.cbufRetOf(t), fnReadOnly, h, x.bin(bLShr, a, x.i32(4)))
+			lanes := int(16 / sz)
+			lane := x.bin(bAnd, x.bin(bLShr, a, x.i32(bitsLog2(sz))), x.i32(lanes-1))
+			var v lval = x.extract(r, 0)
+			for k := 1; k < lanes; k++ {
+				v = x.sel(x.cmp(pEQ, lane, x.i32(k)), x.extract(r, k), v)
+			}
 			if l.leaf.Kind == ir.KBool {
 				v = x.cmp(pNE, v, x.i32(0))
 			}
@@ -827,4 +836,14 @@ func (x *fx) bufferLength(in *ir.Inst) lval {
 	bytes := x.extract(d, 0)
 	rest := x.bin(bSub, bytes, x.i32(last.Offset))
 	return x.bin(bUDiv, rest, x.i32(last.Type.Stride))
+}
+
+// bitsLog2 is log2 of a power-of-two size.
+func bitsLog2(n int64) int {
+	k := 0
+	for n > 1 {
+		n >>= 1
+		k++
+	}
+	return k
 }

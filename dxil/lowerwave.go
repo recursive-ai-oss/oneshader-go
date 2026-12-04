@@ -25,7 +25,8 @@ func (x *fx) atomic(in *ir.Inst) {
 		x.needSM = max(x.needSM, 6)
 	}
 	signed := leaf.Signed
-	val := x.get1(in.Args[1])
+	val0 := x.get1(in.Args[1])
+	val := val0
 	if p.g != nil && p.g.Space == ir.SpaceStorage {
 		h := x.handleOf(p)
 		if ri := x.resOf[p.g]; ri != nil && leaf.Width == 64 {
@@ -40,31 +41,7 @@ func (x *fx) atomic(in *ir.Inst) {
 			x.set(in, []lval{r})
 			return
 		}
-		op := 0
-		switch ir.AtomicKind(in.Kind) {
-		case ir.AtomicAdd:
-			op = 0
-		case ir.AtomicSub:
-			op, val = 0, x.bin(bSub, x.zero(it), val)
-		case ir.AtomicAnd:
-			op = 1
-		case ir.AtomicOr:
-			op = 2
-		case ir.AtomicXor:
-			op = 3
-		case ir.AtomicMin:
-			op = 6
-			if signed {
-				op = 4
-			}
-		case ir.AtomicMax:
-			op = 7
-			if signed {
-				op = 5
-			}
-		case ir.AtomicExchange:
-			op = 8
-		}
+		op, val := x.bufAtomicOp(ir.AtomicKind(in.Kind), signed, val0, it)
 		r := x.dxop(opAtomicBinOp, "atomicBinOp", it, it, fnNoUnwind, h, x.i32(op), off, u, u, val)
 		x.set(in, []lval{r})
 		return
@@ -198,6 +175,39 @@ func (x *fx) wave(in *ir.Inst) []lval {
 		return []lval{x.dxop(opWaveAllBitCount, "waveAllOp", nil, tt.i32, fnNoUnwind, a[0][0])}
 	case ir.WavePrefixCountBits:
 		return []lval{x.dxop(opWavePrefixBitCnt, "wavePrefixOp", nil, tt.i32, fnNoUnwind, a[0][0])}
+	case ir.WaveMatch:
+		// Shader model 6.5: one value per component is not meaningful, so a vector is matched component by component and the
+		// partitions intersected.
+		x.needSM = max(x.needSM, 5)
+		st := tt.named("dx.types.fouri32", tt.i32, tt.i32, tt.i32, tt.i32)
+		var acc []lval
+		for _, v := range a[0] {
+			r := x.dxop(opWaveMatch, "waveMatch", v.lt(), st, fnNoUnwind, v)
+			m := []lval{x.extract(r, 0), x.extract(r, 1), x.extract(r, 2), x.extract(r, 3)}
+			if acc == nil {
+				acc = m
+			} else {
+				for i := range acc {
+					acc[i] = x.bin(bAnd, acc[i], m[i])
+				}
+			}
+		}
+		return acc
+	case ir.WaveMultiPrefixSum, ir.WaveMultiPrefixProduct, ir.WaveMultiPrefixBitAnd, ir.WaveMultiPrefixBitOr, ir.WaveMultiPrefixBitXor:
+		x.needSM = max(x.needSM, 5)
+		bitsSign := func(kind int) lval {
+			if kind >= 1 && kind <= 3 {
+				return x.b.m.i8(0) // bit operations have no signedness
+			}
+			return sign()
+		}
+		kind := map[ir.WaveKind]int{ir.WaveMultiPrefixSum: 0, ir.WaveMultiPrefixBitAnd: 1, ir.WaveMultiPrefixBitOr: 2, ir.WaveMultiPrefixBitXor: 3, ir.WaveMultiPrefixProduct: 4}[k]
+		return per(func(v lval) lval {
+			return x.dxop(opWaveMultiPrefixOp, "waveMultiPrefixOp", v.lt(), v.lt(), fnNoUnwind, v, a[1][0], a[1][1], a[1][2], a[1][3], x.b.m.i8(kind), bitsSign(kind))
+		})
+	case ir.WaveMultiPrefixCountBits:
+		x.needSM = max(x.needSM, 5)
+		return []lval{x.dxop(opWaveMultiPrefixBitCount, "waveMultiPrefixBitCount", nil, tt.i32, fnNoUnwind, a[0][0], a[1][0], a[1][1], a[1][2], a[1][3])}
 	case ir.QuadSwapX, ir.QuadSwapY, ir.QuadSwapDiagonal:
 		return per(func(v lval) lval {
 			return x.dxop(opQuadOp, "quadOp", v.lt(), v.lt(), fnNoUnwind, v, x.b.m.i8(int(k-ir.QuadSwapX)))
@@ -210,4 +220,47 @@ func (x *fx) wave(in *ir.Inst) []lval {
 	_ = lt
 	x.unsupported("the %s wave operation", k)
 	return nil
+}
+
+// bufAtomicOp maps an atomic kind to the AtomicBinOp operation code; subtraction becomes an addition of the negated value.
+func (x *fx) bufAtomicOp(k ir.AtomicKind, signed bool, val lval, it *ltype) (int, lval) {
+	switch k {
+	case ir.AtomicSub:
+		return 0, x.bin(bSub, x.zero(it), val)
+	case ir.AtomicAnd:
+		return 1, val
+	case ir.AtomicOr:
+		return 2, val
+	case ir.AtomicXor:
+		return 3, val
+	case ir.AtomicMin:
+		if signed {
+			return 4, val
+		}
+		return 6, val
+	case ir.AtomicMax:
+		if signed {
+			return 5, val
+		}
+		return 7, val
+	case ir.AtomicExchange:
+		return 8, val
+	}
+	return 0, val
+}
+
+// texAtomic lowers an atomic on a texel of a read-write texture to the typed-resource form of the same operations.
+func (x *fx) texAtomic(in *ir.Inst) []lval {
+	tt := x.b.tt
+	img, it := x.imageOf(in.Args[0])
+	h := x.handleOf(img)
+	co := x.padTo(x.get(in.Args[1]), 3, tt.i32)
+	signed := it.Elem.Signed
+	val := x.get1(in.Args[len(in.Args)-1])
+	if in.Op == ir.OpTexAtomicCompEx {
+		r := x.dxop(opAtomicCmpXchg, "atomicCompareExchange", tt.i32, tt.i32, fnNoUnwind, h, co[0], co[1], co[2], x.get1(in.Args[2]), val)
+		return []lval{r}
+	}
+	op, val := x.bufAtomicOp(ir.AtomicKind(in.Kind), signed, val, tt.i32)
+	return []lval{x.dxop(opAtomicBinOp, "atomicBinOp", tt.i32, tt.i32, fnNoUnwind, h, x.i32(op), co[0], co[1], co[2], val)}
 }

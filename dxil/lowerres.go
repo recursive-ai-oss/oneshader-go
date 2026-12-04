@@ -536,7 +536,7 @@ func (x *fx) buildSig(bs []*sigBind, out bool) {
 	}
 	live = append(live, x.distanceParts(dist)...)
 	sort.SliceStable(live, func(a, b int) bool {
-		ka, kb := sortKey(live[a]), sortKey(live[b])
+		ka, kb := sortKey(live[a], ps && !out), sortKey(live[b], ps && !out)
 		return ka < kb
 	})
 	row := 0
@@ -566,9 +566,19 @@ func (x *fx) buildSig(bs []*sigBind, out bool) {
 
 func (e *sigElem) packedKind() bool { return e.startRow >= 0 && e.kind != 0 }
 
-func sortKey(sb *sigBind) int {
+func sortKey(sb *sigBind, psIn bool) int {
+	if sb.parent != nil {
+		// Clip and cull distances take the registers after every user element: a pixel shader has no input for them, so its
+		// interpolants must sit where the vertex shader's do (the runtime rejects a stage pair whose registers differ).
+		return 500
+	}
 	if sb.el != nil && sb.el.kind >= 17 && sb.el.kind <= 20 {
 		return 1000 // depth and stencil-reference outputs follow the colour targets, as DXC lists them
+	}
+	if psIn && sb.g.BuiltIn != ir.BuiltInNone && sb.g.BuiltIn != ir.BuiltInPosition && sb.g.BuiltIn != ir.BuiltInFragCoord {
+		// Pixel-shader inputs the vertex stage does not write (front face, sample and primitive index) come after the
+		// interpolants, which must sit in the registers the vertex shader's outputs use.
+		return 600 + int(sb.g.BuiltIn)
 	}
 	if sb.g.BuiltIn != ir.BuiltInNone {
 		return -1000 + int(sb.g.BuiltIn)

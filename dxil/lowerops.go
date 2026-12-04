@@ -181,6 +181,8 @@ func (x *fx) lowerInst(in *ir.Inst) {
 	case ir.OpTexSample, ir.OpTexSampleBias, ir.OpTexSampleLevel, ir.OpTexSampleGrad, ir.OpTexSampleCmp, ir.OpTexSampleCmpLvl0, ir.OpTexGather,
 		ir.OpTexLoad, ir.OpTexStore, ir.OpTexQuerySize, ir.OpTexQueryLevels, ir.OpTexQuerySamples, ir.OpTexGatherCmp, ir.OpTexQueryLod:
 		x.set(in, x.texture(in))
+	case ir.OpTexAtomic, ir.OpTexAtomicCompEx:
+		x.set(in, x.texAtomic(in))
 	case ir.OpPhi:
 		ls := x.leaves(in.Ty)
 		ps := make([]*linst, len(ls))

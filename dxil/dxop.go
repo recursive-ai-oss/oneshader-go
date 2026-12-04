@@ -92,6 +92,9 @@ const (
 	opQuadReadLaneAt          = 122
 	opQuadOp                  = 123
 	opWaveAllBitCount         = 135
+	opWaveMatch               = 165
+	opWaveMultiPrefixOp       = 166
+	opWaveMultiPrefixBitCount = 167
 	opWavePrefixBitCnt        = 136
 	opViewID                  = 138
 	opMakeDouble              = 101
@@ -179,13 +182,19 @@ func (b *lbuild) cbufRetOf(t *ltype) *ltype {
 	case tHalf, tInt:
 		if t.w == 16 || t.k == tHalf {
 			n = 8
+		} else if t.w == 64 {
+			n = 2
 		}
 	}
 	f := make([]*ltype, n)
 	for i := range f {
 		f[i] = t
 	}
-	r := b.tt.named("dx.types.CBufRet"+b.suffix(t), f...)
+	name := "dx.types.CBufRet" + b.suffix(t)
+	if n == 8 {
+		name += ".8" // the eight-lane form of the 16-bit overloads
+	}
+	r := b.tt.named(name, f...)
 	b.cbufRet[t] = r
 	return r
 }
