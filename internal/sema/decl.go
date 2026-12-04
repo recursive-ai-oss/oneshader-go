@@ -352,6 +352,15 @@ func (c *checker) checkBindingAttr(fc *fnCtx, a *syntax.Attribute) (*VkBinding, 
 // ---- global variables ----
 
 func (c *checker) declareGlobalVar(sc *scope, v *syntax.VarDecl) {
+	if dt, ok := v.Type.(*syntax.DeclaredType); ok && dt.Decl != nil {
+		if sd, ok := dt.Decl.(*syntax.StructDecl); ok && len(sd.Attrs) > 0 {
+			// In "[[vk::push_constant]] struct { ... } P;" the parser attaches the attributes to the struct; they
+			// belong to the variable.
+			merged := *v
+			merged.Attrs = append(append([]*syntax.Attribute(nil), v.Attrs...), sd.Attrs...)
+			v = &merged
+		}
+	}
 	base := c.resolveTypeExpr(sc, v.Type, c.initBody)
 	fc := c.initCtx(sc)
 	for _, dc := range v.Declarators {

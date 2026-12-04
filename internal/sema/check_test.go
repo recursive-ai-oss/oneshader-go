@@ -203,3 +203,22 @@ func BenchmarkParseAndCheck(b *testing.B) {
 		sema.Check(syntax.Parse(pre.Tokens, bag, 0), bag, sema.Options{})
 	}
 }
+
+// Push constants, resources and groupshared or static variables never join the implicit Globals buffer.
+func TestImplicitGlobalsLeavesOutSpecialStorage(t *testing.T) {
+	src := "[[vk::push_constant]] struct { uint x; } P;\n" +
+		"[[vk::push_constant]] struct PC { uint y; };\n" +
+		"uint plain;\nstatic uint s = 1;\ngroupshared uint g[4];\nTexture2D tex : register(t0);\n" +
+		"[shader(\"compute\")] [numthreads(1,1,1)] void CSMain() { g[0] = P.x + plain + s; }\n"
+	info, codes := check(src, sema.Options{})
+	if len(codes) != 0 {
+		t.Fatalf("errors %v", codes)
+	}
+	for _, cb := range info.CBuffers {
+		for _, m := range cb.Members {
+			if m.Name != "plain" {
+				t.Errorf("%s joined the implicit constant buffer", m.Name)
+			}
+		}
+	}
+}
