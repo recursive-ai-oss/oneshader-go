@@ -1,11 +1,9 @@
-package cli
+package oneshader
 
 import (
 	"bytes"
 	"strconv"
 	"strings"
-
-	"recursiveai.org/go/oneshader"
 )
 
 // jsonObj is a JSON object with its keys in the order written, so output is deterministic.
@@ -93,21 +91,21 @@ func strList(ss []string) []any {
 	return out
 }
 
-func jsonTargetName(t oneshader.Target) string {
+func jsonTargetName(t Target) string {
 	switch t {
-	case oneshader.TargetMSL:
+	case TargetMSL:
 		return "Msl"
-	case oneshader.TargetWGSL:
+	case TargetWGSL:
 		return "Wgsl"
-	case oneshader.TargetIR:
+	case TargetIR:
 		return "Ir"
 	}
 	return "SpirV"
 }
 
-func jsonStages(s oneshader.StageSet) []any {
+func jsonStages(s StageSet) []any {
 	var out []string
-	for _, st := range []oneshader.Stage{oneshader.StageVertex, oneshader.StagePixel, oneshader.StageCompute} {
+	for _, st := range []Stage{StageVertex, StagePixel, StageCompute} {
 		if s.Has(st) {
 			out = append(out, st.String())
 		}
@@ -115,7 +113,7 @@ func jsonStages(s oneshader.StageSet) []any {
 	return strList(out)
 }
 
-func jsonSlots(ss []oneshader.Slot) []any {
+func jsonSlots(ss []Slot) []any {
 	out := []any{}
 	for _, s := range ss {
 		out = append(out, jsonObj{{"target", jsonTargetName(s.Target)}, {"set", s.Set}, {"binding", s.Binding}})
@@ -125,25 +123,25 @@ func jsonSlots(ss []oneshader.Slot) []any {
 
 var jsonTypeKinds = [...]string{"Scalar", "Vector", "Matrix", "Array", "Struct"}
 
-func jsonType(t *oneshader.ReflectedType) jsonObj {
+func jsonType(t *ReflectedType) jsonObj {
 	o := jsonObj{{"kind", jsonTypeKinds[t.Kind]}, {"size", t.Size}, {"alignment", t.Alignment}}
 	switch t.Kind {
-	case oneshader.TypeScalar:
+	case TypeScalar:
 		o.add("scalar", t.Scalar.String())
-	case oneshader.TypeVector:
+	case TypeVector:
 		o.add("scalar", t.Scalar.String())
 		o.add("components", t.Rows)
-	case oneshader.TypeMatrix:
+	case TypeMatrix:
 		o.add("scalar", t.Scalar.String())
 		o.add("rows", t.Rows)
 		o.add("columns", t.Cols)
 		o.add("matrixStride", t.MatrixStride)
 		o.add("packing", t.Packing.String())
-	case oneshader.TypeArray:
+	case TypeArray:
 		o.add("length", t.ArrayLength)
 		o.add("stride", t.ArrayStride)
 		o.add("element", jsonType(t.Element))
-	case oneshader.TypeStruct:
+	case TypeStruct:
 		o.add("name", t.Name)
 		ms := []any{}
 		for _, m := range t.Members {
@@ -160,7 +158,7 @@ var jsonBuiltIns = []string{"None", "Position", "FragCoord", "VertexIndex", "Ins
 
 var jsonInterp = []string{"Default", "Flat", "NoPerspective", "Centroid", "Sample"}
 
-func jsonVars(vs []oneshader.StageVariable) []any {
+func jsonVars(vs []StageVariable) []any {
 	out := []any{}
 	for _, v := range vs {
 		o := jsonObj{{"name", v.Name}, {"semantic", v.Semantic}, {"semanticIndex", v.SemanticIndex}}
@@ -180,9 +178,13 @@ func jsonVars(vs []oneshader.StageVariable) []any {
 	return out
 }
 
-// reflectionJSON renders the reflection as the schema-version-1 document the command's --reflect writes: camelCase
-// keys, enums by name, a fixed key order and "\n" line ends.
-func reflectionJSON(r *oneshader.Reflection) []byte {
+// JSON renders the reflection as the schema-version-1 document that `oneshader --reflect` writes and ParseReflection reads:
+// camelCase keys, enums by name, a fixed key order, two-space indentation and "\n" line ends, so the same compile gives the
+// same bytes. Hosts that need more than the schema lists (an image format, descriptor heaps, required features) find
+// them under additional keys; readers ignore keys they do not know.
+func (r *Reflection) JSON() []byte { return reflectionJSON(r) }
+
+func reflectionJSON(r *Reflection) []byte {
 	root := jsonObj{{"schemaVersion", 1}, {"source", r.SourceName}}
 	var ts []string
 	for _, t := range r.Targets {
@@ -199,6 +201,19 @@ func reflectionJSON(r *oneshader.Reflection) []byte {
 			{"count", x.Count}, {"stages", jsonStages(x.Stages)}, {"slots", jsonSlots(x.Slots)}}
 		if len(x.CounterSlots) > 0 {
 			o.add("counterSlots", jsonSlots(x.CounterSlots))
+		}
+		if x.ImageFormat != "" {
+			o.add("imageFormat", x.ImageFormat)
+		}
+		if x.Heap != HeapNone {
+			o.add("heap", uint32(x.Heap))
+		}
+		if len(x.HeapKinds) > 0 {
+			var hk []string
+			for _, k := range x.HeapKinds {
+				hk = append(hk, k.String())
+			}
+			o.add("heapKinds", strList(hk))
 		}
 		if x.Layout != nil {
 			o.add("layout", jsonType(x.Layout))
@@ -229,10 +244,10 @@ func reflectionJSON(r *oneshader.Reflection) []byte {
 	es := []any{}
 	for _, e := range r.EntryPoints {
 		o := jsonObj{{"name", e.Name}, {"stage", e.Stage.String()}}
-		if e.Stage == oneshader.StageCompute {
+		if e.Stage == StageCompute {
 			o.add("workgroupSize", []any{e.WorkgroupSize[0], e.WorkgroupSize[1], e.WorkgroupSize[2]})
 		}
-		if e.Stage == oneshader.StageVertex {
+		if e.Stage == StageVertex {
 			o.add("vertexStride", e.VertexStride)
 		}
 		o.add("inputs", jsonVars(e.Inputs))
@@ -243,6 +258,15 @@ func reflectionJSON(r *oneshader.Reflection) []byte {
 		}
 		if len(e.UsedSpecConstants) > 0 {
 			o.add("usedSpecConstants", strList(e.UsedSpecConstants))
+		}
+		if e.RequiredFeatures != 0 {
+			o.add("requiredFeatures", uint32(e.RequiredFeatures))
+		}
+		if e.SubgroupOperations != 0 {
+			o.add("subgroupOperations", uint32(e.SubgroupOperations))
+		}
+		if e.DescriptorHeaps != 0 {
+			o.add("descriptorHeaps", uint32(e.DescriptorHeaps))
 		}
 		es = append(es, o)
 	}

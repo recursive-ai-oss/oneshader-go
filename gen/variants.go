@@ -206,7 +206,7 @@ func (g *generator) emitVariants() error {
 	if len(v.Axes) > 0 {
 		g.w("\tKey %s\n", keyT)
 	}
-	g.w("\tResources []shader.Resource\n\tPushConstants []shader.PushBlock\n\tEntries []*shader.Entry\n}\n\n")
+	g.w("\tResources []shader.Resource\n\tPushConstants []shader.PushBlock\n\tEntries []*shader.Entry\n\t// ReflectionJSON is the variant's reflection document; read it with oneshader.ParseReflection.\n\tReflectionJSON []byte\n}\n\n")
 	g.w("// Entry returns the variant's entry point with the HLSL name, or nil.\nfunc (v *%s) Entry(name string) *shader.Entry {\n\tfor _, e := range v.Entries {\n\t\tif e.Name == name {\n\t\t\treturn e\n\t\t}\n\t}\n\treturn nil\n}\n\n", vt)
 	vn, err := g.ident("Variants", "the variant table")
 	if err != nil {
@@ -237,7 +237,9 @@ func (g *generator) emitVariants() error {
 			}
 			g.w("},\n")
 		}
-		g.w("\t\tResources: []shader.Resource{\n\t\t\t%s,\n\t\t},\n", strings.ReplaceAll(resourcesLit(r), "\n\t", "\n\t\t\t"))
+		if len(r.Resources) > 0 {
+			g.w("\t\tResources: []shader.Resource{\n\t\t\t%s,\n\t\t},\n", strings.ReplaceAll(resourcesLit(r), "\n\t", "\n\t\t\t"))
+		}
 		if len(r.PushConstants) > 0 {
 			g.w("\t\tPushConstants: []shader.PushBlock{\n")
 			for k := range r.PushConstants {
@@ -249,7 +251,7 @@ func (g *generator) emitVariants() error {
 		for k := range r.EntryPoints {
 			g.w("\t\t\t%s,\n", g.entryLit(u, &r.EntryPoints[k]))
 		}
-		g.w("\t\t},\n\t},\n")
+		g.w("\t\t},\n\t\tReflectionJSON: %s,\n\t},\n", g.embedData(g.stem+"_"+fileStem(u.name)+"_reflection.json", r.JSON()))
 	}
 	g.w("}\n\n")
 	byName, err := g.ident("VariantByName", "the variant lookup")

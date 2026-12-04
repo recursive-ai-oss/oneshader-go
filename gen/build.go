@@ -25,6 +25,7 @@ type goTy struct {
 // field is one struct member after layout resolution.
 type field struct {
 	goName, hlsl string
+	array        bool
 	offset       uint32
 	ty           goTy
 	note         string
@@ -314,7 +315,7 @@ func (g *generator) structOf(t *oneshader.ReflectedType, what string) (goTy, err
 			return goTy{}, errf(CodeNameClash, "%s: the members %s and %s both become the Go field %s; rename one", what, prev, m.Name, gn)
 		}
 		used[gn] = m.Name
-		ms = append(ms, field{goName: gn, hlsl: m.Name, offset: m.Offset, ty: ty})
+		ms = append(ms, field{goName: gn, hlsl: m.Name, offset: m.Offset, ty: ty, array: m.Type.Kind == oneshader.TypeArray})
 	}
 	return g.declareStruct(t.Name, what, ms, t.Size)
 }
@@ -349,7 +350,11 @@ func (g *generator) declareStruct(hlsl, what string, ms []field, size uint32) (g
 		if cur%f.ty.align != 0 {
 			return goTy{}, errf(CodeUnsupportedMember, "%s: member %s sits at offset %d, which a Go %s cannot take (alignment %d)", what, f.hlsl, cur, f.ty.expr, f.ty.align)
 		}
-		fmt.Fprintf(&b, "\t%s %s `hlsl:%q`\n", f.goName, f.ty.expr, f.hlsl)
+		tag := fmt.Sprintf("hlsl:%q", f.hlsl)
+		if f.array {
+			tag += " array:\"true\""
+		}
+		fmt.Fprintf(&b, "\t%s %s `%s`\n", f.goName, f.ty.expr, tag)
 		cur += f.ty.size
 		if f.ty.align > align {
 			align = f.ty.align

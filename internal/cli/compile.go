@@ -463,7 +463,7 @@ func runCompile(args []string, env *Env) int {
 		}
 	}
 	if c.reflect != "" && res.Reflection != nil {
-		if err := writeOutput(c.reflect, reflectionJSON(res.Reflection)); err != nil {
+		if err := writeOutput(c.reflect, res.Reflection.JSON()); err != nil {
 			fmt.Fprintf(env.Stderr, "oneshader: error: cannot write %s: %v\n", c.reflect, err)
 			return ExitFailed
 		}

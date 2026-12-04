@@ -227,10 +227,14 @@ func (g *generator) run() error {
 			res := &r.Resources[i]
 			name := ""
 			if res.Layout != nil && res.Layout.Kind == oneshader.TypeStruct {
-				if res.Layout.Name == "" {
-					res.Layout.Name = res.Name
+				lay := res.Layout
+				if res.Kind == oneshader.KindConstantBuffer || lay.Name == "" {
+					// A constant buffer's struct is named after the buffer, not after the T of ConstantBuffer<T>.
+					cp := *lay
+					cp.Name = res.Name
+					lay = &cp
 				}
-				ty, err := g.typeOf(res.Layout, res.Name)
+				ty, err := g.typeOf(lay, res.Name)
 				if err != nil {
 					return fileErr(r.SourceName, err)
 				}
@@ -321,6 +325,14 @@ func (g *generator) blob(entry string, t oneshader.Target, variant string, data 
 		name = g.stem + "_" + fileStem(variant) + "_" + fileStem(entry)
 	}
 	name += ext
+	g.blobs = append(g.blobs, File{Name: name, Data: data})
+	g.embeds = append(g.embeds, fmt.Sprintf("//go:embed %s\nvar %s []byte\n\n", name, v))
+	return v
+}
+
+// embedData registers a data file the source embeds and returns the variable that holds it.
+func (g *generator) embedData(name string, data []byte) string {
+	v := "gen" + upperFirst(strings.TrimLeft(g.class, "_")) + "Blob" + strconv.Itoa(len(g.blobs))
 	g.blobs = append(g.blobs, File{Name: name, Data: data})
 	g.embeds = append(g.embeds, fmt.Sprintf("//go:embed %s\nvar %s []byte\n\n", name, v))
 	return v
@@ -456,7 +468,16 @@ func (g *generator) emitUnit(u unit, _ int, _ bool) error {
 	if err != nil {
 		return fileErr(r.SourceName, err)
 	}
-	g.w("// %s lists every resource of the shader in declaration order, with the stages that use each.\nvar %s = []shader.Resource{\n\t%s,\n}\n\n", bn, bn, resourcesLit(r))
+	if len(r.Resources) == 0 {
+		g.w("// %s lists every resource of the shader; this shader has none.\nvar %s []shader.Resource\n\n", bn, bn)
+	} else {
+		g.w("// %s lists every resource of the shader in declaration order, with the stages that use each.\nvar %s = []shader.Resource{\n\t%s,\n}\n\n", bn, bn, resourcesLit(r))
+	}
+	rn, err := g.ident("ReflectionJSON", "the embedded reflection")
+	if err != nil {
+		return fileErr(r.SourceName, err)
+	}
+	g.w("// %s is the shader's reflection as the JSON document Reflection.JSON writes; read it with oneshader.ParseReflection.\nvar %s = %s\n\n", rn, rn, g.embedData(g.stem+"_reflection.json", r.JSON()))
 	// Push constants.
 	for i := range r.PushConstants {
 		p := &r.PushConstants[i]
