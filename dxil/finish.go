@@ -1,0 +1,225 @@
+package dxil
+
+import (
+	"sort"
+)
+
+func mdI32(m *lmodule, v int) mdnode { return mdVal{m.i32(v)} }
+func mdI8(m *lmodule, v int) mdnode  { return mdVal{m.i8(v)} }
+func mdI1(m *lmodule, v bool) mdnode { return mdVal{m.i1(v)} }
+func mdI64(m *lmodule, v uint64) mdnode {
+	return mdVal{m.ci(m.tt.i64, v)}
+}
+
+func tup(ops ...mdnode) *mdTuple { return &mdTuple{ops: ops} }
+
+// finish builds the metadata, computes the flags and the dependency tables, and assembles the container.
+func (x *fx) finish() []byte {
+	m := x.b.m
+	tt := m.tt
+	si := x.si
+	sm := x.needSM
+	si.minor = max(sm, x.o.ShaderModel)
+	x.computeDeps()
+	si.flags = x.flags
+	for _, ri := range x.res {
+		if ri.class == rcUAV && ri.size > 1 {
+			// arrays of UAVs count by range size below
+		}
+	}
+	nUAV := 0
+	for _, ri := range x.res {
+		if ri.class == rcUAV {
+			nUAV += int(min(ri.size, 64))
+		}
+	}
+	if nUAV > 8 {
+		si.flags |= 1 << 15
+	}
+	if si.kind != kindPixel && si.kind != kindCompute && nUAV > 0 {
+		si.flags |= 1 << 16
+	}
+	if x.e.EarlyFragmentTests && si.kind == kindPixel {
+		si.flags |= 1 << 3
+	}
+	// resources
+	var lists [4][]mdnode
+	for _, ri := range x.res {
+		var sym mdnode
+		name := "struct." + ri.name
+		st := tt.named(name, tt.i32)
+		sym = mdVal{m.undef(tt.ptr(st, 0))}
+		size := ri.size
+		common := []mdnode{mdI32(m, ri.id), sym, mdStr(ri.name), mdI32(m, int(ri.space)), mdI32(m, int(ri.lower)), mdI32(m, int(size))}
+		switch ri.class {
+		case rcSRV:
+			rec := append(common, mdI32(m, ri.kind), mdI32(m, 0))
+			rec = append(rec, x.resTags(ri))
+			si.res = append(si.res, psvRes{typ: x.psvType(ri), space: ri.space, lower: ri.lower, upper: ri.upperBound(), kind: uint32(ri.kind)})
+			lists[rcSRV] = append(lists[rcSRV], tup(rec...))
+		case rcUAV:
+			rec := append(common, mdI32(m, ri.kind), mdI1(m, false), mdI1(m, false), mdI1(m, false))
+			rec = append(rec, x.resTags(ri))
+			si.res = append(si.res, psvRes{typ: x.psvType(ri), space: ri.space, lower: ri.lower, upper: ri.upperBound(), kind: uint32(ri.kind)})
+			lists[rcUAV] = append(lists[rcUAV], tup(rec...))
+		case rcCBV:
+			rec := append(common, mdI32(m, ri.bytes), nilMD)
+			si.res = append(si.res, psvRes{typ: 2, space: ri.space, lower: ri.lower, upper: ri.upperBound(), kind: rkCBuffer})
+			lists[rcCBV] = append(lists[rcCBV], tup(rec...))
+		case rcSampler:
+			k := 0
+			if ri.cmp {
+				k = 1
+			}
+			rec := append(common, mdI32(m, k), nilMD)
+			si.res = append(si.res, psvRes{typ: 1, space: ri.space, lower: ri.lower, upper: ri.upperBound(), kind: rkSampler})
+			lists[rcSampler] = append(lists[rcSampler], tup(rec...))
+		}
+	}
+	// PSV lists resources by class order: samplers, CBVs, SRVs, UAVs in DXC's output. Keep metadata order.
+	sort.SliceStable(si.res, func(a, b int) bool { return psvClass(si.res[a].typ) < psvClass(si.res[b].typ) })
+	resNode := func(l []mdnode) mdnode {
+		if len(l) == 0 {
+			return nilMD
+		}
+		return tup(l...)
+	}
+	var resList mdnode = nilMD
+	if len(x.res) > 0 {
+		resList = tup(resNode(lists[rcSRV]), resNode(lists[rcUAV]), resNode(lists[rcCBV]), resNode(lists[rcSampler]))
+	}
+	// signatures
+	var sigs mdnode = nilMD
+	if si.kind != kindCompute {
+		sigList := func(els []*sigElem) mdnode {
+			if len(els) == 0 {
+				return nilMD
+			}
+			var ns []mdnode
+			for _, e := range els {
+				idx := make([]mdnode, e.rows)
+				for r := range idx {
+					idx[r] = mdI32(m, e.index+r)
+				}
+				ns = append(ns, tup(mdI32(m, e.id), mdStr(e.name), mdI8(m, e.comp), mdI8(m, e.kind), tup(idx...), mdI8(m, e.interp),
+					mdI32(m, e.rows), mdI8(m, e.cols), mdI32(m, e.startRow), mdI8(m, e.startCol), tup(mdI32(m, 3), mdI32(m, e.mask))))
+			}
+			return tup(ns...)
+		}
+		sigs = tup(sigList(si.inputs), sigList(si.outputs), nilMD)
+	}
+	var props mdnode = nilMD
+	if si.kind == kindCompute {
+		props = tup(mdI32(m, 0), mdI64(m, si.flags), mdI32(m, 4), tup(mdI32(m, int(si.threads[0])), mdI32(m, int(si.threads[1])), mdI32(m, int(si.threads[2]))))
+	} else if si.flags != 0 {
+		props = tup(mdI32(m, 0), mdI64(m, si.flags))
+	}
+	stage := [...]string{kindPixel: "ps", kindVertex: "vs", kindCompute: "cs"}[si.kind]
+	entry := tup(mdVal{x.lf}, mdStr(x.e.Name), sigs, resList, props)
+	add := func(name string, ops ...*mdTuple) { m.named = append(m.named, &namedMD{name: name, ops: ops}) }
+	add("dx.version", tup(mdI32(m, 1), mdI32(m, 0)))
+	add("dx.valver", tup(mdI32(m, 1), mdI32(m, 9)))
+	add("dx.shaderModel", tup(mdStr(stage), mdI32(m, 6), mdI32(m, si.minor)))
+	if si.kind != kindCompute {
+		add("dx.viewIdState", tup(mdVal{x.viewIDArray()}))
+	}
+	add("dx.entryPoints", entry)
+	bc, err := m.bitcode()
+	if err != nil {
+		x.fail(CodeInternal, "bitcode: %v", err)
+		return nil
+	}
+	return assemble(si, bc)
+}
+
+func (ri *resInfo) upperBound() uint32 {
+	if ri.size == 0xFFFFFFFF {
+		return 0xFFFFFFFF
+	}
+	return ri.lower + ri.size - 1
+}
+
+func psvClass(t uint32) int {
+	switch t {
+	case 1:
+		return 0
+	case 2:
+		return 1
+	case 3, 4, 5:
+		return 2
+	}
+	return 3
+}
+
+// psvType is the PSV resource type: sampler 1, CBV 2, SRV typed 3, raw 4, structured 5, UAV typed 6, raw 7.
+func (x *fx) psvType(ri *resInfo) uint32 {
+	srv := ri.class == rcSRV
+	switch ri.kind {
+	case rkRawBuffer:
+		if srv {
+			return 4
+		}
+		return 7
+	case rkStructured:
+		if srv {
+			return 5
+		}
+		return 8
+	}
+	if srv {
+		return 3
+	}
+	return 6
+}
+
+func (x *fx) resTags(ri *resInfo) mdnode {
+	m := x.b.m
+	switch ri.kind {
+	case rkRawBuffer:
+		return nilMD
+	case rkStructured:
+		return tup(mdI32(m, 1), mdI32(m, 4))
+	}
+	return tup(mdI32(m, 0), mdI32(m, ri.comp))
+}
+
+// viewIDArray is the value of dx.viewIdState: the input and output scalar counts, then for every output
+// scalar the set of input scalars it depends on.
+func (x *fx) viewIDArray() *lconst {
+	m := x.b.m
+	si := x.si
+	words := []*lconst{m.i32(si.nIn), m.i32(si.nOut)}
+	for _, row := range si.dep {
+		for _, w := range row {
+			words = append(words, m.i32(int(int32(w))))
+		}
+	}
+	return m.agg(x.b.tt.array(x.b.tt.i32, len(words)), words)
+}
+
+// computeDeps fills the input-to-output dependency table of vertex and pixel shaders.
+func (x *fx) computeDeps() {
+	si := x.si
+	if si.kind == kindCompute {
+		return
+	}
+	grid := func(els []*sigElem) int {
+		n := 0
+		for _, e := range els {
+			if e.startRow < 0 {
+				continue
+			}
+			if v := (e.startRow+e.rows-1)*4 + e.startCol + e.cols; v > n {
+				n = v
+			}
+		}
+		return n
+	}
+	si.nIn, si.nOut = grid(si.inputs), grid(si.outputs)
+	words := (si.nIn + 31) / 32
+	si.dep = make([][]uint32, si.nOut)
+	for i := range si.dep {
+		si.dep[i] = make([]uint32, words)
+	}
+	x.depAnalysis()
+}
