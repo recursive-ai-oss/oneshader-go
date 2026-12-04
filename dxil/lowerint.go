@@ -251,6 +251,7 @@ func (x *fx) intrinsic(in *ir.Inst) []lval {
 		return each(func(i int) lval {
 			p, q, r := at(a[0], i), at(a[1], i), at(a[2], i)
 			if p.lt().k == tDouble {
+				x.flags |= 1 << 6
 				return x.tn(opFma, p, q, r)
 			}
 			return x.tn(opFMad, p, q, r)

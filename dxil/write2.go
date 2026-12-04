@@ -104,11 +104,15 @@ func (e *enc) writeFunction(f *lfunc) {
 	}
 	var consts []*lconst
 	seen := map[*lconst]bool{}
-	use := func(v lval) {
+	var use func(v lval)
+	use = func(v lval) {
 		if c, ok := v.(*lconst); ok {
 			if _, mod := e.modID[c]; !mod && !seen[c] {
 				seen[c] = true
 				consts = append(consts, c)
+				for _, el := range c.elems {
+					use(el)
+				}
 			}
 		}
 	}

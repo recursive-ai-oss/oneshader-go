@@ -2,6 +2,8 @@ package dxil
 
 import (
 	"fmt"
+	"os"
+	"runtime/debug"
 	"sort"
 
 	"recursiveai.org/go/oneshader/ir"
@@ -126,6 +128,9 @@ func emitEntry(src *ir.Module, e *ir.EntryPoint, o Options) (data []byte, binds 
 		handles: map[*ir.Global]lval{}, resOf: map[*ir.Global]*resInfo{}}
 	defer func() {
 		if r := recover(); r != nil {
+			if os.Getenv("DXIL_TRACE") != "" {
+				debug.PrintStack()
+			}
 			data, binds, errs = nil, nil, []*Error{{Code: CodeInternal, Func: e.Name, Msg: fmt.Sprintf("internal error: %v", r)}}
 		}
 	}()
@@ -279,10 +284,16 @@ func (x *fx) add(in *linst) *linst {
 }
 
 func (x *fx) bin(op int, a, b lval) lval {
+	if op == bSDiv && a.lt().k == tDouble {
+		x.flags |= 1 << 6 // double division is a 11.1 double extension
+	}
 	return x.add(&linst{k: kBin, t: a.lt(), sub: op, ops: []lval{a, b}})
 }
 
 func (x *fx) cast(op int, to *ltype, a lval) lval {
+	if (op >= cFPToUI && op <= cSIToFP) && (to.k == tDouble || a.lt().k == tDouble) {
+		x.flags |= 1 << 6 // integer/double conversions are 11.1 double extensions
+	}
 	return x.add(&linst{k: kCast, t: to, sub: op, ops: []lval{a}})
 }
 
@@ -341,6 +352,7 @@ func (x *fx) run() []byte {
 		x.unsupported("an entry point with parameters")
 		return nil
 	}
+	x.scanWide()
 	x.scanGlobals()
 	if len(x.errs) > 0 {
 		return nil
@@ -448,4 +460,29 @@ func (x *fx) scanGlobals() {
 	}
 	sort.SliceStable(used, func(a, b int) bool { return idx[used[a]] < idx[used[b]] })
 	x.setupGlobals(used)
+}
+
+// scanWide raises the shader model to 6.6 when the entry point does 64-bit atomics, before any handle exists:
+// 6.6 changes how handles are made.
+func (x *fx) scanWide() {
+	for _, b := range x.f.Blocks {
+		for _, in := range b.Insts {
+			switch in.Op {
+			case ir.OpAtomic, ir.OpAtomicCompEx:
+				if t := in.Args[0].Type(); t.Kind == ir.KPointer && t.Elem != nil && isWide(t.Elem) {
+					x.needSM = max(x.needSM, 6)
+				}
+			}
+		}
+	}
+}
+
+func isWide(t *ir.Type) bool {
+	switch t.Kind {
+	case ir.KInt:
+		return t.Width == 64
+	case ir.KVector, ir.KArray:
+		return t.Elem != nil && isWide(t.Elem)
+	}
+	return false
 }

@@ -68,12 +68,12 @@ func (x *fx) finish() []byte {
 		case rcSRV:
 			rec := append(common, mdI32(m, ri.kind), mdI32(m, 0))
 			rec = append(rec, x.resTags(ri))
-			si.res = append(si.res, psvRes{typ: x.psvType(ri), space: ri.space, lower: ri.lower, upper: ri.upperBound(), kind: uint32(ri.kind)})
+			si.res = append(si.res, psvRes{typ: x.psvType(ri), space: ri.space, lower: ri.lower, upper: ri.upperBound(), kind: uint32(ri.kind), flags: ri.psvFlags})
 			lists[rcSRV] = append(lists[rcSRV], tup(rec...))
 		case rcUAV:
 			rec := append(common, mdI32(m, ri.kind), mdI1(m, false), mdI1(m, false), mdI1(m, false))
 			rec = append(rec, x.resTags(ri))
-			si.res = append(si.res, psvRes{typ: x.psvType(ri), space: ri.space, lower: ri.lower, upper: ri.upperBound(), kind: uint32(ri.kind)})
+			si.res = append(si.res, psvRes{typ: x.psvType(ri), space: ri.space, lower: ri.lower, upper: ri.upperBound(), kind: uint32(ri.kind), flags: ri.psvFlags})
 			lists[rcUAV] = append(lists[rcUAV], tup(rec...))
 		case rcCBV:
 			rec := append(common, mdI32(m, ri.bytes), nilMD)

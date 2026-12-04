@@ -109,6 +109,10 @@ func (x *fx) lowerInst(in *ir.Inst) {
 		src := x.leaves(in.Args[0].Type())
 		dst := x.leaves(in.Ty)
 		a := x.get(in.Args[0])
+		if len(src) != len(dst) {
+			x.set(in, x.bitcastRegroup(src, dst, a))
+			break
+		}
 		out := make([]lval, len(dst))
 		for i := range dst {
 			out[i] = x.bitcast(src[i], dst[i], a[i])
@@ -175,7 +179,7 @@ func (x *fx) lowerInst(in *ir.Inst) {
 	case ir.OpWave:
 		x.set(in, x.wave(in))
 	case ir.OpTexSample, ir.OpTexSampleBias, ir.OpTexSampleLevel, ir.OpTexSampleGrad, ir.OpTexSampleCmp, ir.OpTexSampleCmpLvl0, ir.OpTexGather,
-		ir.OpTexLoad, ir.OpTexStore, ir.OpTexQuerySize, ir.OpTexQueryLevels, ir.OpTexQuerySamples:
+		ir.OpTexLoad, ir.OpTexStore, ir.OpTexQuerySize, ir.OpTexQueryLevels, ir.OpTexQuerySamples, ir.OpTexGatherCmp, ir.OpTexQueryLod:
 		x.set(in, x.texture(in))
 	case ir.OpPhi:
 		ls := x.leaves(in.Ty)
@@ -444,4 +448,50 @@ func (x *fx) dynPick(v []lval, idx lval) lval {
 		r = x.sel(x.cmp(pEQ, idx, x.b.m.ci(idx.lt(), uint64(i))), v[i], r)
 	}
 	return r
+}
+
+// bitcastRegroup reinterprets scalars whose count changes (uint2 as double, a 64-bit integer as uint2): every
+// source scalar becomes 32-bit pieces, low piece first, and the pieces are regrouped into the destination scalars.
+func (x *fx) bitcastRegroup(src, dst []*ir.Type, a []lval) []lval {
+	tt := x.b.tt
+	x.flags |= 1 << 6 // double extensions: MakeDouble and SplitDouble
+	var pieces []lval
+	for i, s := range src {
+		switch {
+		case s.Kind == ir.KFloat && s.Width == 64:
+			sp := x.dxop(opSplitDouble, "splitDouble", tt.f64, x.b.splitDoubleTy(), fnReadNone, a[i])
+			pieces = append(pieces, x.extract(sp, 0), x.extract(sp, 1))
+		case s.Width == 64:
+			pieces = append(pieces, x.cast(cTrunc, tt.i32, a[i]), x.cast(cTrunc, tt.i32, x.bin(bLShr, a[i], x.b.m.ci(tt.i64, 32))))
+		case s.Width == 32:
+			pieces = append(pieces, x.bitcast(s, &ir.Type{Kind: ir.KInt, Width: 32}, a[i]))
+		default:
+			x.unsupported("reinterpreting %s as %s", src[i], dst[0])
+			return make([]lval, len(dst))
+		}
+	}
+	out := make([]lval, len(dst))
+	at := 0
+	for i, d := range dst {
+		need := 1
+		if d.Width == 64 {
+			need = 2
+		}
+		if d.Width != 32 && d.Width != 64 || at+need > len(pieces) {
+			x.unsupported("reinterpreting %s as %s", src[0], d)
+			return out
+		}
+		switch {
+		case d.Kind == ir.KFloat && d.Width == 64:
+			out[i] = x.dxop(opMakeDouble, "makeDouble", tt.f64, tt.f64, fnReadNone, pieces[at], pieces[at+1])
+		case d.Width == 64:
+			lo := x.cast(cZExt, tt.i64, pieces[at])
+			hi := x.bin(bShl, x.cast(cZExt, tt.i64, pieces[at+1]), x.b.m.ci(tt.i64, 32))
+			out[i] = x.bin(bOr, lo, hi)
+		default:
+			out[i] = x.bitcast(&ir.Type{Kind: ir.KInt, Width: 32}, d, pieces[at])
+		}
+		at += need
+	}
+	return out
 }

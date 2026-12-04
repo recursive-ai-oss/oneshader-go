@@ -110,6 +110,21 @@ func (x *fx) texture(in *ir.Inst) []lval {
 		}
 		o := offs(1)
 		return take(x.dxop(opTextureGather, "textureGather", sampled, resRet, fnReadOnly, cat([]lval{h, s}, c, o[:2], []lval{x.i32(comp)})...))
+	case ir.OpTexGatherCmp:
+		c, s := head()
+		o := offs(1)
+		comp := 0
+		if len(in.Imm) > 0 {
+			comp = int(in.Imm[0])
+		}
+		return take(x.dxop(opTextureGatherCmp, "textureGatherCmp", sampled, resRet, fnReadOnly, cat([]lval{h, s}, c, o[:2], []lval{x.i32(comp), x.get1(in.Args[3])})...))
+	case ir.OpTexQueryLod:
+		// The result is (clamped, unclamped) level of detail, as the image-query-lod instruction of SPIR-V gives it.
+		c, s := head()
+		lod := func(clamped bool) lval {
+			return x.dxop(opCalculateLOD, "calculateLOD", tt.f32, tt.f32, fnReadOnly, h, s, c[0], c[1], c[2], x.b.m.i1(clamped))
+		}
+		return []lval{lod(true), lod(false)}
 	case ir.OpTexLoad:
 		co := x.get(in.Args[1])
 		var extra lval = ui

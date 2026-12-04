@@ -38,19 +38,20 @@ const (
 )
 
 type resInfo struct {
-	g       *ir.Global
-	class   int
-	id      int
-	space   uint32
-	lower   uint32
-	size    uint32 // range size; 0xFFFFFFFF unbounded
-	kind    int
-	bytes   int // cbuffer size
-	comp    int // typed element component type
-	cmp     bool
-	array   bool
-	pointee *ir.Type // the type under any descriptor array
-	name    string
+	g        *ir.Global
+	class    int
+	id       int
+	space    uint32
+	lower    uint32
+	size     uint32 // range size; 0xFFFFFFFF unbounded
+	kind     int
+	bytes    int // cbuffer size
+	comp     int // typed element component type
+	cmp      bool
+	array    bool
+	pointee  *ir.Type // the type under any descriptor array
+	name     string
+	psvFlags uint32 // PSV resource flags: 1 = used by 64-bit atomics
 }
 
 // sigBind ties a stage variable to its signature element.
@@ -434,6 +435,10 @@ func (x *fx) sem(g *ir.Global, out bool) (semInfo, bool) {
 		return semInfo{"SV_PrimitiveID", 10, 7, true, 1}, true
 	case ir.BuiltInSampleMask:
 		return semInfo{"SV_Coverage", 14, 66, false, 1}, true
+	case ir.BuiltInClipDistance:
+		return semInfo{"SV_ClipDistance", 6, 2, true, 1}, true
+	case ir.BuiltInCullDistance:
+		return semInfo{"SV_CullDistance", 7, 3, true, 1}, true
 	case ir.BuiltInPointSize:
 		return semInfo{}, false
 	case ir.BuiltInNone:
