@@ -141,6 +141,14 @@ type Inst struct {
 	Block   *Block
 }
 
+// WideAtomic reports whether an atomic instruction works on the 64-bit value held by two consecutive 32-bit
+// words of a storage buffer, the form RWByteAddressBuffer.InterlockedAdd64 and its kin take: Imm[0] is 2, the
+// pointer operand points at the first (low) word, which must be 8-byte aligned, and the value operands and
+// the result are 64-bit integers.
+func (in *Inst) WideAtomic() bool {
+	return (in.Op == OpAtomic || in.Op == OpAtomicCompEx) && len(in.Imm) == 1 && in.Imm[0] == 2
+}
+
 // Type returns the result type (Void for none).
 func (i *Inst) Type() *Type { return i.Ty }
 func (*Inst) isValue()      {}
@@ -294,10 +302,10 @@ type Module struct {
 type NoteKind uint8
 
 const (
-	// NoteIntMatrix: the source uses an integer matrix, which the IR holds as an array of row vectors. MSL and
-	// WGSL have no integer matrices and refuse it.
+	// NoteIntMatrix: the source uses an integer matrix, which the IR holds as an array of row vectors; every
+	// target emits it as an array of vectors.
 	NoteIntMatrix NoteKind = iota + 1
-	// NoteBoolMatrix: the source uses a bool matrix, held as an array of row vectors. SPIR-V, MSL and WGSL refuse it.
+	// NoteBoolMatrix: the source uses a bool matrix, held as an array of row vectors, as integer matrices are.
 	NoteBoolMatrix
 )
 

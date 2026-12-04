@@ -223,6 +223,32 @@ func (fc *fnCtx) byteAddressMethod(x *syntax.CallExpr, me *syntax.MemberExpr, t 
 		}
 		fc.convertTo(x.Args[1], args[1], vt)
 		return record(tVoid)
+	case "InterlockedAdd64", "InterlockedAnd64", "InterlockedOr64", "InterlockedXor64", "InterlockedMin64", "InterlockedMax64",
+		"InterlockedExchange64", "InterlockedCompareExchange64", "InterlockedCompareStore64":
+		// Shader model 6.6: the 64-bit integer at a byte offset (a multiple of 8).
+		if !rw {
+			return unknown()
+		}
+		min, max := 2, 3
+		switch name {
+		case "InterlockedCompareExchange64":
+			min, max = 4, 4
+		case "InterlockedCompareStore64":
+			min, max = 3, 3
+		}
+		if !count(min, max) {
+			return errOp()
+		}
+		for i := 1; i < len(args); i++ {
+			if i == len(args)-1 && (name == "InterlockedCompareExchange64" && i == 3 || name != "InterlockedCompareExchange64" && name != "InterlockedCompareStore64" && i == 2) {
+				if !args[i].lv && !args[i].bad() {
+					c.errorf(diag.CodeNotAssignable, x.Args[i].Span(), "the last argument of %s receives the original value and must be a variable", name)
+				}
+				continue
+			}
+			fc.convertTo(x.Args[i], args[i], layout.Scalar(layout.UInt64))
+		}
+		return record(tVoid)
 	case "InterlockedAdd", "InterlockedAnd", "InterlockedOr", "InterlockedXor", "InterlockedMin", "InterlockedMax", "InterlockedExchange",
 		"InterlockedCompareExchange", "InterlockedCompareStore":
 		if !rw {

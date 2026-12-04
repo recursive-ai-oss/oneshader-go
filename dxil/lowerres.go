@@ -446,8 +446,6 @@ func (x *fx) sem(g *ir.Global, out bool) (semInfo, bool) {
 		return semInfo{"SV_PrimitiveID", 10, 7, true, 1}, true
 	case ir.BuiltInSampleMask:
 		return semInfo{"SV_Coverage", 14, 66, false, 1}, true
-	case ir.BuiltInPointSize:
-		return semInfo{}, false
 	case ir.BuiltInNone:
 		_ = ps
 	}
@@ -469,7 +467,8 @@ func (x *fx) buildSig(bs []*sigBind, out bool) {
 			continue
 		}
 		var si semInfo
-		user := g.BuiltIn == ir.BuiltInNone
+		// DXIL has no point-size system value: DXC keeps the member as a user element under its own semantic.
+		user := g.BuiltIn == ir.BuiltInNone || g.BuiltIn == ir.BuiltInPointSize
 		if user {
 			name := "TEXCOORD"
 			if g.Semantic != "" {

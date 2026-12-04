@@ -483,6 +483,8 @@ func (c *checker) fieldAnnotations(sc *scope, v *syntax.VarDecl, dc *syntax.Decl
 				x := int(n)
 				f.Offset = &x
 			}
+		case "vk::builtin":
+			f.Builtin = c.builtinAttr(a, f.Type)
 		case "oneshader::format":
 			f.VertexFormat = c.vertexFormatAttr(fc, a, f.Type)
 		default:

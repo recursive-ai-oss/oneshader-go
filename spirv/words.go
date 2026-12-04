@@ -280,6 +280,7 @@ const (
 	decCentroid      = 16
 	decSample        = 17
 	decInvariant     = 18
+	decAliased       = 20
 	decNonWritable   = 24
 	decNonReadable   = 25
 	decLocation      = 30

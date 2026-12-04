@@ -52,7 +52,7 @@ func generate(res *Result, c *config, bag *diag.Bag) {
 	if !ok {
 		return
 	}
-	lopts := lower.Options{Enable16BitTypes: c.enable16, MatrixPacking: res.info.Packing, RefuseBoolMatrix: wantsTarget(c, TargetSPIRV), SpecOverrides: over,
+	lopts := lower.Options{Enable16BitTypes: c.enable16, MatrixPacking: res.info.Packing, SpecOverrides: over,
 		ResourceHeap: heapArg(c.resHeap), SamplerHeap: heapArg(c.sampHeap), MaxInstructions: c.limits.WithDefaults().MaxIRInstructions}
 	lr, err := lower.Lower(res.info, lopts, bag)
 	if err != nil || bag.Stopped() {
