@@ -314,7 +314,7 @@ func hintOf(attrs []*syntax.Attribute, loop bool) ir.Hint {
 }
 
 func (fc *fn) ifStmt(x *syntax.IfStmt) {
-	c := fc.rv(x.Cond)
+	c := fc.rvAs(x.Cond, layout.Scalar(layout.Bool))
 	then, merge := fc.newBlock("then"), fc.newBlock("endif")
 	els := merge
 	if x.Else != nil {
@@ -351,7 +351,7 @@ func (fc *fn) loopShape(attrs []*syntax.Attribute, cond syntax.Expr, body syntax
 	if !bodyFirst {
 		fc.b.SetBlock(condB)
 		if cond != nil {
-			fc.b.CondBr(fc.rv(cond), bodyB, merge)
+			fc.b.CondBr(fc.rvAs(cond, layout.Scalar(layout.Bool)), bodyB, merge)
 		} else {
 			fc.b.Br(bodyB)
 		}
@@ -369,7 +369,7 @@ func (fc *fn) loopShape(attrs []*syntax.Attribute, cond syntax.Expr, body syntax
 	}
 	if bodyFirst {
 		fc.b.SetBlock(condB)
-		fc.b.CondBr(fc.rv(cond), cont, merge)
+		fc.b.CondBr(fc.rvAs(cond, layout.Scalar(layout.Bool)), cont, merge)
 	}
 	fc.b.SetBlock(cont)
 	if step != nil {

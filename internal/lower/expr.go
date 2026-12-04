@@ -17,6 +17,8 @@ type place struct {
 	// texel store: img is the image pointer, coord the coordinate.
 	img, coord ir.Value
 	imgT       layout.Type
+	// mcols is the column count when sw selects elements of a matrix (flat row*cols+col indices).
+	mcols int
 }
 
 func (fc *fn) tt(e syntax.Expr) layout.Type { return fc.body.Types[e] }
@@ -232,6 +234,9 @@ func (fc *fn) place(e syntax.Expr) (place, bool) {
 			if !ok || bp.sw != nil || bp.img != nil {
 				return place{}, false
 			}
+			if mt, ok := fc.tt(x.X).(*layout.MatrixType); ok {
+				return place{ptr: bp.ptr, sw: sw, mcols: mt.Cols}, true
+			}
 			return place{ptr: bp.ptr, sw: sw}, true
 		}
 		if v, ok := fc.body.Refs[x].(*sema.Var); ok && v.Kind == sema.VarField {
@@ -299,6 +304,8 @@ func (fc *fn) loadPlace(p place, t layout.Type) ir.Value {
 	switch {
 	case p.img != nil:
 		return fc.texLoadPlace(p, t)
+	case p.sw != nil && p.mcols > 0:
+		return fc.matSwizzleOf(fc.b.Load(p.ptr), p.sw, p.mcols)
 	case p.sw != nil:
 		v := fc.b.Load(p.ptr)
 		return fc.swizzleOf(v, p.sw)
@@ -320,7 +327,16 @@ func (fc *fn) swizzleOf(v ir.Value, sw []int) ir.Value {
 func (fc *fn) storePlace(p place, v ir.Value) {
 	switch {
 	case p.img != nil:
+		v = fc.fitTo(v, fc.m().Types.Vector(p.img.Type().Elem.Elem, 4))
 		fc.b.Inst(ir.OpTexStore, 0, nil, nil, p.img, p.coord, v)
+	case p.sw != nil && p.mcols > 0:
+		for i, s := range p.sw {
+			el := v
+			if len(p.sw) > 1 {
+				el = fc.b.Extract(v, int64(i))
+			}
+			fc.b.Store(fc.b.Chain(p.ptr, fc.m().Int(int32(s/p.mcols)), fc.m().Int(int32(s%p.mcols))), el)
+		}
 	case p.sw != nil:
 		cur := fc.b.Load(p.ptr)
 		if len(p.sw) == 1 {
@@ -342,6 +358,9 @@ func (fc *fn) extractExpr(e syntax.Expr) ir.Value {
 	case *syntax.MemberExpr:
 		base := fc.expr(x.X)
 		if sw, ok := fc.body.Swizzles[x]; ok {
+			if mt, ok := fc.tt(x.X).(*layout.MatrixType); ok {
+				return fc.matSwizzleOf(base, sw, mt.Cols)
+			}
 			return fc.swizzleOf(base, sw)
 		}
 		if v, ok := fc.body.Refs[x].(*sema.Var); ok && v.Kind == sema.VarField {
@@ -752,4 +771,17 @@ func (fc *fn) stmtExpr(e syntax.Expr) {
 
 func (fc *fn) userOperator(x *syntax.BinaryExpr) ir.Value {
 	return fc.operatorCall(x, x.L, "operator"+x.Op, []syntax.Expr{x.R})
+}
+
+// matSwizzleOf picks matrix elements (flat row*cols+col indices) into a scalar or vector.
+func (fc *fn) matSwizzleOf(m ir.Value, sw []int, cols int) ir.Value {
+	el := func(s int) ir.Value { return fc.b.Extract(fc.b.Extract(m, int64(s/cols)), int64(s%cols)) }
+	if len(sw) == 1 {
+		return el(sw[0])
+	}
+	parts := make([]ir.Value, len(sw))
+	for i, s := range sw {
+		parts[i] = el(s)
+	}
+	return fc.b.Construct(fc.m().Types.Vector(parts[0].Type(), len(sw)), parts...)
 }

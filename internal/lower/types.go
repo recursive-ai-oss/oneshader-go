@@ -224,7 +224,11 @@ func matrixOf(lay *layout.Layout) *layout.Layout {
 
 // bufferStruct wraps an element layout as the block struct of a storage buffer: one runtime array.
 func (l *lowerer) bufferStruct(name string, elem *layout.Layout) *ir.Type {
-	at := l.ts.Array(l.laidOut(elem), 0, elem.Size)
+	stride := elem.Size
+	if elem.Align > 1 {
+		stride = (stride + elem.Align - 1) / elem.Align * elem.Align
+	}
+	at := l.ts.Array(l.laidOut(elem), 0, stride)
 	mem := ir.Member{Name: "data", Type: at, Offset: 0}
 	if mat := matrixOf(elem); mat != nil {
 		mem.MatrixStride, mem.RowMajor = mat.MatrixStride, mat.Packing == layout.RowMajor
