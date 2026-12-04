@@ -11,7 +11,11 @@ type fstate struct {
 	blockPtr map[*ir.Inst]bool // the pointer value is the descriptor-bound form of its pointee
 	body     []uint32
 	budget   int // instructions left for member-by-member aggregate copies
-	pos      ir.Pos
+	// fused maps the empty back-edge block of a do-while to its condition block; backTo maps the condition
+	// block to the loop header (see fusableLoop).
+	fused  map[*ir.Block]*ir.Block
+	backTo map[*ir.Block]*ir.Block
+	pos    ir.Pos
 }
 
 const aggregateBudget = 1 << 16
@@ -65,7 +69,15 @@ func (e *emitter) function(f *ir.Func, fids map[*ir.Func]uint32) {
 	var ptys []uint32
 	for _, p := range f.Params {
 		if p.Ty.Kind == ir.KPointer {
-			ptys = append(ptys, e.ptrType(p.Ty, false))
+			block := isBlockSpace(p.Ty.Space)
+			if p.Ty.Space == ir.SpaceStorage {
+				// A storage buffer passed to a function needs VariablePointersStorageBuffer (SPIR-V 3.31).
+				e.cap(capVariablePointersStorageBuffer)
+				if e.ver < uint32(V13) {
+					e.ext("SPV_KHR_variable_pointers")
+				}
+			}
+			ptys = append(ptys, e.ptrType(p.Ty, block))
 		} else {
 			ptys = append(ptys, e.typ(p.Ty))
 		}
@@ -89,7 +101,30 @@ func (e *emitter) function(f *ir.Func, fids map[*ir.Func]uint32) {
 			}
 		}
 	}
+	fs.fused, fs.backTo = map[*ir.Block]*ir.Block{}, map[*ir.Block]*ir.Block{}
+	var only map[*ir.Block]*ir.Block
+	merges := map[*ir.Block]bool{}
+	for _, b := range f.Blocks {
+		if b.Structure == ir.StructSelection {
+			merges[b.Merge] = true
+		}
+	}
+	for _, h := range f.Blocks {
+		if h.Structure != ir.StructLoop {
+			continue
+		}
+		if only == nil {
+			only = soleSuccessors(f)
+		}
+		if p := fusableLoop(h, only, merges); p != nil {
+			fs.fused[h.Continue], fs.backTo[p] = p, h
+			fs.blocks[h.Continue] = fs.blocks[p]
+		}
+	}
 	for bi, b := range f.Blocks {
+		if _, skip := fs.fused[b]; skip {
+			continue
+		}
 		put(&fs.body, opLabel, fs.blocks[b])
 		if bi == 0 {
 			for _, in := range b.Insts {
@@ -113,15 +148,53 @@ func (e *emitter) function(f *ir.Func, fids map[*ir.Func]uint32) {
 			e.inst(in)
 			if in.NonUniform && in.HasValue() {
 				e.cap(capShaderNonUniform)
-				if e.ver < uint32(V15) {
-					e.ext("SPV_EXT_descriptor_indexing")
-				}
+				e.ext("SPV_EXT_descriptor_indexing")
 				e.decorate(fs.vals[in], decNonUniform)
 			}
 		}
 	}
 	put(&fs.body, opFunctionEnd)
 	e.funcs = append(e.funcs, fs.body...)
+}
+
+// fusableLoop reports the condition block of a do-while that can serve as the loop's continue target and
+// back-edge block at once. A do-while keeps its condition in a block of its own that ends in a conditional
+// branch to an empty continue block (a plain branch back to the header) or to the loop's merge. A continue
+// statement jumps to the condition block, and SPIR-V 2.11 only lets a continue construct leave through the
+// merge when the continue target is itself the back-edge block, so the two blocks are emitted as one:
+// OpBranchConditional condition header merge.
+func fusableLoop(h *ir.Block, only map[*ir.Block]*ir.Block, merges map[*ir.Block]bool) *ir.Block {
+	c := h.Continue
+	if len(c.Insts) != 1 || c.Terminator() == nil || c.Terminator().Op != ir.OpBr || c.Terminator().Targets[0] != h {
+		return nil
+	}
+	p := only[c]
+	if p == nil || p == h || merges[p] { // a selection's merge block cannot be a continue target
+		return nil
+	}
+	t := p.Terminator()
+	if t == nil || t.Op != ir.OpCondBr || t.Targets[0] != c || t.Targets[1] != h.Merge {
+		return nil
+	}
+	return p
+}
+
+// soleSuccessors maps each block with exactly one predecessor block to that predecessor.
+func soleSuccessors(f *ir.Func) map[*ir.Block]*ir.Block {
+	only := map[*ir.Block]*ir.Block{}
+	many := map[*ir.Block]bool{}
+	for _, b := range f.Blocks {
+		for _, s := range b.Successors() {
+			if p, ok := only[s]; ok && p != b {
+				many[s] = true
+			}
+			only[s] = b
+		}
+	}
+	for s := range many {
+		delete(only, s)
+	}
+	return only
 }
 
 func (e *emitter) merge(b *ir.Block) {

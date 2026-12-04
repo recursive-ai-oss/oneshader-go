@@ -16,3 +16,7 @@
 !/msl/
 !/wgsl/
 !/dxil/
+!/gen/
+!/shader/
+!/cmd/
+!/examples/

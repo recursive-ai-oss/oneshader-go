@@ -41,6 +41,97 @@ type entryCtx struct {
 	fn    *fn
 	ins   []*ir.Global
 	outs  []*ir.Global
+	// clip and cull distance components per semantic index, by direction (0 in, 1 out) and kind (0 clip, 1 cull)
+	dist  [2][2]map[int]int
+	distG [2][2]*ir.Global
+}
+
+// distKind reports whether a semantic is a clip (0) or cull (1) distance.
+func distKind(base string) (int, bool) {
+	switch base {
+	case "SV_CLIPDISTANCE":
+		return 0, true
+	case "SV_CULLDISTANCE":
+		return 1, true
+	}
+	return 0, false
+}
+
+// scanDist counts the clip and cull distance components a stage interface type carries, so that the
+// one array each kind forms in SPIR-V can be sized before its first use.
+func (ec *entryCtx) scanDist(t layout.Type, sem string, out bool) {
+	if st, ok := t.(*layout.Struct); ok && sem == "" {
+		for _, f := range st.Fields {
+			ec.scanDist(f.Type, f.Semantic, out)
+		}
+		return
+	}
+	base, idx := splitSemantic(upperASCII(sem))
+	k, ok := distKind(base)
+	if !ok {
+		return
+	}
+	d := 0
+	if out {
+		d = 1
+	}
+	if ec.dist[d][k] == nil {
+		ec.dist[d][k] = map[int]int{}
+	}
+	ec.dist[d][k][idx] = distCount(t)
+}
+
+// distCount is the number of float components a clip or cull distance value holds.
+func distCount(t layout.Type) int {
+	if a, ok := t.(*layout.ArrayType); ok {
+		return a.Length * distCount(a.Elem)
+	}
+	if _, _, c, ok := scalarShape(t); ok && c > 0 {
+		return c
+	}
+	return 1
+}
+
+// distGlobal returns the array variable for a direction and kind, and the first element of semantic idx.
+func (ec *entryCtx) distGlobal(out bool, k, idx int) (*ir.Global, int) {
+	d := 0
+	space := ir.SpaceInput
+	if out {
+		d, space = 1, ir.SpaceOutput
+	}
+	total, off := 0, 0
+	for i, n := range ec.dist[d][k] {
+		total += n
+		if i < idx {
+			off += n
+		}
+	}
+	g := ec.distG[d][k]
+	if g == nil {
+		bi, name := ir.BuiltInClipDistance, "gl_ClipDistance"
+		if k == 1 {
+			bi, name = ir.BuiltInCullDistance, "gl_CullDistance"
+		}
+		g = ec.l.m.AddGlobal(ec.e.Name+"."+name, space, ec.l.ts.Array(ec.l.ts.F32, total, 0))
+		g.BuiltIn = bi
+		ec.distG[d][k] = g
+		if out {
+			ec.outs = append(ec.outs, g)
+		} else {
+			ec.ins = append(ec.ins, g)
+		}
+	}
+	return g, off
+}
+
+func (ec *entryCtx) recordSem(name string, t layout.Type, sem string, out bool) {
+	base, idx := splitSemantic(upperASCII(sem))
+	si := SemInfo{Name: ec.e.Name + "." + name, Semantic: base, Index: idx, Type: t}
+	if out {
+		ec.info.OutSems = append(ec.info.OutSems, si)
+	} else {
+		ec.info.InSems = append(ec.info.InSems, si)
+	}
 }
 
 func (l *lowerer) lowerEntry(e *sema.Entry) {
@@ -66,6 +157,10 @@ func (l *lowerer) lowerEntry(e *sema.Entry) {
 	fc.b.SetBlock(w.NewBlock("entry"))
 	ec.fn = fc
 	l.initStatics(fc)
+	for _, p := range e.Func.Params {
+		ec.scanDist(p.Type, p.Semantic, p.Mods&syntax.ModOut != 0)
+	}
+	ec.scanDist(e.Func.Ret, returnSemantic(e.Func), true)
 	var args []ir.Value
 	type outParam struct {
 		p   *sema.Var
@@ -104,7 +199,7 @@ func (l *lowerer) lowerEntry(e *sema.Entry) {
 	ep.Depth = ec.depth
 	ep.EarlyFragmentTests = hasAttr(e.Func.Decl, "earlydepthstencil")
 	if err := fc.b.Err(); err != nil && l.err == nil {
-		l.fail(coreSpan{}, "%v", err)
+		l.fail(coreSpan{Line: fc.b.ErrPos().Line, Column: fc.b.ErrPos().Col}, "%v", err)
 	}
 }
 
@@ -220,6 +315,9 @@ func (ec *entryCtx) declare(name string, t layout.Type, sem string, f *layout.Fi
 	if bs, ok := ec.builtinFor(sem, out); ok {
 		g = l.m.AddGlobal(name, space, bs.t(l))
 		g.BuiltIn = bs.bi
+		if !out && ec.stage == ir.StageFragment && g.Pointee.ScalarOf() != nil && g.Pointee.ScalarOf().Kind == ir.KInt {
+			g.Flat = true // Vulkan 15.1.1: integer fragment inputs are flat, built-ins included
+		}
 		if base == "SV_DEPTHGREATEREQUAL" {
 			ec.depth = ir.DepthGreater
 		} else if base == "SV_DEPTHLESSEQUAL" {
@@ -245,7 +343,7 @@ func (ec *entryCtx) declare(name string, t layout.Type, sem string, f *layout.Fi
 			}
 		}
 		g.Location = loc
-		if isInteger(t) && (ec.stage == ir.StageFragment && !out || ec.stage == ir.StageVertex && out) {
+		if (isInteger(t) || isDouble(t)) && (ec.stage == ir.StageFragment && !out || ec.stage == ir.StageVertex && out) {
 			g.Flat = true
 		}
 		if f != nil {
@@ -294,6 +392,25 @@ func (ec *entryCtx) readInput(name string, t layout.Type, sem string, f *layout.
 		}
 		return fc.b.Construct(ec.l.irType(t), parts...)
 	}
+	if base, idx := splitSemantic(upperASCII(sem)); true {
+		if k, ok := distKind(base); ok {
+			g, off := ec.distGlobal(false, k, idx)
+			ec.recordSem(name, t, sem, false)
+			n := distCount(t)
+			parts := make([]ir.Value, n)
+			for i := range parts {
+				parts[i] = fc.b.Load(fc.b.Chain(g, fc.m().Int(int32(off+i))))
+			}
+			want := ec.l.irType(t)
+			switch {
+			case n == 1 && want.Kind != ir.KArray:
+				return fc.convScalar(parts[0], want)
+			case want.Kind == ir.KArray:
+				return fc.b.Construct(want, parts...)
+			}
+			return fc.b.Construct(ec.l.ts.Vector(ec.l.ts.F32, n), parts...)
+		}
+	}
 	g := ec.declare(name, t, sem, f, false)
 	v := ir.Value(fc.b.Load(g))
 	if g.BuiltIn == ir.BuiltInSampleMask {
@@ -301,7 +418,21 @@ func (ec *entryCtx) readInput(name string, t layout.Type, sem string, f *layout.
 	}
 	want := ec.l.irType(t)
 	if v.Type() != want {
-		v = fc.b.Convert(want, v)
+		// A builtin declared narrower than its natural width (uint id : SV_DispatchThreadID) keeps its leading components.
+		if vt := v.Type(); vt.Kind == ir.KVector && (want.Kind != ir.KVector || want.N < vt.N) {
+			if want.Kind != ir.KVector {
+				v = fc.b.Extract(v, 0)
+			} else {
+				idx := make([]int64, want.N)
+				for i := range idx {
+					idx[i] = int64(i)
+				}
+				v = fc.b.Shuffle(v, v, idx...)
+			}
+		}
+		if v.Type() != want {
+			v = fc.b.Convert(want, v)
+		}
 	}
 	return v
 }
@@ -315,6 +446,16 @@ func (ec *entryCtx) writeOutput(name string, t layout.Type, sem string, f *layou
 		}
 		return
 	}
+	if base, idx := splitSemantic(upperASCII(sem)); true {
+		if k, ok := distKind(base); ok {
+			g, off := ec.distGlobal(true, k, idx)
+			ec.recordSem(name, t, sem, true)
+			for i, el := range fc.scalars(v) {
+				fc.b.Store(fc.b.Chain(g, fc.m().Int(int32(off+i))), fc.convScalar(el, ec.l.ts.F32))
+			}
+			return
+		}
+	}
 	g := ec.declare(name, t, sem, f, true)
 	pt := g.Pointee
 	if g.BuiltIn == ir.BuiltInSampleMask {
@@ -325,4 +466,9 @@ func (ec *entryCtx) writeOutput(name string, t layout.Type, sem string, f *layou
 		v = fc.b.Convert(pt, v)
 	}
 	fc.b.Store(g, v)
+}
+
+func isDouble(t layout.Type) bool {
+	_, e, _, ok := scalarShape(t)
+	return ok && e.ScalarKind() == layout.Double
 }

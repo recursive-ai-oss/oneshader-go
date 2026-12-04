@@ -114,8 +114,11 @@ func (fc *fn) method(x *syntax.CallExpr, c *sema.Callee) ir.Value {
 	arg := func(i int) syntax.Expr { return x.Args[i] }
 	switch rt.Resource {
 	case layout.ByteAddressBuffer, layout.RWByteAddressBuffer:
-		return fc.byteAddress(x, h, name)
+		return fc.byteAddress(x, h, name, c.Ret)
 	case layout.AppendStructuredBuffer, layout.ConsumeStructuredBuffer:
+		if name == "GetDimensions" {
+			return fc.getDimensions(x, rt, h)
+		}
 		return fc.appendConsume(x, rt, recv, h, name)
 	case layout.StructuredBuffer, layout.RWStructuredBuffer, layout.BufferResource, layout.RWBuffer:
 		if name == "Load" {
@@ -147,6 +150,28 @@ func (fc *fn) method(x *syntax.CallExpr, c *sema.Callee) ir.Value {
 		}
 		v := fc.b.Inst(ops[name], 0, nil, imm, args...)
 		return fc.fitVec(v, c.Ret)
+	case "GatherCmp", "GatherCmpRed", "GatherCmpGreen", "GatherCmpBlue", "GatherCmpAlpha":
+		// A comparison gather always reads the first component; the others are the same call in HLSL.
+		imm := []int64{0}
+		if len(x.Args) > 3 {
+			imm = append(imm, fc.offsetImm(arg(3))...)
+		}
+		ref := fc.convScalar(fc.rv(arg(2)), fc.m().Types.F32)
+		return fc.b.Inst(ir.OpTexGatherCmp, 0, nil, imm, h, fc.handle(arg(0)), fc.coordFor(h, arg(1), true), ref)
+	case "CalculateLevelOfDetail", "CalculateLevelOfDetailUnclamped":
+		d := h.Type().Elem
+		n := map[ir.Dim]int{ir.Dim1D: 1, ir.Dim2D: 2, ir.Dim3D: 3, ir.DimCube: 3}[d.Dim]
+		f32 := fc.m().Types.F32
+		var want *ir.Type = f32
+		if n > 1 {
+			want = fc.m().Types.Vector(f32, n)
+		}
+		lod := fc.b.Inst(ir.OpTexQueryLod, 0, nil, nil, h, fc.handle(arg(0)), fc.fitTo(fc.rv(arg(1)), want))
+		i := int64(0)
+		if name == "CalculateLevelOfDetailUnclamped" {
+			i = 1
+		}
+		return fc.b.Extract(lod, i)
 	case "Gather", "GatherRed", "GatherGreen", "GatherBlue", "GatherAlpha":
 		comp := map[string]int64{"Gather": 0, "GatherRed": 0, "GatherGreen": 1, "GatherBlue": 2, "GatherAlpha": 3}[name]
 		imm := []int64{comp}
@@ -245,11 +270,25 @@ func (fc *fn) getDimensions(x *syntax.CallExpr, rt *layout.ResourceType, h ir.Va
 		}
 		return nil
 	}
-	fc.fail(x, "GetDimensions on a buffer is not lowered yet")
+	// Structured and byte-address buffers: element count and stride, or the byte size.
+	n := fc.b.Inst(ir.OpBufferLength, 0, nil, nil, h)
+	bt := h.Type().Elem
+	arr := bt.Fields[len(bt.Fields)-1].Type
+	var vals []ir.Value
+	if rt.Resource == layout.ByteAddressBuffer || rt.Resource == layout.RWByteAddressBuffer {
+		vals = []ir.Value{fc.b.Bin(ir.OpMul, n, fc.m().Uint(4))}
+	} else {
+		vals = []ir.Value{n, fc.m().Uint(uint32(arr.Stride))}
+	}
+	for i, a := range x.Args {
+		if p, ok := fc.place(a); ok && i < len(vals) {
+			fc.storePlace(p, fc.convScalar(vals[i], fc.it(fc.tt(a))))
+		}
+	}
 	return nil
 }
 
-func (fc *fn) byteAddress(x *syntax.CallExpr, h ir.Value, name string) ir.Value {
+func (fc *fn) byteAddress(x *syntax.CallExpr, h ir.Value, name string, ret layout.Type) ir.Value {
 	ts := fc.m().Types
 	addr := fc.rvAs(x.Args[0], layout.Scalar(layout.UInt))
 	word := fc.b.Bin(ir.OpShr, addr, fc.m().Uint(2))
@@ -259,6 +298,13 @@ func (fc *fn) byteAddress(x *syntax.CallExpr, h ir.Value, name string) ir.Value 
 			w = fc.b.Bin(ir.OpAdd, word, fc.m().Uint(uint32(k)))
 		}
 		return fc.b.Chain(h, fc.m().Int(0), w)
+	}
+	if name == "Load" && ret != nil && !isPlainUint(ret) {
+		return fc.byteLoadTyped(x, ret, at)
+	}
+	if name == "Store" && !isPlainUint(fc.tt(x.Args[1])) {
+		fc.byteStoreTyped(x, at)
+		return nil
 	}
 	switch name {
 	case "Load", "Load2", "Load3", "Load4":
@@ -293,6 +339,16 @@ func (fc *fn) byteAddress(x *syntax.CallExpr, h ir.Value, name string) ir.Value 
 	if strings.HasPrefix(name, "Interlocked") {
 		kinds := map[string]ir.AtomicKind{"InterlockedAdd": ir.AtomicAdd, "InterlockedAnd": ir.AtomicAnd, "InterlockedOr": ir.AtomicOr,
 			"InterlockedXor": ir.AtomicXor, "InterlockedMin": ir.AtomicMin, "InterlockedMax": ir.AtomicMax, "InterlockedExchange": ir.AtomicExchange}
+		if name == "InterlockedCompareExchange" || name == "InterlockedCompareStore" {
+			u := layout.Scalar(layout.UInt)
+			old := fc.b.Inst(ir.OpAtomicCompEx, 0, nil, nil, at(0), fc.rvAs(x.Args[1], u), fc.rvAs(x.Args[2], u))
+			if name == "InterlockedCompareExchange" && len(x.Args) > 3 {
+				if p, ok := fc.place(x.Args[3]); ok {
+					fc.storePlace(p, old)
+				}
+			}
+			return nil
+		}
 		if k, ok := kinds[name]; ok {
 			old := fc.b.Atomic(k, at(0), fc.rvAs(x.Args[1], layout.Scalar(layout.UInt)))
 			if len(x.Args) > 2 {
@@ -412,7 +468,78 @@ func (fc *fn) fitTo(v ir.Value, want *ir.Type) ir.Value {
 	if t.ScalarOf() != el {
 		v = fc.b.Convert(ts(fc).Vector(el, t.N), v)
 	}
+	if t.N < want.N {
+		// Image texels are always four wide; unused lanes are zero.
+		parts := make([]ir.Value, want.N)
+		for i := range parts {
+			if i < t.N {
+				parts[i] = fc.b.Extract(v, int64(i))
+			} else {
+				parts[i] = fc.l.m.Null(el)
+			}
+		}
+		return fc.b.Construct(want, parts...)
+	}
 	return v
 }
 
 func ts(fc *fn) *ir.Types { return fc.m().Types }
+
+func isPlainUint(t layout.Type) bool {
+	st, ok := t.(*layout.ScalarType)
+	return ok && st.ScalarKind() == layout.UInt
+}
+
+// byteLoadTyped reads a scalar or vector of 32- or 64-bit elements from a byte-address buffer: Load<T>.
+func (fc *fn) byteLoadTyped(x *syntax.CallExpr, t layout.Type, at func(int) ir.Value) ir.Value {
+	ts := fc.m().Types
+	_, et, n, ok := scalarShape(t)
+	if !ok || (fc.it(et).Width != 32 && fc.it(et).Width != 64) || n < 1 {
+		fc.l.refuse(fc.b.Pos, "Load<T> on a byte-address buffer supports scalars and vectors of 32- and 64-bit elements")
+		return nil
+	}
+	elem := fc.it(et)
+	vals := make([]ir.Value, n)
+	k := 0
+	for i := range vals {
+		if fc.it(et).Width == 64 {
+			w := fc.b.Construct(ts.Vector(ts.U32, 2), fc.b.Load(at(k)), fc.b.Load(at(k+1)))
+			vals[i] = fc.b.Bitcast(elem, w)
+			k += 2
+			continue
+		}
+		w := ir.Value(fc.b.Load(at(k)))
+		if elem != ts.U32 {
+			w = fc.b.Bitcast(elem, w)
+		}
+		vals[i] = w
+		k++
+	}
+	return fc.build(t, vals, elem)
+}
+
+// byteStoreTyped is byteLoadTyped's counterpart: Store<T>.
+func (fc *fn) byteStoreTyped(x *syntax.CallExpr, at func(int) ir.Value) {
+	ts := fc.m().Types
+	t := fc.tt(x.Args[1])
+	_, et, _, ok := scalarShape(t)
+	if !ok || (fc.it(et).Width != 32 && fc.it(et).Width != 64) {
+		fc.l.refuse(fc.b.Pos, "Store<T> on a byte-address buffer supports scalars and vectors of 32- and 64-bit elements")
+		return
+	}
+	k := 0
+	for _, s := range fc.scalars(fc.rv(x.Args[1])) {
+		if fc.it(et).Width == 64 {
+			w := fc.b.Bitcast(ts.Vector(ts.U32, 2), s)
+			fc.b.Store(at(k), fc.b.Extract(w, 0))
+			fc.b.Store(at(k+1), fc.b.Extract(w, 1))
+			k += 2
+			continue
+		}
+		if s.Type() != ts.U32 {
+			s = fc.b.Bitcast(ts.U32, s)
+		}
+		fc.b.Store(at(k), s)
+		k++
+	}
+}
