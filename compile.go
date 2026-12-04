@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"recursiveai.org/go/oneshader/internal/core"
+	"recursiveai.org/go/oneshader/internal/sema"
 	"recursiveai.org/go/oneshader/preprocess"
 	"recursiveai.org/go/oneshader/syntax"
 )
@@ -21,6 +22,8 @@ type Result struct {
 	// Unit is the syntax tree of the preprocessed source; after errors it holds Bad nodes where the
 	// parser recovered.
 	Unit *syntax.Unit
+
+	info *sema.Info
 }
 
 // Success reports whether the compile produced no errors.
@@ -146,6 +149,9 @@ func compile(src []byte, c *config) (*Result, error) {
 	pre := preprocess.Preprocess(c.name, src, &popts, bag)
 	res.Files = pre.Files
 	res.Unit = syntax.Parse(pre.Tokens, bag, lim.MaxNesting)
+	if !bag.HasErrors() {
+		res.info = sema.Check(res.Unit, bag, sema.Options{Enable16BitTypes: c.enable16, DefaultMatrixPacking: c.packing})
+	}
 	res.Diagnostics = bag.Items
 	if res.Success() {
 		return res, nil

@@ -422,7 +422,7 @@ func (p *parser) parseRegister(start Span) Annotation {
 			return bad("expected a register such as t0, u1, b2 or s3 (optionally with a profile first and ', spaceN' after)")
 		}
 		switch l, n, ok := splitLetterNumber(t.Text); {
-		case ok && (l == 't' || l == 'u' || l == 'b' || l == 's' || l == 'c') && r.Class == "":
+		case ok && l >= 'a' && l <= 'z' && r.Class == "":
 			r.Class = string(l)
 			r.Index = n
 		case len(t.Text) > 5 && t.Text[:5] == "space":
