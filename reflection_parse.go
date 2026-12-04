@@ -1,10 +1,12 @@
 package oneshader
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 
 	"recursiveai.org/go/oneshader/layout"
+	"recursiveai.org/go/oneshader/shader"
 )
 
 type jType struct {
@@ -114,7 +116,7 @@ func jerr(format string, args ...any) error {
 // maxReflectionDepth bounds how deeply a layout may nest in a document.
 const maxReflectionDepth = 64
 
-// parseReflectionJSON reads the document MarshalJSON writes. It rejects other schema versions, unknown enum names and
+// parseReflectionJSON reads the document AppendJSON writes. It rejects other schema versions, unknown enum names and
 // layouts nested deeper than 64 levels with an error that wraps ErrReflectionFormat, and ignores unknown keys.
 func parseReflectionJSON(data []byte) (*Reflection, error) {
 	var j jReflection
@@ -282,7 +284,7 @@ func varsFromJSON(in []jVar) ([]StageVariable, error) {
 	var out []StageVariable
 	for _, v := range in {
 		sv := StageVariable{Name: v.Name, Semantic: v.Semantic, SemanticIndex: v.SemanticIndex, Location: -1, Components: v.Components,
-			Format: v.Format, Offset: v.Offset}
+			Format: shader.VertexFormat(v.Format), Offset: v.Offset}
 		if v.Location != nil {
 			sv.Location = *v.Location
 		}
@@ -328,7 +330,7 @@ func typeFromJSON(j *jType, depth int) (*ReflectedType, error) {
 	}
 	switch t.Kind {
 	case TypeVector:
-		t.Rows = j.Components
+		t.Components = j.Components
 	case TypeMatrix:
 		t.Rows, t.Cols, t.MatrixStride = j.Rows, j.Columns, j.MatrixStride
 		if j.Packing == "RowMajor" {
@@ -353,7 +355,7 @@ func typeFromJSON(j *jType, depth int) (*ReflectedType, error) {
 	return t, nil
 }
 
-// UnmarshalJSON implements json.Unmarshaler for the schema-version-1 document MarshalJSON writes. It rejects other
+// UnmarshalJSON implements json.Unmarshaler for the schema-version-1 document AppendJSON writes. It rejects other
 // schema versions, unknown enum names and layouts nested deeper than 64 levels with an error that wraps
 // ErrReflectionFormat, and ignores unknown keys.
 func (r *Reflection) UnmarshalJSON(data []byte) error {
@@ -365,10 +367,19 @@ func (r *Reflection) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// MarshalJSON renders the reflection as the schema-version-1 JSON document `oneshader --reflect` writes, without the
-// final newline. Note that encoding/json compacts what a Marshaler returns; call MarshalJSON directly for the
-// indented, byte-stable form.
-func (r *Reflection) MarshalJSON() ([]byte, error) { return bytesTrim(reflectionJSON(r)), nil }
+// MarshalJSON implements json.Marshaler: the schema-version-1 JSON document in compact form, which is what
+// encoding/json writes for a Reflection. AppendJSON gives the indented, byte-stable form.
+func (r *Reflection) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	if err := json.Compact(&buf, r.AppendJSON(nil)); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// AppendJSON appends the schema-version-1 JSON document `oneshader --reflect` writes, indented and without a
+// final newline, to b. The bytes depend only on the reflection, so equal reflections give equal documents.
+func (r *Reflection) AppendJSON(b []byte) []byte { return append(b, bytesTrim(reflectionJSON(r))...) }
 
 func bytesTrim(b []byte) []byte {
 	for len(b) > 0 && (b[len(b)-1] == '\n') {

@@ -146,7 +146,7 @@ func pushLeaves(out []pipeline.PushMember, t *ReflectedType, base uint32, depth 
 		key := t.Scalar.String()
 		switch t.Kind {
 		case TypeVector:
-			key += "x" + string(rune('0'+t.Rows))
+			key += "x" + string(rune('0'+t.Components))
 		case TypeMatrix:
 			key += "x" + string(rune('0'+t.Rows)) + "x" + string(rune('0'+t.Cols)) + "/" + t.Packing.String()
 		}

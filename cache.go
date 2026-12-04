@@ -19,9 +19,6 @@ import (
 // DefaultCacheEntries is the number of results a Cache keeps when the caller has no reason to choose another.
 const DefaultCacheEntries = 256
 
-// ErrCacheSize is returned by NewCache for a limit below 1.
-var ErrCacheSize = errors.New("oneshader: a cache must keep at least one result")
-
 // CacheStats counts what a Cache answered.
 type CacheStats struct {
 	// Hits counts calls answered from memory, including callers that shared another caller's compile.
@@ -41,6 +38,9 @@ type CacheStats struct {
 // appearing earlier on the search path or a removed include therefore compiles again, with no
 // timestamps involved. Results, error results included, are kept up to the limit given to NewCache; the
 // least recently used goes first.
+//
+// The methods take a context first and have no separate context-free form: Cache.Compile is Compile and
+// CompileContext in one, with context.Background() for a caller that never cancels.
 //
 // The *Result a call returns is shared with other callers of the same key: treat it, its blobs and its
 // reflection as read-only.
@@ -76,19 +76,31 @@ type dep struct {
 	hash  [32]byte
 }
 
-// NewCache returns a Cache that keeps at most maxEntries results; DefaultCacheEntries is a good value. A
-// limit below 1 is ErrCacheSize.
-func NewCache(maxEntries int) (*Cache, error) {
-	if maxEntries < 1 {
-		return nil, fmt.Errorf("%w (got %d)", ErrCacheSize, maxEntries)
+// NewCache returns a Cache that keeps at most maxEntries results; a value below 1 means
+// DefaultCacheEntries. The zero Cache is ready to use and keeps DefaultCacheEntries too.
+func NewCache(maxEntries int) *Cache {
+	c := &Cache{max: maxEntries}
+	c.init()
+	return c
+}
+
+// init makes the zero Cache usable; the caller holds c.mu or owns c alone.
+func (c *Cache) init() {
+	if c.entries == nil {
+		if c.max < 1 {
+			c.max = DefaultCacheEntries
+		}
+		c.entries = map[[32]byte]*list.Element{}
+		c.order = list.New()
+		c.inflight = map[[32]byte]*flight{}
 	}
-	return &Cache{max: maxEntries, entries: map[[32]byte]*list.Element{}, order: list.New(), inflight: map[[32]byte]*flight{}}, nil
 }
 
 // Len returns the number of results kept.
 func (c *Cache) Len() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.init()
 	return c.order.Len()
 }
 
@@ -103,6 +115,7 @@ func (c *Cache) Stats() CacheStats {
 func (c *Cache) Clear() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.init()
 	c.entries = map[[32]byte]*list.Element{}
 	c.order.Init()
 }
@@ -169,6 +182,7 @@ func (c *Cache) compile(ctx context.Context, src []byte, cfg *config) (*Result, 
 			return nil, err
 		}
 		c.mu.Lock()
+		c.init()
 		if el, ok := c.entries[key]; ok {
 			e := el.Value.(*cacheEntry)
 			c.mu.Unlock()

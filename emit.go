@@ -263,10 +263,6 @@ func spirvSources(res *Result) []spirv.Source {
 	return out
 }
 
-// Text returns the blob as a string: the source of an MSL or WGSL blob, the text form of an IR blob. For SPIR-V
-// and DXIL it is the raw bytes, which are not text.
-func (b Blob) Text() string { return string(b.Data) }
-
 // WriteTo writes the blob's bytes to w, so a blob can go to a file, a hash or a network connection without a copy.
 func (b Blob) WriteTo(w io.Writer) (int64, error) {
 	n, err := w.Write(b.Data)

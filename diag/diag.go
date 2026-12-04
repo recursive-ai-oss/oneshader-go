@@ -3,6 +3,7 @@
 package diag
 
 import (
+	"context"
 	"strconv"
 	"strings"
 )
@@ -97,9 +98,9 @@ func (d Diagnostic) String() string {
 type Bag struct {
 	Items     []Diagnostic
 	MaxErrors int
-	// Stop, when set, is polled by the compiler's long loops; once it returns true the phase in progress
-	// ends early and the answer stays true. A nil Stop never stops.
-	Stop    func() bool
+	// Context, when set, is polled by the compiler's long loops; once it is done the phase in progress
+	// ends early and Stopped stays true. A nil Context never stops.
+	Context context.Context
 	errors  int
 	full    bool
 	stopped bool
@@ -141,14 +142,18 @@ func (b *Bag) Add(d Diagnostic) {
 	b.Items = append(b.Items, d)
 }
 
-// Stopped reports whether Stop has asked the compile to end. It is cheap enough to call every few hundred
+// Stopped reports whether the Context is done. It is cheap enough to call every few hundred
 // steps of a loop.
 func (b *Bag) Stopped() bool {
 	if b.stopped {
 		return true
 	}
-	if b.Stop != nil && b.Stop() {
-		b.stopped = true
+	if b.Context != nil {
+		select {
+		case <-b.Context.Done():
+			b.stopped = true
+		default:
+		}
 	}
 	return b.stopped
 }

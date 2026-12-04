@@ -46,8 +46,10 @@ func (e *NotFoundError) Error() string {
 	return "include file " + e.Name + " not found (searched: " + strings.Join(e.Searched, ", ") + ")"
 }
 
-// Is makes errors.Is(err, ErrNotFound) true.
-func (e *NotFoundError) Is(target error) bool { return target == ErrNotFound }
+// Is makes errors.Is(err, ErrNotFound) and errors.Is(err, fs.ErrNotExist) true.
+func (e *NotFoundError) Is(target error) bool {
+	return target == ErrNotFound || target == fs.ErrNotExist
+}
 
 // ResolverFunc adapts a function to IncludeResolver.
 type ResolverFunc func(req IncludeRequest) (IncludeFile, error)

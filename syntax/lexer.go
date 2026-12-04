@@ -49,17 +49,16 @@ func NewLexer(file string, src []byte, bag *diag.Bag) *Lexer {
 	return l
 }
 
-// Lex returns every token of src including the final EndOfFile token.
-func Lex(file string, src []byte, bag *diag.Bag) []Token {
-	l := NewLexer(file, src, bag)
-	toks := make([]Token, 0, len(src)/4+1)
+// Tokens returns every remaining token including the final EndOfFile token.
+func (l *Lexer) Tokens() []Token {
+	toks := make([]Token, 0, len(l.src)/4+1)
 	for {
 		t := l.Next()
 		if len(toks) == cap(toks) {
 			// A token takes at least one byte, so len(src)+1 can never be outgrown. Growing straight to
 			// it, rather than by repeated doubling, keeps a flood of one-byte tokens from leaving a
 			// heap of discarded copies.
-			grown := make([]Token, len(toks), len(src)+2)
+			grown := make([]Token, len(toks), len(l.src)+2)
 			copy(grown, toks)
 			toks = grown
 		}

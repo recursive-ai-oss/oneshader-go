@@ -28,7 +28,7 @@
 // unbounded allocation; errors.Is(err, ErrLimit) matches it.
 //
 // For Go programs the usual route is the oneshader command, run from go:generate: it compiles *.hlsl at
-// build time and writes Go structs laid out to the shader's byte layout, binding constants and the
+// build time and writes Go structs laid out to the shader's byte layout, binding values and the
 // compiled blobs (package gen, and shader for the types the generated code uses). The packages below this
 // one are the low level the happy path is built on: preprocess and syntax (the preprocessor, lexer, parser
 // and syntax tree), layout (HLSL types and the one byte layout every target shares), ir and ir/opt (the

@@ -234,8 +234,8 @@ func (x *fx) lty(t *ir.Type) *ltype {
 func (x *fx) need16() {
 	x.flags |= 1<<5 | 1<<23
 	x.need(2, "16-bit types")
-	if !x.o.Enable16 {
-		x.unsupported("16-bit types need Options.Enable16 (shader model 6.2)")
+	if !x.o.Enable16BitTypes {
+		x.unsupported("16-bit types need Options.Enable16BitTypes (shader model 6.2)")
 	}
 }
 

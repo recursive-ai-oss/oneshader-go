@@ -18,7 +18,7 @@ func TestExampleIsUpToDate(t *testing.T) {
 	defer os.Chdir(wd)
 	out := t.TempDir()
 	var stderr bytes.Buffer
-	code := Run([]string{"gen", "-pkg", "particles", "-targets", "spirv,wgsl", "-o", out, "particles.hlsl", "sprite.hlsl"}, Env{Stderr: &stderr})
+	code := Run([]string{"gen", "-pkg", "particles", "-targets", "spirv,wgsl", "-layout-checks", "test", "-o", out, "particles.hlsl", "sprite.hlsl"}, Env{Stderr: &stderr})
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}

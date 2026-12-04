@@ -4,6 +4,10 @@ import (
 	"bytes"
 	"go/parser"
 	"go/token"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -24,7 +28,7 @@ func compile(t *testing.T, defs ...string) *oneshader.Result {
 	t.Helper()
 	opts := []oneshader.Option{oneshader.WithName("shaders/test.hlsl"), oneshader.WithTargets(oneshader.TargetSPIRV, oneshader.TargetWGSL)}
 	for _, d := range defs {
-		opts = append(opts, oneshader.WithFlag(d))
+		opts = append(opts, oneshader.WithDefine(d, "1"))
 	}
 	res, err := oneshader.Compile([]byte(testShader), opts...)
 	if err != nil {
@@ -48,7 +52,7 @@ func TestFilesAreDeterministicGoSource(t *testing.T) {
 			t.Errorf("%s differs between two runs", a[i].Name)
 		}
 	}
-	if a[0].Name != "test_shader.go" || a[1].Name != "test_shader_test.go" {
+	if a[0].Name != "test_shader.go" || a[1].Name != "test_shader_layout.go" {
 		t.Errorf("file names %q, %q", a[0].Name, a[1].Name)
 	}
 	fset := token.NewFileSet()
@@ -56,13 +60,13 @@ func TestFilesAreDeterministicGoSource(t *testing.T) {
 		if _, err := parser.ParseFile(fset, f.Name, f.Data, 0); err != nil {
 			t.Errorf("%s does not parse: %v", f.Name, err)
 		}
-		if strings.Contains(string(f.Data), `"unsafe"`) {
-			t.Errorf("%s imports unsafe", f.Name)
+		if imports := strings.Contains(string(f.Data), `"unsafe"`); imports != (f.Name == "test_shader_layout.go") {
+			t.Errorf("%s: imports unsafe = %v; only the layout checks may", f.Name, imports)
 		}
 	}
 	src := string(a[0].Data)
 	for _, want := range []string{"type TestC struct", "const TestCSize = 96", "type TestPushConstants struct", "var TestCS = &shader.Entry{",
-		"[3]uint32{8, 1, 1}", "TestOutBinding = 1"} {
+		"[3]uint32{8, 1, 1}", "var TestOutBinding = shader.Resource{Name: \"Out\""} {
 		if !strings.Contains(src, want) {
 			t.Errorf("source lacks %q", want)
 		}
@@ -81,7 +85,7 @@ func TestUnexportedNames(t *testing.T) {
 }
 
 func TestVariants(t *testing.T) {
-	axes, err := gen.ParseAxes("A;MODE=X|Y")
+	axes, err := gen.ParseAxes("A,MODE=X|Y")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,28 +118,19 @@ func TestVariants(t *testing.T) {
 }
 
 func TestAxesErrors(t *testing.T) {
-	for _, s := range []string{"", "M=A|B C", "M=", "A;A"} {
+	for _, s := range []string{"", "M=A|B C", "M=", "A,A"} {
 		if _, err := gen.ParseAxes(s); err == nil {
 			t.Errorf("ParseAxes(%q) accepted", s)
 		} else if e, ok := err.(*gen.Error); !ok || e.Code != gen.CodeBadAxes {
 			t.Errorf("ParseAxes(%q): %v", s, err)
 		}
 	}
-	axes, _ := gen.ParseAxes("A;B;C;D;E;F;G")
+	axes, _ := gen.ParseAxes("A,B,C,D,E,F,G")
 	if _, err := gen.Expand(axes, 0); err == nil || !strings.Contains(err.Error(), string(gen.CodeTooManyVariants)) {
 		t.Errorf("128 variants against the default limit of 64: %v", err)
 	}
 	if _, err := gen.Expand(axes, 128); err != nil {
 		t.Errorf("limit raised to 128: %v", err)
-	}
-}
-
-func TestPascalName(t *testing.T) {
-	for in, want := range map[string]string{"sprite": "Sprite", "msdf_text": "MsdfText", "ui-rect": "UiRect", "UI-rect": "UI_rect",
-		"2d_sprite": "_2dSprite", "Quad": "Quad", "vs_main": "VsMain"} {
-		if got := gen.PascalName(in); got != want {
-			t.Errorf("PascalName(%q) = %q, want %q", in, got, want)
-		}
 	}
 }
 
@@ -163,9 +158,91 @@ func TestDXILTarget(t *testing.T) {
 		t.Error("no DXIL container among the generated files")
 	}
 	src := string(a[0].Data)
-	for _, want := range []string{"TestOutDXILRegister", "shader.DXIL: ", "shader.DXIL: {Valid: true"} {
+	for _, want := range []string{"shader.DXIL: ", "shader.DXIL: {Valid: true"} {
 		if !strings.Contains(src, want) {
 			t.Errorf("source lacks %q", want)
 		}
+	}
+}
+
+// genBuild writes files into a throwaway module that uses this checkout's shader package and runs go build there.
+func genBuild(t *testing.T, files []gen.File) (string, error) {
+	t.Helper()
+	goCmd, err := exec.LookPath("go")
+	if err != nil {
+		t.Skip("no go command")
+	}
+	mod, err := filepath.Abs("..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	write := func(name string, data []byte) {
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("go.mod", []byte("module example.test/p\n\ngo 1.24\n\nrequire recursiveai.org/go/oneshader v0.0.0\n\nreplace recursiveai.org/go/oneshader => "+filepath.ToSlash(mod)+"\n"))
+	for _, f := range files {
+		write(f.Name, f.Data)
+	}
+	cmd := exec.Command(goCmd, "build", "./...")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GOFLAGS=-mod=mod", "GOWORK=off", "CGO_ENABLED=0")
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+func TestLayoutChecksBuildAndCatchAWrongLayout(t *testing.T) {
+	for _, mode := range []gen.LayoutChecks{gen.LayoutCompile, gen.LayoutTest, gen.LayoutNone} {
+		files, err := gen.Files(compile(t), gen.Options{Package: "p", LayoutChecks: mode})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, f := range files {
+			names = append(names, f.Name)
+		}
+		layout, test := slices.Contains(names, "test_shader_layout.go"), slices.Contains(names, "test_shader_test.go")
+		if layout != (mode == gen.LayoutCompile) || test != (mode == gen.LayoutTest) {
+			t.Errorf("mode %v wrote %v", mode, names)
+		}
+		if out, err := genBuild(t, files); err != nil {
+			t.Fatalf("mode %v: generated package does not build: %v\n%s", mode, err, out)
+		}
+	}
+	files, _ := gen.Files(compile(t), gen.Options{Package: "p"})
+	for i := range files {
+		switch files[i].Name {
+		case "test_shader_layout.go":
+			// A field the shader puts 4 bytes later, and a size 4 bytes smaller, must each stop the build.
+			for _, edit := range [][2]string{{"unsafe.Offsetof(TestC{}.B) - 12", "unsafe.Offsetof(TestC{}.B) - 16"}, {"unsafe.Sizeof(TestC{}) - 96", "unsafe.Sizeof(TestC{}) - 100"}} {
+				if !bytes.Contains(files[i].Data, []byte(edit[0])) {
+					t.Fatalf("layout file lacks %q:\n%s", edit[0], files[i].Data)
+				}
+				bad := append([]gen.File(nil), files...)
+				bad[i].Data = bytes.Replace(files[i].Data, []byte(edit[0]), []byte(edit[1]), 1)
+				out, err := genBuild(t, bad)
+				if err == nil || !strings.Contains(out, "overflows") {
+					t.Errorf("a wrong layout (%s) built: err=%v\n%s", edit[1], err, out)
+				}
+			}
+		}
+	}
+}
+
+func TestMatrixAccessorsPanicOutsideTheMatrix(t *testing.T) {
+	files, _ := gen.Files(compile(t), gen.Options{Package: "p"})
+	src := string(files[0].Data)
+	if !strings.Contains(src, "it panics outside the matrix, as indexing a slice does") {
+		t.Error("the matrix accessors do not document their panic")
+	}
+}
+
+func TestPaddingTypesAreUnexported(t *testing.T) {
+	files, _ := gen.Files(compile(t), gen.Options{Package: "p"})
+	src := string(files[0].Data)
+	if !strings.Contains(src, "type testPadded0 struct") || strings.Contains(src, "TestPadded") {
+		t.Errorf("the array element wrapper is not unexported:\n%.800s", src)
 	}
 }

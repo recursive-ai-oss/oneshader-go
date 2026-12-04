@@ -1,6 +1,10 @@
 package syntax
 
-import "strings"
+import (
+	"strings"
+
+	"recursiveai.org/go/oneshader/diag"
+)
 
 // Node is any node of the syntax tree.
 type Node interface {
@@ -116,6 +120,8 @@ func (m Modifiers) Words() []string {
 type Unit struct {
 	node
 	Decls []Decl
+	// Diagnostics lists what the parser reported, in order. It is empty when ParseOptions.Bag was set.
+	Diagnostics []diag.Diagnostic
 }
 
 // Decl is a declaration: *FuncDecl, *StructDecl, *EnumDecl, *TypedefDecl, *NamespaceDecl, *CBufferDecl,

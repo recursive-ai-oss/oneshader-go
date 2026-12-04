@@ -24,7 +24,7 @@ func TestDiagnosticString(t *testing.T) {
 
 func TestCompileSuccess(t *testing.T) {
 	res, err := Compile([]byte("float4 main(float4 p : POSITION) : SV_Position { return p; }"))
-	if err != nil || !res.Success() || len(res.Unit.Decls) != 1 || len(res.Files) != 1 || res.Files[0] != "main.hlsl" {
+	if err != nil || !res.Success() || len(res.Files) != 1 || res.Files[0] != "main.hlsl" {
 		t.Fatalf("err=%v res=%+v", err, res)
 	}
 }
@@ -45,14 +45,14 @@ func TestCompileErrorsAreValues(t *testing.T) {
 
 func TestCompileDefinesAndIncludes(t *testing.T) {
 	fsys := fstest.MapFS{"inc/k.h": {Data: []byte("#define K 3\n")}}
-	src := []byte("#include \"k.h\"\n#if MODE == 2\nint a = K;\n#endif\n")
+	src := []byte("#include \"k.h\"\n#if MODE == 2\nint a = K;\n#else\nint a = ;\n#endif\n")
 	res, err := Compile(src, WithIncludeFS(fsys, "inc"), WithDefine("MODE", "2"))
-	if err != nil || len(res.Unit.Decls) != 1 || len(res.Files) != 2 {
+	if err != nil || len(res.Files) != 2 {
 		t.Fatalf("err=%v res=%+v", err, res)
 	}
 	res, _ = Compile(src, WithIncludeFS(fsys, "inc"), WithDefines(Define{Name: "MODE", Value: "1", HasValue: true}))
-	if len(res.Unit.Decls) != 0 {
-		t.Fatal("MODE==1 should drop the declaration")
+	if res.Success() {
+		t.Fatal("MODE==1 should take the broken branch")
 	}
 	// Without a resolver every include is an error that says so.
 	_, err = Compile(src)

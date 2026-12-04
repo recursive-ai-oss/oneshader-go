@@ -23,10 +23,10 @@ func (m *SpriteMatrix4x4ColFloat32) at(i, j int) int {
 	return j*4 + i
 }
 
-// At returns element (i, j), counting from zero; it panics outside the matrix.
+// At returns element (i, j), counting from zero; it panics outside the matrix, as indexing a slice does.
 func (m *SpriteMatrix4x4ColFloat32) At(i, j int) float32 { return m.raw[m.at(i, j)] }
 
-// Set stores element (i, j), counting from zero; it panics outside the matrix.
+// Set stores element (i, j), counting from zero; it panics outside the matrix, as indexing a slice does.
 func (m *SpriteMatrix4x4ColFloat32) Set(i, j int, v float32) { m.raw[m.at(i, j)] = v }
 
 // SpriteFrame mirrors Frame (64 bytes); its fields sit at the offsets the shader uses on every target.
@@ -47,38 +47,23 @@ type SpriteVSMainVertex struct {
 // SpriteVSMainVertexSize is the size of SpriteVSMainVertex in bytes.
 const SpriteVSMainVertexSize = 32
 
-// Binding constants of the ConstantBuffer Frame: Vulkan set 0 binding 0.
-const (
-	SpriteFrameSet     = 0
-	SpriteFrameBinding = 0
-	SpriteFrameCount   = 1
-	SpriteFrameKind    = shader.ConstantBuffer
-)
+// SpriteFrameBinding says where the ConstantBuffer Frame binds on each selected target (Vulkan set 0 binding 0). Treat it as read-only.
+var SpriteFrameBinding = shader.Resource{Name: "Frame", Kind: shader.ConstantBuffer, Count: 1, Stages: shader.StagesVertex, Slots: [shader.NumTargets]shader.Slot{shader.SPIRV: {Valid: true, Set: 0, Binding: 0}, shader.WGSL: {Valid: true, Set: 0, Binding: 0}}}
 
-// Binding constants of the SampledTexture Atlas: Vulkan set 0 binding 1.
-const (
-	SpriteAtlasSet     = 0
-	SpriteAtlasBinding = 1
-	SpriteAtlasCount   = 1
-	SpriteAtlasKind    = shader.SampledTexture
-)
+// SpriteAtlasBinding says where the SampledTexture Atlas binds on each selected target (Vulkan set 0 binding 1). Treat it as read-only.
+var SpriteAtlasBinding = shader.Resource{Name: "Atlas", Kind: shader.SampledTexture, Count: 1, Stages: shader.StagesPixel, Slots: [shader.NumTargets]shader.Slot{shader.SPIRV: {Valid: true, Set: 0, Binding: 1}, shader.WGSL: {Valid: true, Set: 0, Binding: 1}}}
 
-// Binding constants of the Sampler AtlasSampler: Vulkan set 0 binding 2.
-const (
-	SpriteAtlasSamplerSet     = 0
-	SpriteAtlasSamplerBinding = 2
-	SpriteAtlasSamplerCount   = 1
-	SpriteAtlasSamplerKind    = shader.Sampler
-)
+// SpriteAtlasSamplerBinding says where the Sampler AtlasSampler binds on each selected target (Vulkan set 0 binding 2). Treat it as read-only.
+var SpriteAtlasSamplerBinding = shader.Resource{Name: "AtlasSampler", Kind: shader.Sampler, Count: 1, Stages: shader.StagesPixel, Slots: [shader.NumTargets]shader.Slot{shader.SPIRV: {Valid: true, Set: 0, Binding: 2}, shader.WGSL: {Valid: true, Set: 0, Binding: 2}}}
 
 // SpriteBindings lists every resource of the shader in declaration order, with the stages that use each.
 var SpriteBindings = []shader.Resource{
-	{Name: "Frame", Kind: shader.ConstantBuffer, Count: 1, Stages: shader.StagesVertex, Slots: [shader.NumTargets]shader.Slot{shader.SPIRV: {Valid: true, Set: 0, Binding: 0}, shader.WGSL: {Valid: true, Set: 0, Binding: 0}}},
-	{Name: "Atlas", Kind: shader.SampledTexture, Count: 1, Stages: shader.StagesPixel, Slots: [shader.NumTargets]shader.Slot{shader.SPIRV: {Valid: true, Set: 0, Binding: 1}, shader.WGSL: {Valid: true, Set: 0, Binding: 1}}},
-	{Name: "AtlasSampler", Kind: shader.Sampler, Count: 1, Stages: shader.StagesPixel, Slots: [shader.NumTargets]shader.Slot{shader.SPIRV: {Valid: true, Set: 0, Binding: 2}, shader.WGSL: {Valid: true, Set: 0, Binding: 2}}},
+	SpriteFrameBinding,
+	SpriteAtlasBinding,
+	SpriteAtlasSamplerBinding,
 }
 
-// SpriteReflectionJSON is the shader's reflection as the JSON document Reflection.MarshalJSON writes; read it with json.Unmarshal into a oneshader.Reflection.
+// SpriteReflectionJSON is the shader's reflection as the JSON document Reflection.AppendJSON writes; read it with json.Unmarshal into a oneshader.Reflection.
 var SpriteReflectionJSON = genSpriteBlob0
 
 // SpriteVSMain is the vertex entry point VSMain with its compiled code and interface.

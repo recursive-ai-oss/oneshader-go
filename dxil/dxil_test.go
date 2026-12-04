@@ -57,7 +57,7 @@ func TestModules(t *testing.T) {
 	for _, c := range modCases {
 		t.Run(c.name, func(t *testing.T) {
 			m := c.build(newTB(t))
-			data, err := emitOne(m, dxil.Options{Enable16: true})
+			data, err := emitOne(m, dxil.Options{Enable16BitTypes: true})
 			if why, ok := refused[c.name]; ok {
 				if !errors.Is(err, dxil.ErrUnsupported) {
 					t.Fatalf("expected a refusal (%s), got %v", why.why, err)
@@ -70,14 +70,14 @@ func TestModules(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			again, err := emitOne(c.build(newTB(t)), dxil.Options{Enable16: true})
+			again, err := emitOne(c.build(newTB(t)), dxil.Options{Enable16BitTypes: true})
 			if err != nil || !bytes.Equal(data, again) {
 				t.Fatalf("output is not deterministic (%v)", err)
 			}
 			validate(t, c.name, data)
 			// The same module at shader model 6.6, where every resource handle comes from
 			// CreateHandleFromBinding and AnnotateHandle.
-			sm66, err := emitOne(c.build(newTB(t)), dxil.Options{Enable16: true, ShaderModel: 6})
+			sm66, err := emitOne(c.build(newTB(t)), dxil.Options{Enable16BitTypes: true, ShaderModel: 6})
 			if err != nil {
 				t.Fatalf("shader model 6.6: %v", err)
 			}
@@ -141,7 +141,7 @@ func TestConstantBufferLoadsAreRows(t *testing.T) {
 		if _, skip := refused[c.name]; skip {
 			continue
 		}
-		data, err := emitOne(c.build(newTB(t)), dxil.Options{Enable16: true})
+		data, err := emitOne(c.build(newTB(t)), dxil.Options{Enable16BitTypes: true})
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}
@@ -171,7 +171,7 @@ func TestUnusedLoadsAreDropped(t *testing.T) {
 		if c.name != "struct_copy_dead_loads" {
 			continue
 		}
-		data, err := emitOne(c.build(newTB(t)), dxil.Options{Enable16: true})
+		data, err := emitOne(c.build(newTB(t)), dxil.Options{Enable16BitTypes: true})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -100,7 +100,7 @@ func TestCompileFSAndFileContextCancelled(t *testing.T) {
 }
 
 func TestCacheCompileStopsWithContext(t *testing.T) {
-	c, _ := NewCache(4)
+	c := NewCache(4)
 	src := ctxBigSource(40000)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
@@ -158,12 +158,12 @@ func TestBlobTextAndWriteTo(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := res.Blobs[0]
-	if !strings.Contains(b.Text(), "@compute") {
-		t.Fatalf("WGSL text: %q", b.Text())
+	if !strings.Contains(string(b.Data), "@compute") {
+		t.Fatalf("WGSL text: %q", string(b.Data))
 	}
 	var sb strings.Builder
 	n, err := b.WriteTo(&sb)
-	if err != nil || int(n) != len(b.Data) || sb.String() != b.Text() {
+	if err != nil || int(n) != len(b.Data) || sb.String() != string(b.Data) {
 		t.Fatalf("WriteTo: %d %v", n, err)
 	}
 }

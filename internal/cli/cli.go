@@ -21,7 +21,7 @@ type Env struct {
 	Getenv func(string) string
 	// Context ends compiles early (the command wires it to an interrupt); the default never ends.
 	Context context.Context
-	// Version is printed by --version; the default is oneshader.Version.
+	// Version is printed by --version; the default is oneshader.Version().
 	Version string
 }
 
@@ -36,7 +36,7 @@ func (e *Env) fill() {
 		e.Getenv = os.Getenv
 	}
 	if e.Version == "" {
-		e.Version = oneshader.Version
+		e.Version = oneshader.Version()
 	}
 }
 
@@ -67,10 +67,15 @@ func cliErrorf(env *Env, format string, args ...any) int {
 	return ExitUsage
 }
 
-// splitList splits a list written with ';' or ',' between items, dropping empty items.
-func splitList(s string) []string {
+// splitList splits a comma-separated list, dropping empty items.
+func splitList(s string) []string { return splitOn(s, false) }
+
+// splitTargets splits a target list, which also accepts ';' between items as earlier versions wrote it.
+func splitTargets(s string) []string { return splitOn(s, true) }
+
+func splitOn(s string, semicolon bool) []string {
 	var out []string
-	for _, p := range strings.FieldsFunc(s, func(r rune) bool { return r == ';' || r == ',' }) {
+	for _, p := range strings.FieldsFunc(s, func(r rune) bool { return r == ',' || semicolon && r == ';' }) {
 		if p = strings.TrimSpace(p); p != "" {
 			out = append(out, p)
 		}

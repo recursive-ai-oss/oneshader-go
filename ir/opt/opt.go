@@ -185,20 +185,20 @@ func Run(m *ir.Module, o Options) (Stats, error) {
 	return st, nil
 }
 
-// Optimize optimizes a copy of m and returns it, leaving m untouched. When the optimizer fails it
-// returns m itself together with the error, so a caller can fall back to the unoptimized module.
+// Optimize optimizes a copy of m and returns it, leaving m untouched. When the optimizer fails it returns
+// a nil module and the error; the caller still has m, which is what to fall back to.
 func Optimize(m *ir.Module, o Options) (*ir.Module, Stats, error) {
 	data, err := ir.Encode(m)
 	if err != nil {
-		return m, Stats{}, fmt.Errorf("%w: %w", ErrInvalidInput, err)
+		return nil, Stats{}, fmt.Errorf("%w: %w", ErrInvalidInput, err)
 	}
 	c, err := ir.Decode(data)
 	if err != nil {
-		return m, Stats{}, err
+		return nil, Stats{}, err
 	}
 	st, err := Run(c, o)
 	if err != nil {
-		return m, st, err
+		return nil, st, err
 	}
 	return c, st, nil
 }

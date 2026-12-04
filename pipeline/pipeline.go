@@ -6,6 +6,11 @@
 // or (NewUnion) any number of entry points that share one layout, and converts the result with Vulkan, Metal,
 // WebGPU and Bindings. Conflicts come back as *Error values, never as panics.
 //
+// The numbers the layouts carry for a graphics API (descriptor types, stage and binding flags, vertex format
+// numbers) are the API's own, copied from its registry or header; a test pins every one of them. The string
+// enums of the WebGPU layouts (BufferType, SampleType, SamplerType, StorageAccess, ViewDimension) are
+// WebGPU's own spellings, so a layout goes into a bind group layout descriptor unchanged.
+//
 // Entry layouts come from a compiler's reflection (oneshader.Reflection.EntryLayout) or from the code that
 // the oneshader command generates, so a program that only loads compiled shaders never imports the compiler.
 // The package imports only the standard library and package shader.
@@ -75,7 +80,9 @@ func errf(k ErrorKind, format string, a ...any) *Error {
 	return &Error{Kind: k, Message: fmt.Sprintf(format, a...)}
 }
 
-// Slot is a Vulkan descriptor slot, which WebGPU shares (group = Set).
+// Slot is a Vulkan descriptor slot, which WebGPU shares (group = Set). The compiler's reflection has a Slot
+// that names its target (oneshader.Slot), and package shader one per target for generated code
+// (shader.Slot); this one is the Vulkan slot alone, which is what a layout is keyed by.
 type Slot struct{ Set, Binding uint32 }
 
 // Dimension is the dimension of a texture resource.
@@ -132,7 +139,11 @@ func (t TexelKind) String() string {
 	return "None"
 }
 
-// Resource is one binding of an entry point or of a merged layout.
+// Resource is one binding of an entry point or of a merged layout. It is the resource as a layout needs it:
+// flattened to the Vulkan slot, with the texture dimension and texel kind that bind group layouts ask for.
+// Package shader has a Resource too (what generated code lists, with a slot for every target) and the
+// compiler's reflection another (with the HLSL type and the buffer's byte layout); EntryLayout builds this
+// one from either.
 type Resource struct {
 	Name string
 	Kind shader.ResourceKind
@@ -169,7 +180,10 @@ type PushMember struct {
 	Type         string
 }
 
-// PushBlock is a push-constant block.
+// PushBlock is a push-constant block of an entry point, as the layouts need it: its size and the leaves of
+// its type, so that blocks of several entry points can be checked for sharing one range. Package shader has
+// a PushBlock for generated code that says where each target delivers the block, and the compiler's
+// reflection has the full layout.
 type PushBlock struct {
 	Name   string
 	Size   uint32
@@ -208,7 +222,8 @@ func (t SpecType) String() string {
 	return "Float"
 }
 
-// SpecConstant is a specialization constant an entry point reads.
+// SpecConstant is a specialization constant an entry point reads, with what a pipeline needs to give it a
+// value. The compiler's reflection lists the same constants with their slot on every target.
 type SpecConstant struct {
 	Name string
 	ID   uint32

@@ -9,12 +9,14 @@ const (
 	OpInvalid Op = iota
 
 	// Memory.
+
 	OpAlloca      // -> ptr(function, T); Ty is the pointer type
 	OpLoad        // ptr -> plain pointee
 	OpStore       // ptr, value
 	OpAccessChain // ptr, index... -> ptr
 
 	// Arithmetic.
+
 	OpAdd
 	OpSub
 	OpMul // also vector*scalar and matrix*scalar, in either order
@@ -41,6 +43,7 @@ const (
 	OpAll
 
 	// Conversions and composites.
+
 	OpConvert    // numeric or bool conversion; Ty is the destination
 	OpBitcast    // same size reinterpretation; Ty is the destination
 	OpConstruct  // Ty from scalars, vectors, rows or elements; one scalar splats a vector or cooperative matrix
@@ -51,11 +54,13 @@ const (
 	OpShuffle    // a, b, Imm = component indices (-1 undefined)
 
 	// Calls.
+
 	OpCall       // Callee, args
 	OpIntrinsic  // Kind = Intrinsic, args
 	OpDerivative // Kind = Deriv, value
 
 	// Atomics and barriers.
+
 	OpAtomic       // Kind = AtomicKind, ptr, value
 	OpAtomicCompEx // ptr, comparand, value
 	OpAtomicLoad   // ptr
@@ -63,9 +68,11 @@ const (
 	OpBarrier      // Imm[0] = BarrierFlags
 
 	// Wave.
+
 	OpWave // Kind = WaveKind, args
 
 	// Textures; resource operands are pointers.
+
 	OpTexSample        // tex, sampler, coord; Imm = texel offset
 	OpTexSampleBias    // tex, sampler, coord, bias
 	OpTexSampleLevel   // tex, sampler, coord, level
@@ -80,12 +87,14 @@ const (
 	OpTexQuerySamples  // tex -> u32
 
 	// Cooperative matrices.
+
 	OpCoopLoad   // ptr to element, stride; Imm[0] = 0 row-major, 1 column-major; Ty = coop
 	OpCoopStore  // ptr, matrix, stride; Imm[0] layout
 	OpCoopMulAdd // a, b, c
 	OpCoopLength // matrix -> u32
 
 	// Terminators and SSA.
+
 	OpPhi // Args[i] arrives from Targets[i]
 	OpBr
 	OpCondBr // cond; Targets = [then, else]
@@ -94,7 +103,7 @@ const (
 	OpKill
 	OpUnreachable
 
-	// Appended after the first release of the opcode numbering.
+	// OpTexGatherCmp and the opcodes after it were appended after the first release of the opcode numbering.
 	OpTexGatherCmp    // tex, sampler, coord, reference; Imm[0] = 0, then offset
 	OpTexQueryLod     // tex, sampler, coord -> vec2 f32: clamped and unclamped level of detail
 	OpTexAtomic       // Kind = AtomicKind; storage image, coord, value -> original value
@@ -310,7 +319,7 @@ const (
 	QuadSwapDiagonal
 	QuadReadLaneAt // value, lane (constant 0..3)
 
-	// Partitioned subgroup operations (appended after the first release): the second operand of the multi-prefix forms is the
+	// WaveMatch and the partitioned subgroup operations after it were appended after the first release: the second operand of the multi-prefix forms is the
 	// partition mask, a vec(u32,4) such as WaveMatch returns.
 	WaveMatch                // value -> vec(u32,4): the lanes holding an equal value
 	WaveMultiPrefixSum       // value, mask

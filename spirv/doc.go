@@ -17,4 +17,8 @@
 //     Uniform, StorageBuffer or PushConstant class.
 //   - An entry point that uses a cooperative matrix puts the module on the Vulkan memory model; the
 //     module has one memory model, so every entry point emitted with it shares it.
+//
+// Emit reads the module and changes nothing in it, so one verified module may be emitted by several
+// goroutines at once (also by different back ends), as long as nobody modifies it meanwhile. The output
+// depends only on the module and the Options.
 package spirv

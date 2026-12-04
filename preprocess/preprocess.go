@@ -7,6 +7,7 @@
 package preprocess
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"strconv"
@@ -16,9 +17,6 @@ import (
 	"recursiveai.org/go/oneshader/internal/core"
 	"recursiveai.org/go/oneshader/syntax"
 )
-
-// Bag collects diagnostics.
-type Bag = diag.Bag
 
 // Limits bounds what untrusted source can make the preprocessor do. A zero field means its default, and
 // limits cannot be switched off. A negative field also means the default, except MaxIncludeCount and
@@ -68,6 +66,9 @@ func (l Limits) withDefaults() Limits {
 	return l
 }
 
+// NoSPIRV is the SPIRVMinor value of a compile that does not target SPIR-V.
+const NoSPIRV = -1
+
 // Define is a macro defined before the first line of the source, as a -D option does.
 type Define struct {
 	// Name is the macro name; "F(x)" defines a function-like macro.
@@ -87,10 +88,16 @@ type Options struct {
 	// TargetProfile, such as "cs_6_6", defines __SHADER_TARGET_STAGE, __SHADER_TARGET_MAJOR and
 	// __SHADER_TARGET_MINOR. A profile that does not parse defines none of them.
 	TargetProfile string
-	// SPIRV defines __spirv__ and __SPIRV_MAJOR_VERSION__ (1); SPIRVMinor is the value of
-	// __SPIRV_MINOR_VERSION__.
-	SPIRV      bool
+	// SPIRVMinor is the minor version of the SPIR-V 1.x module the compile targets, the value of
+	// __SPIRV_MINOR_VERSION__; it also defines __spirv__ and __SPIRV_MAJOR_VERSION__ (1). The zero value is
+	// SPIR-V 1.0, a SPIR-V compile like any other; NoSPIRV (any negative value) defines none of the three.
 	SPIRVMinor int
+	// Bag, when set, receives the diagnostics so that several phases can share one error cap; Result.Diagnostics
+	// is then empty.
+	Bag *diag.Bag
+	// Context ends the run early when it is done (Result.Stopped is then true). Nil never stops. Ignored
+	// when Bag is set: the bag's own Context applies.
+	Context context.Context
 	// Resolver finds #include files. With nil every #include is reported as not found.
 	Resolver IncludeResolver
 	// Limits bounds the run; zero fields take their defaults.
@@ -107,7 +114,11 @@ type Result struct {
 	// Sources holds the bytes of every file in Files, by name; it shares the caller's and the resolver's
 	// slices rather than copying them.
 	Sources map[string][]byte
-	// Stopped is true when a limit ended the run early; Tokens then holds what was produced so far.
+	// Diagnostics lists what the run reported, in order. It is empty when Options.Bag is set: the
+	// diagnostics are then in that bag.
+	Diagnostics []diag.Diagnostic
+	// Stopped is true when a limit or the Options.Context ended the run early; Tokens then holds what was
+	// produced so far.
 	Stopped bool
 }
 
@@ -147,7 +158,7 @@ type fileCtx struct {
 type pre struct {
 	opts    Options
 	lim     Limits
-	bag     *Bag
+	bag     *diag.Bag
 	macros  map[string]*macro
 	files   []*fileCtx
 	seen    map[string]bool
@@ -160,15 +171,19 @@ type pre struct {
 	stopped bool
 }
 
-// Preprocess runs the preprocessor over src, which is the file named file. Diagnostics go to bag (nil
-// allowed). It does not fail: errors are diagnostics and the output holds everything that could be read.
-func Preprocess(file string, src []byte, opts *Options, bag *Bag) *Result {
+// Preprocess runs the preprocessor over src, which is the file named file. opts may be nil. It does not
+// fail: errors are diagnostics in Result.Diagnostics (or in Options.Bag) and the output holds everything
+// that could be read.
+func Preprocess(file string, src []byte, opts *Options) *Result {
 	var o Options
 	if opts != nil {
 		o = *opts
 	}
-	if bag == nil {
+	bag := o.Bag
+	own := bag == nil
+	if own {
 		bag = diag.NewBag(o.Limits.MaxErrors)
+		bag.Context = o.Context
 	}
 	pp := &pre{opts: o, lim: o.Limits.withDefaults(), bag: bag, macros: map[string]*macro{},
 		seen: map[string]bool{file: true}, onceSet: map[string]bool{}, order: []string{file},
@@ -176,7 +191,11 @@ func Preprocess(file string, src []byte, opts *Options, bag *Bag) *Result {
 	pp.predefine()
 	pp.files = []*fileCtx{{path: file, lex: syntax.NewLexer(file, src, bag), fileName: file}}
 	pp.run()
-	return &Result{Tokens: pp.out, Files: pp.order, Sources: pp.sources, Stopped: pp.stopped}
+	r := &Result{Tokens: pp.out, Files: pp.order, Sources: pp.sources, Stopped: pp.stopped || bag.Stopped()}
+	if own {
+		r.Diagnostics = bag.Items
+	}
+	return r
 }
 
 func (pp *pre) report(sev diag.Severity, code diag.Code, msg string, sp diag.Span) {
@@ -210,7 +229,7 @@ func (pp *pre) predefine() {
 		pp.defineText("__SHADER_TARGET_MAJOR", strconv.Itoa(major))
 		pp.defineText("__SHADER_TARGET_MINOR", strconv.Itoa(minor))
 	}
-	if pp.opts.SPIRV {
+	if pp.opts.SPIRVMinor >= 0 {
 		pp.defineText("__spirv__", "1")
 		pp.defineText("__SPIRV_MAJOR_VERSION__", "1")
 		pp.defineText("__SPIRV_MINOR_VERSION__", strconv.Itoa(pp.opts.SPIRVMinor))

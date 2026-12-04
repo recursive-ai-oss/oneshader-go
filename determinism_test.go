@@ -57,8 +57,8 @@ func TestDeterministicOutput(t *testing.T) {
 			}
 		}
 		if a.Reflection != nil && b.Reflection != nil {
-			ja, _ := a.Reflection.MarshalJSON()
-			jb, _ := b.Reflection.MarshalJSON()
+			ja := a.Reflection.AppendJSON(nil)
+			jb := b.Reflection.AppendJSON(nil)
 			if !bytes.Equal(ja, jb) {
 				t.Errorf("%s: reflection differs between runs", s.name)
 			}

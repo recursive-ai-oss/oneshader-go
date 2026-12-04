@@ -69,8 +69,8 @@ type Options struct {
 	// version that has every feature the shader uses; a version too low for the shader is an error (code
 	// CodeInvalid) naming the feature that needs more. Versions above 8 are an error.
 	ShaderModel int
-	// Enable16 allows native 16-bit types (shader model 6.2).
-	Enable16 bool
+	// Enable16BitTypes allows native 16-bit types (shader model 6.2); it is the same switch as layout.Options.Enable16BitTypes and the root WithEnable16BitTypes.
+	Enable16BitTypes bool
 	// DropNames leaves the names of groupshared and other module-level variables out of the container.
 	// Entry points, resources and types keep theirs, which the DXIL metadata needs. The zero value keeps
 	// every name.

@@ -6,8 +6,8 @@ import (
 	"recursiveai.org/go/oneshader/syntax"
 )
 
-func ExampleLex() {
-	for _, t := range syntax.Lex("a.hlsl", []byte("x += 1.5f;"), nil) {
+func ExampleLexer_Tokens() {
+	for _, t := range syntax.NewLexer("a.hlsl", []byte("x += 1.5f;"), nil).Tokens() {
 		fmt.Println(t.Kind, t.Text, t.Span.Line, t.Span.Column)
 	}
 	// Output:
@@ -19,8 +19,8 @@ func ExampleLex() {
 }
 
 func ExampleParse() {
-	toks := syntax.Lex("a.hlsl", []byte("struct S { float a; };\nvoid f() {}\n"), nil)
-	u := syntax.Parse(toks, nil, 0)
+	toks := syntax.NewLexer("a.hlsl", []byte("struct S { float a; };\nvoid f() {}\n"), nil).Tokens()
+	u := syntax.Parse(toks, nil)
 	for _, d := range u.Decls {
 		switch d := d.(type) {
 		case *syntax.StructDecl:

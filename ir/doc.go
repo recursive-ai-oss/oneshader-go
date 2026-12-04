@@ -42,6 +42,23 @@
 //     1 specialization constant, 2 parameter, 3 global and 4 instruction (numbered in block order,
 //     forward references allowed for phi nodes).
 //
+// # Compatibility
+//
+// The binary form is the interchange format between the compiler and the programs that run its output, so
+// it is versioned and kept readable: Decode reads every version this library has written (currently 1 and
+// 2), a module encoded by one release decodes in every later release, and a version this library does not
+// know is ErrVersion. A new version is only ever introduced by a release that still reads the old ones.
+// The text form written by Print is for people and tests: it is stable within a release but is not an
+// interchange format.
+//
+// # Errors
+//
+// Decode returns a *DecodeError, which satisfies errors.Is(err, ErrFormat), or ErrVersion, or the verifier's
+// error. Verify returns a *VerifyError that lists every problem it found, in module order, up to a cap
+// (Truncated says there were more), and satisfies errors.Is(err, ErrTooLarge) for a module over the Limits.
+// Parse returns the first problem as a *ParseError with its line. A Builder records the first error it meets
+// (see Builder.Err), ErrBudget when the instruction budget runs out.
+//
 // Decode treats its input as untrusted: each count is checked against the remaining bytes and the
 // Limits before anything is allocated, nothing recurses on the data, and any failure is a *DecodeError
 // (errors.Is(err, ErrFormat)), ErrVersion for a newer version, or the verifier's error.

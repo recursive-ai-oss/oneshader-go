@@ -24,7 +24,8 @@ const (
 	DescriptorMutable DescriptorType = 1000351000
 )
 
-// StageFlags is a VkShaderStageFlags value.
+// StageFlags is a VkShaderStageFlags value; package shader has the
+// stage-set type the compiler uses.
 type StageFlags uint32
 
 // Vulkan shader stage bits.
@@ -34,7 +35,9 @@ const (
 	StageFlagCompute  StageFlags = 0x20
 )
 
-// Descriptor binding flag bits (VkDescriptorBindingFlagBits) and set layout flags.
+// Descriptor binding flag bits (VkDescriptorBindingFlagBits) and the descriptor set layout creation flag
+// VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT (Vulkan 1.3, descriptor indexing
+// feature).
 const (
 	BindingUpdateAfterBind         uint32 = 0x1
 	BindingPartiallyBound          uint32 = 0x4

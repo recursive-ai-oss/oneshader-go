@@ -17,12 +17,12 @@ const CodeTooManyVariants diag.Code = "OSH0905"
 // DefaultMaxVariants is the number of variants one shader may have unless the caller raises the limit.
 const DefaultMaxVariants = 64
 
-// ParseAxes reads "ALPHA_TEST;LIGHTING=NONE|LAMBERT|PBR": a bare name is a flag, NAME=A|B|C a choice. Names
+// ParseAxes reads the comma-separated list "ALPHA_TEST,LIGHTING=NONE|LAMBERT|PBR": a bare name is a flag, NAME=A|B|C a choice. Names
 // and values are letters, digits and "_".
 func ParseAxes(s string) ([]Axis, error) {
 	var axes []Axis
 	seen := map[string]bool{}
-	for _, item := range strings.Split(s, ";") {
+	for _, item := range strings.Split(s, ",") {
 		item = strings.TrimSpace(item)
 		if item == "" {
 			continue
@@ -44,7 +44,7 @@ func ParseAxes(s string) ([]Axis, error) {
 		axes = append(axes, ax)
 	}
 	if len(axes) == 0 {
-		return nil, errf(CodeBadAxes, "the axes list is empty; write NAME for a flag or NAME=A|B|C for a choice, separated by ';'")
+		return nil, errf(CodeBadAxes, "the axes list is empty; write NAME for a flag or NAME=A|B|C for a choice, separated by ','")
 	}
 	return axes, nil
 }
@@ -286,6 +286,5 @@ var _ = oneshader.TargetSPIRV
 
 // reflectionDoc is the reflection JSON document with its final newline, the bytes every consumer embeds or writes.
 func reflectionDoc(r *oneshader.Reflection) []byte {
-	b, _ := r.MarshalJSON()
-	return append(b, 0x0a)
+	return append(r.AppendJSON(nil), 0x0a)
 }

@@ -152,7 +152,7 @@ func (g *generator) vertexFields(ep *oneshader.EntryPoint) ([]field, uint32, err
 		if i := strings.LastIndexByte(name, '.'); i >= 0 {
 			name = name[i+1:]
 		}
-		ty := vertexGo(v.Format, v.Offset)
+		ty := vertexGo(string(v.Format), v.Offset)
 		gn := fieldName(name)
 		if prev, ok := used[gn]; ok {
 			return nil, 0, errf(CodeNameClash, "vertex inputs %s and %s both become the Go field %s; rename one", prev, name, gn)
@@ -395,7 +395,7 @@ func (g *generator) entryLit(u unit, ep *oneshader.EntryPoint) string {
 		var attrs []string
 		for _, v := range ep.Inputs {
 			if v.BuiltIn == oneshader.BuiltInNone && v.Location >= 0 {
-				attrs = append(attrs, fmt.Sprintf("{Location: %d, Format: %q, Offset: %d}", v.Location, vertexFormatName(v.Format), v.Offset))
+				attrs = append(attrs, fmt.Sprintf("{Location: %d, Format: %q, Offset: %d}", v.Location, vertexFormatName(string(v.Format)), v.Offset))
 			}
 		}
 		if len(attrs) > 0 {
@@ -452,49 +452,17 @@ func resourcesLit(r *oneshader.Reflection) string {
 // emitUnit writes the consts and entries of a single-file compile.
 func (g *generator) emitUnit(u unit, _ int, _ bool) error {
 	r := u.res.Reflection
-	// Resources.
+	// Resources: one shader.Resource per resource, which says where every selected target binds it.
+	var resVars []string
 	for i := range r.Resources {
 		res := &r.Resources[i]
-		vk := vkSlot(res.Slots)
-		id, err := g.ident(res.Name+"Set", "the binding of "+res.Name)
+		id, err := g.ident(res.Name+"Binding", "the binding of "+res.Name)
 		if err != nil {
 			return fileErr(r.SourceName, err)
 		}
-		_ = id
-		for _, s := range []string{"Binding", "Count", "Kind"} {
-			if _, err := g.ident(res.Name+s, "the binding of "+res.Name); err != nil {
-				return fileErr(r.SourceName, err)
-			}
-		}
-		g.w("// Binding constants of the %s %s: Vulkan set %d binding %d.\nconst (\n", res.Kind, res.Name, vk.Set, vk.Binding)
-		g.w("\t%sSet = %d\n\t%sBinding = %d\n\t%sCount = %d\n\t%sKind = %s\n", g.class+res.Name, vk.Set, g.class+res.Name, vk.Binding, g.class+res.Name, res.Count, g.class+res.Name, kindConst(res.Kind))
-		if m, ok := slotOf(res.Slots, oneshader.TargetMSL); ok {
-			if _, err := g.ident(res.Name+"MSLIndex", "the binding of "+res.Name); err != nil {
-				return fileErr(r.SourceName, err)
-			}
-			g.w("\t%sMSLIndex = %d\n", g.class+res.Name, m.Binding)
-		}
-		if d, ok := slotOf(res.Slots, oneshader.TargetDXIL); ok {
-			for _, s := range []string{"DXILSpace", "DXILRegister"} {
-				if _, err := g.ident(res.Name+s, "the binding of "+res.Name); err != nil {
-					return fileErr(r.SourceName, err)
-				}
-			}
-			g.w("\t%sDXILSpace = %d\n\t%sDXILRegister = %d\n", g.class+res.Name, d.Set, g.class+res.Name, d.Binding)
-		}
-		if len(res.CounterSlots) > 0 {
-			if _, err := g.ident(res.Name+"CounterBinding", "the counter of "+res.Name); err != nil {
-				return fileErr(r.SourceName, err)
-			}
-			g.w("\t%sCounterBinding = %d\n", g.class+res.Name, vkSlot(res.CounterSlots).Binding)
-			if m, ok := slotOf(res.CounterSlots, oneshader.TargetMSL); ok {
-				if _, err := g.ident(res.Name+"MSLCounterIndex", "the counter of "+res.Name); err != nil {
-					return fileErr(r.SourceName, err)
-				}
-				g.w("\t%sMSLCounterIndex = %d\n", g.class+res.Name, m.Binding)
-			}
-		}
-		g.w(")\n\n")
+		resVars = append(resVars, id)
+		vk := vkSlot(res.Slots)
+		g.w("// %s says where the %s %s binds on each selected target (Vulkan set %d binding %d). Treat it as read-only.\nvar %s = shader.Resource%s\n\n", id, res.Kind, res.Name, vk.Set, vk.Binding, id, resourceLit(res, res.Stages))
 	}
 	bn, err := g.ident("Bindings", "the resource list")
 	if err != nil {
@@ -503,13 +471,13 @@ func (g *generator) emitUnit(u unit, _ int, _ bool) error {
 	if len(r.Resources) == 0 {
 		g.w("// %s lists every resource of the shader; this shader has none.\nvar %s []shader.Resource\n\n", bn, bn)
 	} else {
-		g.w("// %s lists every resource of the shader in declaration order, with the stages that use each.\nvar %s = []shader.Resource{\n\t%s,\n}\n\n", bn, bn, resourcesLit(r))
+		g.w("// %s lists every resource of the shader in declaration order, with the stages that use each.\nvar %s = []shader.Resource{\n\t%s,\n}\n\n", bn, bn, strings.Join(resVars, ",\n\t"))
 	}
 	rn, err := g.ident("ReflectionJSON", "the embedded reflection")
 	if err != nil {
 		return fileErr(r.SourceName, err)
 	}
-	g.w("// %s is the shader's reflection as the JSON document Reflection.MarshalJSON writes; read it with json.Unmarshal into a oneshader.Reflection.\nvar %s = %s\n\n", rn, rn, g.embedData(g.stem+"_reflection.json", reflectionDoc(r)))
+	g.w("// %s is the shader's reflection as the JSON document Reflection.AppendJSON writes; read it with json.Unmarshal into a oneshader.Reflection.\nvar %s = %s\n\n", rn, rn, g.embedData(g.stem+"_reflection.json", reflectionDoc(r)))
 	// Push constants.
 	for i := range r.PushConstants {
 		p := &r.PushConstants[i]
@@ -561,10 +529,36 @@ func (g *generator) files() []File {
 	}
 	main := formatGo(src.Bytes())
 	out := []File{{Name: g.stem + "_shader.go", Data: main}}
-	out = append(out, File{Name: g.stem + "_shader_test.go", Data: formatGo([]byte(g.testSource()))})
+	switch g.o.LayoutChecks {
+	case LayoutCompile:
+		// A file of no checks would import unsafe without using it.
+		if len(g.checks) == 0 {
+			break
+		}
+		out = append(out, File{Name: g.stem + "_shader_layout.go", Data: formatGo([]byte(g.layoutSource()))})
+	case LayoutTest:
+		out = append(out, File{Name: g.stem + "_shader_test.go", Data: formatGo([]byte(g.testSource()))})
+	}
 	blobs := append([]File(nil), g.blobs...)
 	sort.SliceStable(blobs, func(i, j int) bool { return false })
 	return append(out, blobs...)
+}
+
+// layoutSource is the file of compile-time layout checks. Every constant is a difference between what the shader
+// demands and what Go laid out; an unsigned constant that would be negative does not compile, so a wrong size or
+// offset stops the build at that line. Only unsafe.Sizeof and unsafe.Offsetof of constant expressions are used.
+func (g *generator) layoutSource() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "// Code generated by oneshader. DO NOT EDIT.\n\npackage %s\n\nimport \"unsafe\"\n\n", g.o.Package)
+	b.WriteString("// Each constant below is the difference between a size or offset the shader's byte layout demands and the one Go\n// gave the generated struct. The build stops at a line whose difference would be negative, in either direction.\nconst (\n")
+	for _, c := range g.checks {
+		fmt.Fprintf(&b, "\t_ = unsafe.Sizeof(%s{}) - %d\n\t_ = %d - unsafe.Sizeof(%s{})\n", c.typ, c.size, c.size, c.typ)
+		for _, f := range c.fields {
+			fmt.Fprintf(&b, "\t_ = unsafe.Offsetof(%s{}.%s) - %d\n\t_ = %d - unsafe.Offsetof(%s{}.%s)\n", c.typ, f.name, f.offset, f.offset, c.typ, f.name)
+		}
+	}
+	b.WriteString(")\n")
+	return b.String()
 }
 
 func (g *generator) testSource() string {

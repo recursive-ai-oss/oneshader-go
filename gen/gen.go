@@ -3,7 +3,9 @@
 // entry points as shader.Entry values; and the compiled blobs, embedded with go:embed.
 //
 // Output is deterministic: the same compile result and options give the same bytes. Generated code imports
-// only the standard library and recursiveai.org/go/oneshader/shader, and never imports unsafe.
+// only the standard library and recursiveai.org/go/oneshader/shader. Its layout checks (Options.LayoutChecks)
+// are constant expressions over unsafe.Sizeof and unsafe.Offsetof, in a file of their own that imports unsafe
+// and uses no pointer.
 package gen
 
 import (
@@ -14,7 +16,7 @@ import (
 	"recursiveai.org/go/oneshader/diag"
 )
 
-// Options controls what Generate writes.
+// Options controls what Files writes.
 type Options struct {
 	// Package is the Go package clause of the generated files. It is required.
 	Package string
@@ -29,8 +31,51 @@ type Options struct {
 	// the source file's name without its directory and extension.
 	Stem string
 	// Variants, when set, generates one set of blobs per variant and a lookup table, instead of the
-	// single compile result passed to Generate.
+	// single compile result passed to Files.
 	Variants *Variants
+	// LayoutChecks says how the generated structs are checked against the shader's byte layout. The zero
+	// value is LayoutCompile.
+	LayoutChecks LayoutChecks
+}
+
+// LayoutChecks selects how generated structs are checked against the byte layout the shader demands.
+type LayoutChecks uint8
+
+// Layout check modes.
+const (
+	// LayoutCompile (the default) writes <stem>_shader_layout.go, constant assertions on unsafe.Sizeof and
+	// unsafe.Offsetof that stop the build of the generated package when a struct is not laid out as the shader
+	// demands. The file imports unsafe, for constants only.
+	LayoutCompile LayoutChecks = iota
+	// LayoutTest writes <stem>_shader_test.go instead, a test that checks the same sizes and offsets through
+	// reflect, so the generated package imports no unsafe.
+	LayoutTest
+	// LayoutNone writes neither.
+	LayoutNone
+)
+
+// ParseLayoutChecks returns the mode spelled "compile", "test" or "none".
+func ParseLayoutChecks(s string) (LayoutChecks, bool) {
+	switch s {
+	case "compile":
+		return LayoutCompile, true
+	case "test":
+		return LayoutTest, true
+	case "none":
+		return LayoutNone, true
+	}
+	return 0, false
+}
+
+// String returns the spelling ParseLayoutChecks reads.
+func (c LayoutChecks) String() string {
+	switch c {
+	case LayoutTest:
+		return "test"
+	case LayoutNone:
+		return "none"
+	}
+	return "compile"
 }
 
 // Axis is one dimension of a variant matrix: a flag when Choices is empty, otherwise a choice among
@@ -89,18 +134,8 @@ func errf(code diag.Code, format string, args ...any) error {
 	return &Error{Code: code, Message: fmt.Sprintf(format, args...)}
 }
 
-// Generate returns the Go source file for a compiled shader. Use Files for the test file and the blobs that
-// the source embeds.
-func Generate(r *oneshader.Result, o Options) ([]byte, error) {
-	fs, err := Files(r, o)
-	if err != nil {
-		return nil, err
-	}
-	return fs[0].Data, nil
-}
-
-// Files returns every file the bindings consist of: the Go source first, then its test, then the blobs it
-// embeds, in a fixed order.
+// Files returns every file the bindings consist of: the Go source first, then the layout checks or the test
+// (see Options.LayoutChecks; LayoutNone writes neither), then the blobs the source embeds, in a fixed order.
 func Files(r *oneshader.Result, o Options) ([]File, error) {
 	if o.Package == "" {
 		return nil, errf(CodeBadResult, "Options.Package is empty")
@@ -135,10 +170,10 @@ func Files(r *oneshader.Result, o Options) ([]File, error) {
 
 // ---- naming ----
 
-// PascalName is the identifier a file or class name becomes: names with an upper-case letter keep their
+// pascalName is the identifier a file or class name becomes: names with an upper-case letter keep their
 // spelling with characters that cannot be in an identifier replaced by "_"; any other name is split at "_"
 // and such characters and each part is capitalised ("msdf_text" gives "MsdfText"); a leading digit gets "_".
-func PascalName(s string) string {
+func pascalName(s string) string {
 	hasUpper := false
 	for i := 0; i < len(s); i++ {
 		if s[i] >= 'A' && s[i] <= 'Z' {

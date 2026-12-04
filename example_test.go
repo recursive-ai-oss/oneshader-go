@@ -11,8 +11,8 @@ import (
 func ExampleCompile() {
 	src := []byte("float4 main(float4 p : POSITION) : SV_Position { return p; }")
 	res, err := oneshader.Compile(src)
-	fmt.Println(err, len(res.Unit.Decls), res.Success())
-	// Output: <nil> 1 true
+	fmt.Println(err, res.Success())
+	// Output: <nil> true
 }
 
 func ExampleCompile_errors() {
@@ -33,9 +33,9 @@ func ExampleWithIncludeFS() {
 }
 
 func ExampleWithDefine() {
-	res, _ := oneshader.Compile([]byte("#ifdef FAST\nint fast;\n#endif\n"), oneshader.WithFlag("FAST"))
-	fmt.Println(len(res.Unit.Decls))
-	// Output: 1
+	res, _ := oneshader.Compile([]byte("#ifdef FAST\nint fast;\n#else\nint = ;\n#endif\n"), oneshader.WithDefine("FAST", "1"))
+	fmt.Println(res.Success())
+	// Output: true
 }
 
 func ExampleWithLimits() {

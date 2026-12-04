@@ -9,13 +9,14 @@ import (
 	"testing/fstest"
 
 	"recursiveai.org/go/oneshader/diag"
+	"recursiveai.org/go/oneshader/syntax"
 )
 
 func ppRun(t *testing.T, src string, opts *Options) (string, []diag.Diagnostic) {
 	t.Helper()
 	bag := diag.NewBag(0)
-	r := Preprocess("t.hlsl", []byte(src), opts, bag)
-	return strings.TrimSpace(ToText(r.Tokens)), bag.Items
+	r := Preprocess("t.hlsl", []byte(src), ppBag(opts, bag))
+	return strings.TrimSpace(syntax.ToText(r.Tokens)), bag.Items
 }
 
 func ppCodes(ds []diag.Diagnostic) diag.Code {
@@ -96,7 +97,7 @@ func TestPreprocessDiagnostics(t *testing.T) {
 
 func TestPreprocessPositions(t *testing.T) {
 	bag := diag.NewBag(0)
-	r := Preprocess("p.hlsl", []byte("#define M a b\n  x M\n"), nil, bag)
+	r := Preprocess("p.hlsl", []byte("#define M a b\n  x M\n"), &Options{Bag: bag})
 	// x at 2:3; both tokens of M's expansion carry the position of the use, 2:5.
 	var got []string
 	for _, tk := range r.Tokens {
@@ -110,7 +111,7 @@ func TestPreprocessPositions(t *testing.T) {
 
 func TestPreprocessPredefinedAndDefines(t *testing.T) {
 	got, _ := ppRun(t, "__HLSL_VERSION __SHADER_TARGET_STAGE __SHADER_TARGET_MAJOR __SHADER_TARGET_MINOR __spirv__ __SPIRV_MINOR_VERSION__ D E(2)",
-		&Options{TargetProfile: "cs_6_6", SPIRV: true, SPIRVMinor: 3, HLSLVersion: 2018,
+		&Options{TargetProfile: "cs_6_6", SPIRVMinor: 3, HLSLVersion: 2018,
 			Defines: []Define{{Name: "D"}, {Name: "E(x)", Value: "x*x", HasValue: true}}})
 	if !strings.HasPrefix(got, "2018 ") || !strings.HasSuffix(got, "3 1 2*2") {
 		t.Fatalf("got %q", got)
@@ -128,11 +129,11 @@ func TestPreprocessIncludes(t *testing.T) {
 	}
 	opts := &Options{Resolver: FSResolver(fsys, "lib")}
 	bag := diag.NewBag(0)
-	r := Preprocess("main.hlsl", []byte("#include \"b.h\"\n#include <a.h>\nA\n"), opts, bag)
+	r := Preprocess("main.hlsl", []byte("#include \"b.h\"\n#include <a.h>\nA\n"), ppBag(opts, bag))
 	if len(bag.Items) != 0 {
 		t.Fatalf("diagnostics: %v", bag.Items)
 	}
-	if got, want := strings.TrimSpace(ToText(r.Tokens)), "int a;\nint b = 5;\n5"; got != want {
+	if got, want := strings.TrimSpace(syntax.ToText(r.Tokens)), "int a;\nint b = 5;\n5"; got != want {
 		t.Fatalf("got %q want %q", got, want)
 	}
 	if strings.Join(r.Files, ",") != "main.hlsl,lib/b.h,lib/a.h" {
@@ -147,7 +148,7 @@ func TestPreprocessIncludes(t *testing.T) {
 
 func TestPreprocessPragmaReachesParser(t *testing.T) {
 	bag := diag.NewBag(0)
-	r := Preprocess("t.hlsl", []byte("#pragma pack_matrix(row_major)\nint x;\n"), nil, bag)
+	r := Preprocess("t.hlsl", []byte("#pragma pack_matrix(row_major)\nint x;\n"), &Options{Bag: bag})
 	if len(r.Tokens) == 0 || r.Tokens[0].Kind.String() != "Pragma" && !strings.Contains(r.Tokens[0].Text, "pack_matrix") {
 		t.Fatalf("pragma not passed through: %+v", r.Tokens[0])
 	}
@@ -191,7 +192,7 @@ func TestLimitExpansionBomb(t *testing.T) {
 	}
 	b.WriteString("L40\n")
 	bag := diag.NewBag(0)
-	r := Preprocess("bomb.hlsl", []byte(b.String()), &Options{Limits: Limits{MaxExpansionSteps: 10000, MaxOutputTokens: 10000}}, bag)
+	r := Preprocess("bomb.hlsl", []byte(b.String()), &Options{Limits: Limits{MaxExpansionSteps: 10000, MaxOutputTokens: 10000}, Bag: bag})
 	if !r.Stopped || !strings.Contains(string(ppCodes(bag.Items)), string(diag.CodePreprocessorLimit)) {
 		t.Fatalf("stopped=%v codes=%q", r.Stopped, ppCodes(bag.Items))
 	}
@@ -213,7 +214,7 @@ func TestLimitMacroNesting(t *testing.T) {
 func TestLimitErrorCap(t *testing.T) {
 	src := strings.Repeat("#bogus\n", 500)
 	bag := diag.NewBag(5)
-	Preprocess("t.hlsl", []byte(src), nil, bag)
+	Preprocess("t.hlsl", []byte(src), &Options{Bag: bag})
 	ds := bag.Items
 	if len(ds) > 7 || !strings.Contains(string(ppCodes(ds)), string(diag.CodeTooManyErrors)) {
 		t.Fatalf("%d diagnostics, %q", len(ds), ppCodes(ds))
@@ -235,7 +236,7 @@ func BenchmarkPreprocess(b *testing.B) {
 	b.SetBytes(int64(len(src)))
 	b.ReportAllocs()
 	for b.Loop() {
-		r := Preprocess("loop_exits.hlsl", src, nil, nil)
+		r := Preprocess("loop_exits.hlsl", src, nil)
 		if len(r.Tokens) < 100 {
 			b.Fatal("too few tokens")
 		}
@@ -274,7 +275,7 @@ func TestLimitRescanChainDeeperThanNesting(t *testing.T) {
 	}
 	b.WriteString("A1000\n")
 	bag := diag.NewBag(0)
-	r := Preprocess("t.hlsl", []byte(b.String()), nil, bag)
+	r := Preprocess("t.hlsl", []byte(b.String()), &Options{Bag: bag})
 	if !r.Stopped || ppCodes(bag.Items) != diag.CodePreprocessorLimit {
 		t.Fatalf("stopped=%v codes=%q", r.Stopped, ppCodes(bag.Items))
 	}
@@ -286,7 +287,7 @@ func TestLimitNestedCallsHundredThousandDeep(t *testing.T) {
 	n := 100000
 	src := "#define F(x) x\nint a = " + strings.Repeat("F(", n) + "1" + strings.Repeat(")", n) + ";\n"
 	bag := diag.NewBag(0)
-	r := Preprocess("t.hlsl", []byte(src), nil, bag)
+	r := Preprocess("t.hlsl", []byte(src), &Options{Bag: bag})
 	if !r.Stopped || ppCodes(bag.Items) != diag.CodeMacroNesting {
 		t.Fatalf("stopped=%v codes=%q", r.Stopped, ppCodes(bag.Items))
 	}
@@ -299,7 +300,7 @@ func TestLimitQuadrupleStopsEarly(t *testing.T) {
 	var m0, m1 runtime.MemStats
 	runtime.ReadMemStats(&m0)
 	bag := diag.NewBag(0)
-	r := Preprocess("t.hlsl", []byte(src), nil, bag)
+	r := Preprocess("t.hlsl", []byte(src), &Options{Bag: bag})
 	runtime.ReadMemStats(&m1)
 	if !r.Stopped || ppCodes(bag.Items) != diag.CodePreprocessorLimit {
 		t.Fatalf("stopped=%v codes=%q", r.Stopped, ppCodes(bag.Items))
@@ -307,4 +308,14 @@ func TestLimitQuadrupleStopsEarly(t *testing.T) {
 	if got := (m1.TotalAlloc - m0.TotalAlloc) >> 20; got > 700 {
 		t.Fatalf("allocated %d MiB", got)
 	}
+}
+
+// ppBag returns opts (which may be nil) with its diagnostics collected in bag.
+func ppBag(opts *Options, bag *diag.Bag) *Options {
+	var o Options
+	if opts != nil {
+		o = *opts
+	}
+	o.Bag = bag
+	return &o
 }

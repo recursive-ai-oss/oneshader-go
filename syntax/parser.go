@@ -1,17 +1,12 @@
 package syntax
 
 import (
+	"context"
 	"strconv"
 
 	"recursiveai.org/go/oneshader/diag"
 	"recursiveai.org/go/oneshader/internal/core"
 )
-
-// Bag collects diagnostics; see the root package's DiagnosticBag.
-type Bag = diag.Bag
-
-// Diagnostic is one compiler message; see the root package.
-type Diagnostic = diag.Diagnostic
 
 type undoRec struct {
 	idx int
@@ -21,7 +16,7 @@ type undoRec struct {
 type parser struct {
 	toks    []Token
 	pos     int
-	bag     *Bag
+	bag     *diag.Bag
 	maxNest int
 	depth   int
 	lastErr int
@@ -34,17 +29,37 @@ type parser struct {
 	templates map[string]bool
 }
 
+// ParseOptions configure Parse. The zero value is valid.
+type ParseOptions struct {
+	// MaxNesting bounds the nesting of blocks, parentheses and brackets (default 256); deeper input is the
+	// error OSH0203 and parsing stops there.
+	MaxNesting int
+	// Bag, when set, receives the diagnostics so that several phases can share one error cap; Unit.Diagnostics
+	// is then empty.
+	Bag *diag.Bag
+	// Context ends the parse early when it is done. Nil never stops. Ignored when Bag is set: the bag's own
+	// Context applies.
+	Context context.Context
+}
+
 // Parse builds the syntax tree of a preprocessed token list (which must end with EndOfFile; one is added
-// if it does not). Errors go to bag, which may be nil; the parser recovers and keeps going, leaving Bad
-// nodes where it skipped input. maxNesting bounds the nesting of blocks, parentheses and brackets
-// (0 means the default of 256); deeper input is the error OSH0203 and parsing stops there.
+// if it does not). opts may be nil. The parser recovers from errors and keeps going, leaving Bad nodes
+// where it skipped input; the errors are in Unit.Diagnostics (or in ParseOptions.Bag).
 //
 // Parse restores the tokens it split while reading ">>" in template argument lists, so the slice is
 // unchanged on return.
-func Parse(tokens []Token, bag *Bag, maxNesting int) *Unit {
-	if bag == nil {
-		bag = diag.NewBag(0)
+func Parse(tokens []Token, opts *ParseOptions) *Unit {
+	var o ParseOptions
+	if opts != nil {
+		o = *opts
 	}
+	bag := o.Bag
+	own := bag == nil
+	if own {
+		bag = diag.NewBag(0)
+		bag.Context = o.Context
+	}
+	maxNesting := o.MaxNesting
 	if maxNesting <= 0 {
 		maxNesting = core.DefaultMaxNesting
 	}
@@ -61,6 +76,9 @@ func Parse(tokens []Token, bag *Bag, maxNesting int) *Unit {
 	p := &parser{toks: tokens, bag: bag, maxNest: maxNesting, lastErr: -1,
 		types: map[string]bool{}, templates: map[string]bool{}}
 	u := p.parseUnit()
+	if own {
+		u.Diagnostics = bag.Items
+	}
 	for i := len(p.undo) - 1; i >= 0; i-- {
 		p.toks[p.undo[i].idx] = p.undo[i].tok
 	}
@@ -139,7 +157,7 @@ func (p *parser) errAt(code diag.Code, msg string, sp Span, tokIdx int) {
 		return
 	}
 	p.lastErr = tokIdx
-	p.bag.Add(Diagnostic{Severity: diag.Error, Code: code, Message: msg, Span: sp})
+	p.bag.Add(diag.Diagnostic{Severity: diag.Error, Code: code, Message: msg, Span: sp})
 }
 
 // prevEnd is the position just after the previous token.

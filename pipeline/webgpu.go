@@ -61,7 +61,7 @@ const (
 	View3D        ViewDimension = "3d"
 )
 
-// WebGPU shader stage bits (GPUShaderStage).
+// WebGPU shader stage bits (GPUShaderStage, WebGPU Shader stages).
 const (
 	WebGPUVertex   uint32 = 1
 	WebGPUFragment uint32 = 2

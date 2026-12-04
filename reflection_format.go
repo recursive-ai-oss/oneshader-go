@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"recursiveai.org/go/oneshader/layout"
+	"recursiveai.org/go/oneshader/shader"
 )
 
 // ReflectionFormatVersion is the version of the line-based reflection text that WriteTo writes and ParseReflection
@@ -239,7 +240,7 @@ func (w *fmtWriter) layout(depth int, t *ReflectedType) {
 }
 
 func (w *fmtWriter) typ(depth int, t *ReflectedType) {
-	w.line(depth, "type kind="+t.Kind.String()+" scalar="+t.Scalar.String()+" rows="+u32(t.Rows)+" cols="+u32(t.Cols)+
+	w.line(depth, "type kind="+t.Kind.String()+" scalar="+t.Scalar.String()+" rows="+u32(t.Rows+t.Components)+" cols="+u32(t.Cols)+
 		" name="+quoteValue(t.Name)+" size="+u32(t.Size)+" align="+u32(t.Alignment)+" length="+u32(t.ArrayLength)+
 		" stride="+u32(t.ArrayStride)+" mstride="+u32(t.MatrixStride)+" packing="+t.Packing.String())
 	if t.Kind == TypeArray && t.Element != nil {
@@ -290,7 +291,7 @@ func (w *fmtWriter) variable(kw string, v StageVariable) {
 	}
 	f := "None"
 	if v.Format != "" {
-		f = asciiUpperFirst(v.Format)
+		f = asciiUpperFirst(string(v.Format))
 	}
 	w.line(1, kw+" name="+quoteValue(v.Name)+" semantic="+quoteValue(v.Semantic)+" index="+u32(v.SemanticIndex)+" location="+loc+
 		" builtin="+v.BuiltIn.String()+" scalar="+v.Scalar.String()+" components="+u32(v.Components)+" format="+f+
@@ -817,6 +818,9 @@ func parseType(recs []fmtRec, i, level int) (*ReflectedType, int, error) {
 			}
 		}
 	}
+	if t.Kind == TypeVector {
+		t.Components, t.Rows = t.Rows, 0 // the text form calls a vector's component count rows
+	}
 	if pk, _ := r.get("packing"); pk == "RowMajor" {
 		t.Packing = layout.RowMajor
 	}
@@ -917,7 +921,7 @@ func parseVariable(c *fmtRec) (StageVariable, error) {
 		}
 	}
 	if f, ok := c.get("format"); ok && f != "None" && f != "" {
-		v.Format = asciiLowerFirst(f)
+		v.Format = shader.VertexFormat(asciiLowerFirst(f))
 	}
 	if _, ok := c.get("offset"); ok {
 		if v.Offset, err = numAttr(c, "offset"); err != nil {
