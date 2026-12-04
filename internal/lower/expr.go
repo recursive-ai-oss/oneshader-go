@@ -64,10 +64,6 @@ func (fc *fn) rvAs(e syntax.Expr, t layout.Type) ir.Value {
 			return k
 		}
 	}
-	src := fc.body.Conv[e]
-	if src == nil {
-		src = fc.tt(e)
-	}
 	return fc.conv(fc.expr(e), fc.tt(e), t)
 }
 

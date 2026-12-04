@@ -37,7 +37,6 @@ type entryCtx struct {
 	loc   [2]int // next free location for inputs, outputs
 	depth ir.DepthMode
 	stage ir.Stage
-	b     *ir.Builder
 	fn    *fn
 	ins   []*ir.Global
 	outs  []*ir.Global

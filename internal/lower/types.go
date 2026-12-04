@@ -245,7 +245,7 @@ func (l *lowerer) laidOut(lay *layout.Layout) *ir.Type {
 				mem.MatrixStride = mat.MatrixStride
 				mem.RowMajor = mat.Packing == layout.RowMajor
 			}
-			if mem.MatrixStride == 0 && mem.Type.HasLayout() == mem.Type.HasLayout() && containsMatrix(mem.Type) {
+			if mem.MatrixStride == 0 && containsMatrix(mem.Type) {
 				mem.MatrixStride = 4 * m.Layout.Size
 			}
 			if isMin16Type(m.Layout.Type) && mem.Type.ScalarOf() != nil && mem.Type.ScalarOf().Width == 32 {
