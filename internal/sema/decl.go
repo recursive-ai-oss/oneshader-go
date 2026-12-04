@@ -115,6 +115,7 @@ func (c *checker) vertexFormatAttr(fc *fnCtx, a *syntax.Attribute, t layout.Type
 		c.errorf(core.SemBadAttribute, a.Span(), "[oneshader::format] takes one string such as \"unorm8x4\"")
 		return ""
 	}
+	name = asciiLower(name)
 	vf, known := vertexFormats[name]
 	if !known {
 		c.errorf(core.SemBadAttribute, a.Span(), "'%s' is not a vertex format; use names such as unorm8x4, float32x3, uint16x2 or sint32", name)
@@ -219,9 +220,6 @@ func (c *checker) declareCBuffer(sc *scope, d *syntax.CBufferDecl) {
 				off := mi.pk.ByteOffset
 				f.Offset = &off
 				vr.PackOffset = &off
-			}
-			if f.Offset != nil && c.opts.Enable16BitTypes == c.opts.Enable16BitTypes {
-				// A packoffset or vk::offset places the member exactly.
 			}
 			if dc.Init != nil {
 				fc.initializer(dc.Init, t, vr)

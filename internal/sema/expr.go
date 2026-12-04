@@ -304,8 +304,7 @@ func (fc *fnCtx) convertTo(e syntax.Expr, op operand, target layout.Type) bool {
 	if op.bad() || isErr(target) {
 		return true
 	}
-	if dh, ok := op.t.(*layout.DescriptorHeapType); ok {
-		_ = dh
+	if _, ok := op.t.(*layout.DescriptorHeapType); ok {
 		c.errorf(core.SemBadDescriptorHeap, e.Span(), "a descriptor heap cannot be used as a value; index it and assign the element to a resource variable, for example Texture2D t = ResourceDescriptorHeap[i];")
 		return false
 	}
@@ -318,8 +317,7 @@ func (fc *fnCtx) convertTo(e syntax.Expr, op operand, target layout.Type) bool {
 		c.errorf(core.SemBadDescriptorHeap, e.Span(), "a descriptor heap element must be assigned to a texture, buffer or sampler variable, for example Texture2D t = ResourceDescriptorHeap[i];")
 		return false
 	}
-	cost, trunc, ok := convCost(op.t, target)
-	_ = cost
+	_, trunc, ok := convCost(op.t, target)
 	if !ok {
 		c.errorf(core.SemTypeMismatch, e.Span(), "cannot convert '%s' to '%s'", op.t.String(), target.String())
 		return false
@@ -452,7 +450,6 @@ func (fc *fnCtx) initList(il *syntax.InitListExpr, target layout.Type) {
 	}
 	// Positional when every element is a brace list or the count matches the children.
 	if len(il.Elems) == len(children) {
-		okAll := true
 		for i, el := range il.Elems {
 			if sub, isList := el.(*syntax.InitListExpr); isList {
 				fc.initList(sub, children[i])
@@ -460,11 +457,8 @@ func (fc *fnCtx) initList(il *syntax.InitListExpr, target layout.Type) {
 				continue
 			}
 			op := fc.expr(el)
-			if !fc.convertToMaybeFlat(el, op, children[i]) {
-				okAll = false
-			}
+			fc.convertToMaybeFlat(el, op, children[i])
 		}
-		_ = okAll
 		return
 	}
 	// Scalar consumption: count the components given against the components needed.

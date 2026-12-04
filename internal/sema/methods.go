@@ -21,15 +21,11 @@ func elemRet(t *layout.ResourceType, x *syntax.CallExpr) layout.Type {
 }
 func floatRet(*layout.ResourceType, *syntax.CallExpr) layout.Type { return tFloat }
 func voidRet(*layout.ResourceType, *syntax.CallExpr) layout.Type  { return tVoid }
-func uintRet(*layout.ResourceType, *syntax.CallExpr) layout.Type  { return tUInt }
 func gatherRet(t *layout.ResourceType, x *syntax.CallExpr) layout.Type {
 	if _, e, _, _ := shapeOf(t.Element); e != nil {
 		return layout.Vector(e, 4)
 	}
 	return layout.Vector(tFloat, 4)
-}
-func uintN(n int) func(*layout.ResourceType, *syntax.CallExpr) layout.Type {
-	return func(*layout.ResourceType, *syntax.CallExpr) layout.Type { return layout.Vector(tUInt, n) }
 }
 
 var textureMethods = map[string]methodSpec{
@@ -116,6 +112,10 @@ func (fc *fnCtx) resourceMethod(x *syntax.CallExpr, me *syntax.MemberExpr, t *la
 		}
 		if name == "GetDimensions" {
 			for i := range args {
+				// The forms with a mip level (three or more arguments) take it first, as a value.
+				if i == 0 && len(args) >= 3 && !rk.IsReadWrite() {
+					continue
+				}
 				if !args[i].lv {
 					c.errorf(core.SemNotAssignable, x.Args[i].Span(), "GetDimensions writes its results to variables; pass a variable")
 				}

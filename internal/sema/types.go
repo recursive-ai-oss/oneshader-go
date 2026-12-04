@@ -43,17 +43,6 @@ func shapeOf(t layout.Type) (k shapeKind, elem *layout.ScalarType, rows, cols in
 	return shNone, nil, 0, 0
 }
 
-// withElem builds a type of the shape of t with a different element type.
-func withElem(t layout.Type, e *layout.ScalarType) layout.Type {
-	switch x := t.(type) {
-	case *layout.VectorType:
-		return layout.Vector(e, x.Count)
-	case *layout.MatrixType:
-		return layout.Matrix(e, x.Rows, x.Cols)
-	}
-	return e
-}
-
 // makeShape builds a scalar, vector or matrix of the given shape.
 func makeShape(k shapeKind, e *layout.ScalarType, rows, cols int) layout.Type {
 	switch k {
@@ -77,16 +66,6 @@ func isIntegerLike(t layout.Type, allowBool bool) bool {
 		return false
 	}
 	return e.IsInteger() || (allowBool && e.ScalarKind() == layout.Bool)
-}
-
-func isFloatLike(t layout.Type) bool {
-	k, e, _, _ := shapeOf(t)
-	return k != shNone && e.IsFloat()
-}
-
-func isBoolLike(t layout.Type) bool {
-	k, e, _, _ := shapeOf(t)
-	return k != shNone && e.ScalarKind() == layout.Bool
 }
 
 // numComponents is the number of scalars in a scalar, vector or matrix, or 0 for other types.
@@ -259,6 +238,14 @@ func convCost(from, to layout.Type) (cost int, trunc, ok bool) {
 	if layout.Equal(from, to) {
 		return 0, false, true
 	}
+	// A ConstantBuffer<T> reads as a T.
+	if rt, isRes := from.(*layout.ResourceType); isRes && rt.Resource == layout.ConstantBuffer && rt.Element != nil {
+		if _, toRes := to.(*layout.ResourceType); !toRes {
+			if cost, trunc, ok := convCost(rt.Element, to); ok {
+				return cost + 1, trunc, true
+			}
+		}
+	}
 	kf, ef, rf, cf := shapeOf(from)
 	kt, et, rt, ct := shapeOf(to)
 	if _, isEnum := from.(*layout.EnumType); isEnum {
@@ -316,10 +303,6 @@ func convCost(from, to layout.Type) (cost int, trunc, ok bool) {
 				}
 			}
 		}
-	case *layout.ResourceType:
-		if t, isRes := to.(*layout.ResourceType); isRes && f.Resource == layout.ConstantBuffer && t == nil {
-			return 0, false, false
-		}
 	}
 	return 0, false, false
 }
@@ -367,8 +350,7 @@ func castable(from, to layout.Type) bool {
 	if _, ok := to.(*layout.Struct); ok && kf == shScalar {
 		return true
 	}
-	if c, _, ok := convCost(from, to); ok {
-		_ = c
+	if _, _, ok := convCost(from, to); ok {
 		return true
 	}
 	if at, ok := to.(*layout.ArrayType); ok && kf == shScalar && at != nil {

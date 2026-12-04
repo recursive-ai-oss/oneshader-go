@@ -110,6 +110,14 @@ func init() {
 		}
 		return tBool, nil, true
 	})
+	defI("and or", 2, 2, func(fc *fnCtx, x *syntax.CallExpr, a []operand) (layout.Type, layout.Type, bool) {
+		res, _, ok, _ := binaryResult("+", a[0].t, a[1].t)
+		if !ok {
+			return nil, nil, false
+		}
+		k, _, r, c := shapeOf(res)
+		return makeShape(k, tBool, r, c), nil, true
+	})
 	defI("isnan isinf isfinite", 1, 1, func(fc *fnCtx, x *syntax.CallExpr, a []operand) (layout.Type, layout.Type, bool) {
 		k, _, r, c := shapeOf(a[0].t)
 		if k == shNone {

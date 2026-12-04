@@ -414,8 +414,7 @@ func (fc *fnCtx) assign(x *syntax.AssignExpr) operand {
 	}
 	bop := x.Op[:len(x.Op)-1]
 	if st, ok := t.t.(*layout.Struct); ok {
-		if res, handled := fc.operatorMethod(x, st, "operator"+x.Op, t, []syntax.Expr{x.Value}, []operand{v}); handled {
-			_ = res
+		if _, handled := fc.operatorMethod(x, st, "operator"+x.Op, t, []syntax.Expr{x.Value}, []operand{v}); handled {
 			return operand{t: t.t}
 		}
 	}
@@ -510,6 +509,7 @@ func (fc *fnCtx) sizeof(x *syntax.SizeofExpr) operand {
 	var t layout.Type
 	if x.Type != nil {
 		t = c.resolveTypeExpr(fc.sc, x.Type, fc.body)
+		t = c.applyDims(fc.sc, t, x.Dims, fc.body, x.Span())
 	} else if x.X != nil {
 		t = fc.expr(x.X).t
 	}
@@ -624,7 +624,6 @@ func (fc *fnCtx) member(x *syntax.MemberExpr) operand {
 				return bad("'%s' has no component '%c'; '%s' has %d component%s", name, swizzleXYZW[i], base.t.String(), n, plural(n))
 			}
 		}
-		_ = k
 		fc.body.Swizzles[x] = idx
 		rep := hasRepeat(idx)
 		return operand{t: makeShape(shapeFor(len(idx)), e, len(idx), 1), lv: base.lv && !rep, repeat: rep}
@@ -766,6 +765,11 @@ func (fc *fnCtx) index(x *syntax.IndexExpr) operand {
 		}
 		c.errorf(core.SemBadOperator, x.Span(), "'%s' cannot be indexed with []; use Load(byteOffset)", t.String())
 		return errOp()
+	}
+	if st, ok := base.t.(*layout.Struct); ok {
+		if res, handled := fc.operatorMethod(x, st, "operator[]", base, []syntax.Expr{x.Index}, []operand{idx}); handled {
+			return res
+		}
 	}
 	c.errorf(core.SemBadOperator, x.Span(), "'%s' cannot be indexed with []", base.t.String())
 	return errOp()

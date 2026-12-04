@@ -65,6 +65,13 @@ func (fc *fnCtx) callName(x *syntax.CallExpr, ne *syntax.NameExpr, args []operan
 			}
 			return fc.constructValue(x, t, x.Args, args)
 		case *Var:
+			if v := fc.expr(ne); !v.bad() {
+				if st, isStruct := v.t.(*layout.Struct); isStruct {
+					if res, handled := fc.operatorMethod(x, st, "operator()", v, x.Args, args); handled {
+						return res
+					}
+				}
+			}
 			c.errorf(core.SemBadOperator, last.Span, "'%s' is a variable, not a function", last.Text)
 			return errOp()
 		}
@@ -237,7 +244,6 @@ func (fc *fnCtx) resolveUser(sp core.Span, name string, cands []*Func, targs []*
 		if cand.tmpl != nil {
 			inst := fc.deduceTemplate(cand, targs, args, sp)
 			if inst == nil {
-				arityMiss++
 				continue
 			}
 			f = inst
@@ -308,9 +314,6 @@ func (fc *fnCtx) resolveUser(sp core.Span, name string, cands []*Func, targs []*
 	for i, a := range args {
 		p := pick.Params[i]
 		fc.convertTo(argExprs[i], a, p.Type)
-		if p.Mods&syntax.ModOut != 0 && a.cv != nil {
-			_ = a
-		}
 	}
 	pick.called = true
 	if fc.fn != nil {
@@ -441,6 +444,16 @@ func unify(p, a layout.Type, binds []layout.Type, depth int) bool {
 			return unify(x.Elem, y.Elem, binds, depth+1)
 		}
 		return false
+	case *layout.Struct:
+		if xi, yi := structInfo(x), structInfo(a); xi != nil && yi != nil && xi.Template != nil && xi.Template == yi.Template && len(xi.Args) == len(yi.Args) {
+			for i := range xi.Args {
+				if xi.Args[i] != nil && !unify(xi.Args[i], yi.Args[i], binds, depth+1) {
+					return false
+				}
+			}
+			return true
+		}
+		return layout.Equal(p, a)
 	case *layout.ResourceType:
 		if y, ok := a.(*layout.ResourceType); ok && x.Resource == y.Resource && x.Element != nil && y.Element != nil {
 			return unify(x.Element, y.Element, binds, depth+1)
@@ -481,11 +494,6 @@ func decayLiteral(t layout.Type) layout.Type {
 		}
 	}
 	return t
-}
-
-type tmplBinding struct {
-	t layout.Type
-	v *int64
 }
 
 // bindTemplateScope builds the scope a template's body and signature are resolved in.
@@ -530,6 +538,24 @@ func (fc *fnCtx) deduceTemplate(f *Func, targs []*syntax.TemplateArg, args []ope
 				return nil
 			}
 			vals[i], haveVal[i] = v, true
+		}
+	}
+	// A value parameter that sizes an array parameter (T a[N]) is deduced from the argument's array length.
+	for i := 0; i < len(args) && i < len(tm.decl.Params); i++ {
+		at := args[i].t
+		for _, d := range tm.decl.Params[i].Dims {
+			arr, isArr := at.(*layout.ArrayType)
+			if !isArr {
+				break
+			}
+			if ne, isName := d.(*syntax.NameExpr); isName && len(ne.Name.Parts) == 1 {
+				for j, p := range tm.params {
+					if !p.IsType && !haveVal[j] && p.Name != nil && p.Name.Text == ne.Name.Parts[0].Text && arr.Length > 0 {
+						vals[j], haveVal[j] = int64(arr.Length), true
+					}
+				}
+			}
+			at = arr.Elem
 		}
 	}
 	// Placeholder scope for deduction: type parameters become placeholders, values stand in as 1.
@@ -741,6 +767,7 @@ func (c *checker) instantiateStruct(sc *scope, tm *structTemplate, targs []*synt
 	saved := c.inst
 	c.inst = frame
 	bs := c.bindTemplateScope(tm.scope, params, types, vals, haveVal)
+	c.preCache = key
 	ts, st := c.buildStruct(nil, tm.decl, name, types, bs)
 	st.Template = tm.decl
 	st.Args = types

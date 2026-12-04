@@ -100,6 +100,9 @@ type Struct struct {
 	// Template and Args are set for an instance of a struct template.
 	Template *syntax.StructDecl
 	Args     []layout.Type
+	// building is true while the fields are being resolved; hasRes caches whether a completed struct holds a resource.
+	building bool
+	hasRes   int8 // 0 unknown, 1 yes, 2 no
 }
 
 // Func is a function, method, intrinsic stub or template instance with a checked body.
@@ -117,17 +120,15 @@ type Func struct {
 	// Entry is set when the function is a shader entry point.
 	Entry *Entry
 	// Calls lists the user functions this function calls, in order.
-	Calls     []*Func
-	defined   bool
-	declared  bool
-	scope     *scope
-	tmpl      *funcTemplate
-	instDepth int
-	site      core.Span
-	discards  []core.Span
-	barriers  []core.Span
-	nameSpan  core.Span
-	called    bool
+	Calls    []*Func
+	defined  bool
+	declared bool
+	scope    *scope
+	tmpl     *funcTemplate
+	discards []core.Span
+	barriers []core.Span
+	nameSpan core.Span
+	called   bool
 }
 
 // FuncSet is the overload set of one name in one scope.
@@ -219,4 +220,14 @@ type Info struct {
 	Init *Body
 	// Opts is what Check ran with.
 	Opts Options
+}
+
+// Entry returns the entry point called name, or nil.
+func (i *Info) Entry(name string) *Entry {
+	for _, e := range i.Entries {
+		if e.Name == name {
+			return e
+		}
+	}
+	return nil
 }

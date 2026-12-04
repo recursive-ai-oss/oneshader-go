@@ -404,59 +404,35 @@ func (c *checker) recursion() {
 	}
 }
 
-type bindKey struct{ set, binding int }
+type bindKey struct {
+	class        string
+	set, binding int
+}
 
 // bindingCollisions reports two resources that map to the same Vulkan set and binding.
 func (c *checker) bindingCollisions() {
-	owner := map[bindKey]*Var{}
 	ownerCB := map[bindKey]string{}
-	check := func(set, binding, count int, name string, sp core.Span, isVar *Var) {
-		if count < 1 {
-			count = 1
-		}
-		if count > 1024 {
-			count = 1024
-		}
-		for i := 0; i < count; i++ {
-			k := bindKey{set, binding + i}
+	check := func(class string, set, binding int, name string, sp core.Span) {
+		{
+			k := bindKey{class, set, binding}
 			if prev, ok := ownerCB[k]; ok {
 				c.errorf(core.SemBindingCollision, sp, "'%s' uses binding %d of set %d, which '%s' already uses; give one of them another register, or add [[vk::binding(binding, set)]]", name, k.binding, k.set, prev)
 				return
 			}
 			ownerCB[k] = name
-			if isVar != nil {
-				owner[k] = isVar
-			}
 		}
 	}
 	for _, v := range c.info.Globals {
 		switch {
 		case v.Kind == VarResource && v.VkBinding != nil:
-			check(v.VkBinding.Set, v.VkBinding.Binding, arrayCount(v.Type), v.Name, v.Span, v)
+			check("vk", v.VkBinding.Set, v.VkBinding.Binding, v.Name, v.Span)
 		case v.Kind == VarResource && v.Register != nil && !v.PushConstant:
-			check(v.Register.Space, v.Register.Index, arrayCount(v.Type), v.Name, v.Span, v)
+			check(v.Register.Class, v.Register.Space, v.Register.Index, v.Name, v.Span)
 		}
 	}
 	for _, cb := range c.info.CBuffers {
 		if cb.Register != nil && cb.Decl.Name != nil {
-			check(cb.Register.Space, cb.Register.Index, 1, cb.Name, cb.Decl.Name.Span, nil)
+			check(cb.Register.Class, cb.Register.Space, cb.Register.Index, cb.Name, cb.Decl.Name.Span)
 		}
-	}
-}
-
-func arrayCount(t layout.Type) int {
-	n := 1
-	for {
-		a, ok := t.(*layout.ArrayType)
-		if !ok {
-			return n
-		}
-		if a.Length > 0 {
-			n *= a.Length
-		}
-		if n > 1<<20 {
-			return n
-		}
-		t = a.Elem
 	}
 }

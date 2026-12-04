@@ -1062,6 +1062,10 @@ func (p *parser) parseDeclarators() []*Declarator {
 			}
 			dc.Annotations = append(dc.Annotations, a)
 		}
+		if p.at(LBrace) {
+			// A sampler's state block ("SamplerState s { Filter = ...; };"): the state is not used by any target.
+			p.skipBraces()
+		}
 		if p.accept(Equal) {
 			dc.Init = p.parseInitializer()
 		}
@@ -1099,4 +1103,21 @@ func (p *parser) parseInitList() Expr {
 	p.expect(RBrace, "'}' to close the initializer list")
 	il.node = p.finish(start)
 	return il
+}
+
+// skipBraces consumes a balanced { ... } group without looking inside it.
+func (p *parser) skipBraces() {
+	depth := 0
+	for !p.eof() {
+		switch p.toks[p.pos].Kind {
+		case LBrace:
+			depth++
+		case RBrace:
+			depth--
+		}
+		p.pos++
+		if depth == 0 {
+			return
+		}
+	}
 }

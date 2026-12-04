@@ -20,13 +20,11 @@ type checker struct {
 	work []func()
 	// inst is the instantiation being checked, for the "instantiated from" note.
 	inst        *instFrame
-	instDepth   int
 	last        core.Diagnostic
 	packing     layout.MatrixPacking
-	funcSets    []*FuncSet
 	allFuncs    []*Func
-	structTmpl  map[string]*Struct
 	instCache   map[string]any
+	preCache    string
 	usedGlobals map[*Func][]*Var
 	globalUses  map[*Var]bool
 	enumSyms    []*enumSym
@@ -288,8 +286,7 @@ func (c *checker) declareStruct(sc *scope, d *syntax.StructDecl) *TypeSym {
 		c.errorf(core.SemRedefinition, d.Name.Span, "'%s' is already declared in this scope", name)
 		return nil
 	}
-	ts, st := c.buildStruct(sc, d, name, nil, nil)
-	_ = st
+	ts, _ := c.buildStruct(sc, d, name, nil, nil)
 	return ts
 }
 
@@ -299,6 +296,12 @@ func (c *checker) buildStruct(sc *scope, d *syntax.StructDecl, name string, args
 	lt := layout.NewStruct(name, nil)
 	st := &Struct{Type: lt, Decl: d, Methods: map[string]*FuncSet{}, Statics: map[string]*Var{}}
 	lt.Info = st
+	if c.preCache != "" {
+		// A template instance is findable while its fields are resolved, so a member that names it again finds this
+		// one (and is reported as containing itself) instead of instantiating it again without end.
+		c.instCache[c.preCache] = lt
+		c.preCache = ""
+	}
 	ts := &TypeSym{Name: name, Type: lt, Struct: st}
 	if tscope == nil && d.Name != nil && sc != nil {
 		sc.declare(name, ts)
@@ -322,6 +325,7 @@ func (c *checker) completeStruct(sc *scope, st *Struct, d *syntax.StructDecl, ar
 	ms := newScope(sc)
 	ms.strct = st
 	st.scope = ms
+	st.building = true
 	// Base structs.
 	if len(d.Bases) > 1 {
 		c.errorf(core.SemUnsupported, d.Bases[1].Span(), "a struct can have only one base struct; compose the other as a member instead")
@@ -357,6 +361,14 @@ func (c *checker) completeStruct(sc *scope, st *Struct, d *syntax.StructDecl, ar
 		}
 	}
 	st.Type.SetFields(fields)
+	st.building = false
+	st.hasRes = 2
+	for i := range fields {
+		if containsResource(fields[i].Type) {
+			st.hasRes = 1
+			break
+		}
+	}
 	c.info.Structs = append(c.info.Structs, st)
 	var defs []*Func
 	for _, fd := range methods {
@@ -391,6 +403,10 @@ func (c *checker) structVar(ms *scope, st *Struct, v *syntax.VarDecl, fields []l
 				ms.declare(name, vr)
 			}
 			continue
+		}
+		if isBuilding(t) {
+			c.errorf(core.SemBadType, dc.Name.Span, "struct '%s' cannot contain itself; use an array index or another struct instead", st.Type.Name)
+			t = tErr
 		}
 		if containsResource(t) {
 			c.errorf(core.SemBadVariable, dc.Name.Span, "'%s' cannot be a member: resources (textures, samplers, buffers) cannot live in a struct; declare them as globals or pass them as parameters", name)
@@ -467,6 +483,21 @@ func (c *checker) fieldAnnotations(sc *scope, v *syntax.VarDecl, dc *syntax.Decl
 	}
 }
 
+// isBuilding reports whether t is, or is an array of, a struct whose fields are still being resolved.
+func isBuilding(t layout.Type) bool {
+	for n := 0; n < 64; n++ {
+		switch x := t.(type) {
+		case *layout.ArrayType:
+			t = x.Elem
+			continue
+		}
+		break
+	}
+	si := structInfo(t)
+	return si != nil && si.building
+}
+
+// containsResource reports whether t is a resource or sampler, or an array or completed struct holding one.
 func containsResource(t layout.Type) bool {
 	for n := 0; n < 64; n++ {
 		switch x := t.(type) {
@@ -476,11 +507,8 @@ func containsResource(t layout.Type) bool {
 			t = x.Elem
 			continue
 		case *layout.Struct:
-			for i := range x.Fields {
-				if containsResource(x.Fields[i].Type) {
-					return true
-				}
-			}
+			si := structInfo(x)
+			return si != nil && si.hasRes == 1
 		}
 		return false
 	}
