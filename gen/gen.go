@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"recursiveai.org/go/oneshader"
+	"recursiveai.org/go/oneshader/diag"
 )
 
 // Options controls what Generate writes.
@@ -67,24 +68,24 @@ type File struct {
 // Error is a generation failure: something in the shader that cannot be expressed in Go, or two names that
 // collide. Code is an OSH diagnostic code.
 type Error struct {
-	Code    string
+	Code    diag.Code
 	Message string
 }
 
 // Error returns "code: message".
-func (e *Error) Error() string { return e.Code + ": " + e.Message }
+func (e *Error) Error() string { return string(e.Code) + ": " + e.Message }
 
 // Diagnostic codes the generator reports.
 const (
 	// CodeNameClash: two generated names are equal.
-	CodeNameClash = "OSH0902"
+	CodeNameClash diag.Code = "OSH0902"
 	// CodeUnsupportedMember: a buffer member has no Go form.
-	CodeUnsupportedMember = "OSH0903"
+	CodeUnsupportedMember diag.Code = "OSH0903"
 	// CodeBadResult: the result to generate from failed to compile or lacks reflection.
-	CodeBadResult = "OSH0900"
+	CodeBadResult diag.Code = "OSH0900"
 )
 
-func errf(code, format string, args ...any) error {
+func errf(code diag.Code, format string, args ...any) error {
 	return &Error{Code: code, Message: fmt.Sprintf(format, args...)}
 }
 

@@ -92,8 +92,6 @@ const (
 	DebugFull
 )
 
-func (c *config) keepNames() bool { return !c.dropNames }
-
 // Option configures Compile.
 type Option func(*config)
 

@@ -5,13 +5,14 @@ import (
 	"strings"
 
 	"recursiveai.org/go/oneshader"
+	"recursiveai.org/go/oneshader/diag"
 )
 
 // CodeBadAxes is the code of a malformed Axes list.
-const CodeBadAxes = "OSH0904"
+const CodeBadAxes diag.Code = "OSH0904"
 
 // CodeTooManyVariants is the code of a variant matrix over the limit.
-const CodeTooManyVariants = "OSH0905"
+const CodeTooManyVariants diag.Code = "OSH0905"
 
 // DefaultMaxVariants is the number of variants one shader may have unless the caller raises the limit.
 const DefaultMaxVariants = 64

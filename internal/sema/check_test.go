@@ -36,7 +36,7 @@ func TestDiagnostics(t *testing.T) {
 	tests := []struct {
 		name, src string
 		want      diag.Code // want is the one expected error code, or "" for a clean check
-		opts            sema.Options
+		opts      sema.Options
 	}{
 		{"clean compute", cs, "", sema.Options{}},
 		{"undeclared name", "void f() { x = 1; }\n", diag.CodeUndeclared, sema.Options{}},

@@ -122,7 +122,7 @@ func TestAxesErrors(t *testing.T) {
 		}
 	}
 	axes, _ := gen.ParseAxes("A;B;C;D;E;F;G")
-	if _, err := gen.Expand(axes, 0); err == nil || !strings.Contains(err.Error(), gen.CodeTooManyVariants) {
+	if _, err := gen.Expand(axes, 0); err == nil || !strings.Contains(err.Error(), string(gen.CodeTooManyVariants)) {
 		t.Errorf("128 variants against the default limit of 64: %v", err)
 	}
 	if _, err := gen.Expand(axes, 128); err != nil {
