@@ -162,7 +162,7 @@ func (fc *fn) varPtr(v *sema.Var, at syntax.Node) (ir.Value, bool) {
 	switch v.Kind {
 	case sema.VarField, sema.VarStaticField:
 		if v.Kind == sema.VarField && fc.this != nil {
-			return fc.b.Chain(fc.this, fc.m().Int(int32(v.Index))), true
+			return fc.fieldPtr(fc.this, v), true
 		}
 	}
 	return nil, false
@@ -252,7 +252,7 @@ func (fc *fn) place(e syntax.Expr) (place, bool) {
 			if !ok || bp.sw != nil || bp.img != nil {
 				return place{}, false
 			}
-			return place{ptr: fc.b.Chain(bp.ptr, fc.m().Int(int32(v.Index)))}, true
+			return place{ptr: fc.fieldPtr(bp.ptr, v)}, true
 		}
 		if v, ok := fc.body.Refs[x].(*sema.Var); ok && v.Kind == sema.VarStaticField {
 			if p, ok := fc.varPtr(v, x); ok {
@@ -481,7 +481,7 @@ func (fc *fn) extractExpr(e syntax.Expr) ir.Value {
 			return fc.swizzleOf(base, sw)
 		}
 		if v, ok := fc.body.Refs[x].(*sema.Var); ok && v.Kind == sema.VarField {
-			return fc.b.Extract(base, int64(v.Index))
+			return fc.fieldValue(base, v)
 		}
 	case *syntax.IndexExpr:
 		if _, isStruct := fc.tt(x.X).(*layout.Struct); isStruct {
@@ -531,6 +531,9 @@ func (fc *fn) conv(v ir.Value, from, to layout.Type) ir.Value {
 	ft, tt := fc.it(from), fc.it(to)
 	if ft == tt {
 		return v
+	}
+	if ft.Kind == ir.KStruct && tt.Kind == ir.KStruct {
+		return fc.upValue(v, tt)
 	}
 	ts := fc.m().Types
 	kf, _, nf, okf := scalarShape(from)

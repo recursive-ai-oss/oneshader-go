@@ -336,7 +336,8 @@ func (c *checker) completeStruct(sc *scope, st *Struct, d *syntax.StructDecl, ar
 		if bs, ok := bt.(*layout.Struct); ok {
 			if bi := structInfo(bs); bi != nil {
 				st.Base = bi
-				fields = append(fields, bs.Fields...)
+				// The base is the first member, as DXC lays a derived struct out; its name is empty.
+				fields = append(fields, layout.Field{Type: bs})
 			}
 		} else if !isErr(bt) {
 			c.errorf(core.SemBadType, d.Bases[0].Span(), "'%s' is not a struct and cannot be a base", d.Bases[0].Name.String())

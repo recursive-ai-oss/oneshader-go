@@ -52,7 +52,11 @@ func (fc *fn) userCall(x *syntax.CallExpr, c *sema.Callee) ir.Value {
 			}
 			args = append(args, rp)
 		case fc.this != nil:
-			args = append(args, fc.this)
+			this := fc.this
+			if len(f.Params) > 0 && f.Params[0].Type().Kind == ir.KPointer {
+				this = fc.upPtr(this, f.Params[0].Type().Elem)
+			}
+			args = append(args, this)
 		}
 	}
 	type back struct {
