@@ -458,11 +458,11 @@ func (x *fx) dynPick(v []lval, idx lval) lval {
 // source scalar becomes 32-bit pieces, low piece first, and the pieces are regrouped into the destination scalars.
 func (x *fx) bitcastRegroup(src, dst []*ir.Type, a []lval) []lval {
 	tt := x.b.tt
-	x.flags |= 1 << 6 // double extensions: MakeDouble and SplitDouble
 	var pieces []lval
 	for i, s := range src {
 		switch {
 		case s.Kind == ir.KFloat && s.Width == 64:
+			x.flags |= 1 << 6 // double extensions: SplitDouble (shader flag 11.1 double extensions)
 			sp := x.dxop(opSplitDouble, "splitDouble", tt.f64, x.b.splitDoubleTy(), fnReadNone, a[i])
 			pieces = append(pieces, x.extract(sp, 0), x.extract(sp, 1))
 		case s.Width == 64:
@@ -487,6 +487,7 @@ func (x *fx) bitcastRegroup(src, dst []*ir.Type, a []lval) []lval {
 		}
 		switch {
 		case d.Kind == ir.KFloat && d.Width == 64:
+			x.flags |= 1 << 6 // MakeDouble
 			out[i] = x.dxop(opMakeDouble, "makeDouble", tt.f64, tt.f64, fnReadNone, pieces[at], pieces[at+1])
 		case d.Width == 64:
 			lo := x.cast(cZExt, tt.i64, pieces[at])

@@ -520,56 +520,202 @@ func isPlainUint(t layout.Type) bool {
 	return ok && st.ScalarKind() == layout.UInt
 }
 
-// byteLoadTyped reads a scalar or vector of 32- or 64-bit elements from a byte-address buffer: Load<T>.
-func (fc *fn) byteLoadTyped(x *syntax.CallExpr, t layout.Type, at func(int) ir.Value) ir.Value {
-	ts := fc.m().Types
-	_, et, n, ok := scalarShape(t)
-	if !ok || (fc.it(et).Width != 32 && fc.it(et).Width != 64) || n < 1 {
-		fc.l.refuse(fc.b.Pos, "Load<T> on a byte-address buffer supports scalars and vectors of 32- and 64-bit elements")
+// maxByteScalars bounds how many scalars one Load<T> or Store<T> on a byte-address buffer moves, so that a huge
+// array type cannot make the generated code grow with the type rather than with the source.
+const maxByteScalars = 4096
+
+// byteLayout lays t out for a templated Load or Store on a byte-address buffer. DXC reads and writes T there at the
+// offsets a StructuredBuffer<T> element has (vector-relaxed std430), so the shader sees the same bytes whichever it
+// uses; 16-bit members are refused because the buffer is addressed in 32-bit words.
+func (fc *fn) byteLayout(t layout.Type, op string) *layout.Layout {
+	lay, err := layout.Compute(t, layout.RulesStorage, fc.l.layoutOpts())
+	if err != nil || lay.Unsized {
+		fc.l.refuse(fc.b.Pos, "%s<T> on a byte-address buffer needs a type with a buffer layout: scalars, vectors, matrices, and arrays and structs of them", op)
 		return nil
 	}
-	elem := fc.it(et)
-	vals := make([]ir.Value, n)
-	k := 0
-	for i := range vals {
-		if fc.it(et).Width == 64 {
-			w := fc.b.Construct(ts.Vector(ts.U32, 2), fc.b.Load(at(k)), fc.b.Load(at(k+1)))
-			vals[i] = fc.b.Bitcast(elem, w)
-			k += 2
-			continue
-		}
-		w := ir.Value(fc.b.Load(at(k)))
-		if elem != ts.U32 {
-			w = fc.b.Bitcast(elem, w)
-		}
-		vals[i] = w
-		k++
+	n, bad := byteScalarCount(lay)
+	if bad {
+		fc.l.refuse(fc.b.Pos, "%s<T> on a byte-address buffer supports 32- and 64-bit elements; split a 16-bit member into 32-bit loads", op)
+		return nil
 	}
-	return fc.build(t, vals, elem)
+	if n > maxByteScalars {
+		fc.l.refuse(fc.b.Pos, "%s<T> on a byte-address buffer moves at most %d scalars; %d are asked for. Use several smaller calls", op, maxByteScalars, n)
+		return nil
+	}
+	return lay
+}
+
+// byteScalarCount counts the scalars in a laid-out type and reports whether one of them is not 32 or 64 bits wide.
+func byteScalarCount(lay *layout.Layout) (n int, bad bool) {
+	switch x := degenerate(lay.Type).(type) {
+	case *layout.ScalarType, *layout.EnumType:
+		return 1, lay.Size != 4 && lay.Size != 8
+	case *layout.VectorType:
+		return x.Count, lay.Size/x.Count != 4 && lay.Size/x.Count != 8
+	case *layout.MatrixType:
+		return x.Rows * x.Cols, x.Elem.StorageBytes(lay.Enable16BitTypes) == 2
+	case *layout.ArrayType:
+		m, b := byteScalarCount(lay.Element)
+		return m * lay.Length, b
+	case *layout.Struct:
+		for _, m := range lay.Members {
+			k, b := byteScalarCount(m.Layout)
+			n += k
+			bad = bad || b
+		}
+		return n, bad
+	}
+	return 0, true
+}
+
+// byteElem is the scalar type of a scalar, vector or matrix layout.
+func byteElem(t layout.Type) *layout.ScalarType {
+	switch x := degenerate(t).(type) {
+	case *layout.ScalarType:
+		return x
+	case *layout.EnumType:
+		return x.Underlying
+	case *layout.VectorType:
+		return x.Elem
+	case *layout.MatrixType:
+		return x.Elem
+	}
+	return nil
+}
+
+// byteScalarLoad reads one 32- or 64-bit scalar of type el at byte offset off from the address at addresses.
+func (fc *fn) byteScalarLoad(el *layout.ScalarType, off int, at func(int) ir.Value) ir.Value {
+	ts := fc.m().Types
+	et := fc.it(el)
+	if et.Width == 64 {
+		w := fc.b.Construct(ts.Vector(ts.U32, 2), fc.b.Load(at(off/4)), fc.b.Load(at(off/4+1)))
+		return fc.b.Bitcast(et, w)
+	}
+	w := ir.Value(fc.b.Load(at(off / 4)))
+	switch {
+	case et == ts.U32:
+		return w
+	case et.Kind == ir.KBool:
+		return fc.b.Convert(et, w) // bool is stored as a 32-bit 0 or 1
+	}
+	return fc.b.Bitcast(et, w)
+}
+
+// byteLoadAt reads a value laid out as lay from byte offset off, member by member, element by element.
+func (fc *fn) byteLoadAt(lay *layout.Layout, off int, at func(int) ir.Value) ir.Value {
+	ts := fc.m().Types
+	t := degenerate(lay.Type)
+	switch x := t.(type) {
+	case *layout.ScalarType, *layout.EnumType:
+		return fc.byteScalarLoad(byteElem(t), off, at)
+	case *layout.VectorType:
+		el := byteElem(t)
+		es := lay.Size / x.Count
+		parts := make([]ir.Value, x.Count)
+		for i := range parts {
+			parts[i] = fc.byteScalarLoad(el, off+i*es, at)
+		}
+		return fc.b.Construct(fc.it(t), parts...)
+	case *layout.MatrixType:
+		el := byteElem(t)
+		es := el.StorageBytes(lay.Enable16BitTypes)
+		rows := make([]ir.Value, x.Rows)
+		for r := range rows {
+			cols := make([]ir.Value, x.Cols)
+			for c := range cols {
+				cols[c] = fc.byteScalarLoad(el, off+matrixElemOffset(x.Rows, r, c, es), at)
+			}
+			rows[r] = fc.b.Construct(ts.Vector(fc.it(el), x.Cols), cols...)
+		}
+		return fc.b.Construct(fc.it(t), rows...)
+	case *layout.ArrayType:
+		elems := make([]ir.Value, lay.Length)
+		for i := range elems {
+			elems[i] = fc.byteLoadAt(lay.Element, off+i*lay.Stride, at)
+		}
+		return fc.b.Construct(fc.it(t), elems...)
+	case *layout.Struct:
+		ms := make([]ir.Value, len(lay.Members))
+		for i, m := range lay.Members {
+			ms[i] = fc.byteLoadAt(m.Layout, off+m.Offset, at)
+		}
+		return fc.b.Construct(fc.it(t), ms...)
+	}
+	return fc.undef(t)
+}
+
+// matrixElemOffset is the byte offset of element (r, c) of a matrix read or written by a templated Load or Store.
+// DXC moves a matrix as its columns one after another with no padding, whatever the matrix's own packing and
+// stride in a struct are (only the struct's member offsets follow the layout), so a float3x3 is nine consecutive
+// words in column order. Matching DXC keeps the bytes the same on every compiler.
+func matrixElemOffset(rows, r, c, elemBytes int) int {
+	return (c*rows + r) * elemBytes
+}
+
+// byteLoadTyped is Load<T> on a byte-address buffer: T is a scalar, vector or matrix, or an array or struct of
+// them, read at the offsets a structured-buffer element of T has.
+func (fc *fn) byteLoadTyped(x *syntax.CallExpr, t layout.Type, at func(int) ir.Value) ir.Value {
+	lay := fc.byteLayout(t, "Load")
+	if lay == nil {
+		return fc.undef(t)
+	}
+	return fc.byteLoadAt(lay, 0, at)
+}
+
+// byteScalarStore writes one 32- or 64-bit scalar s at byte offset off.
+func (fc *fn) byteScalarStore(s ir.Value, off int, at func(int) ir.Value) {
+	ts := fc.m().Types
+	if et := s.Type(); et.Width == 64 {
+		w := fc.b.Bitcast(ts.Vector(ts.U32, 2), s)
+		fc.b.Store(at(off/4), fc.b.Extract(w, 0))
+		fc.b.Store(at(off/4+1), fc.b.Extract(w, 1))
+		return
+	}
+	switch {
+	case s.Type() == ts.U32:
+	case s.Type().Kind == ir.KBool:
+		s = fc.b.Convert(ts.U32, s)
+	default:
+		s = fc.b.Bitcast(ts.U32, s)
+	}
+	fc.b.Store(at(off/4), s)
+}
+
+// byteStoreAt is byteLoadAt's counterpart: it writes v, laid out as lay, at byte offset off.
+func (fc *fn) byteStoreAt(lay *layout.Layout, v ir.Value, off int, at func(int) ir.Value) {
+	t := degenerate(lay.Type)
+	switch x := t.(type) {
+	case *layout.ScalarType, *layout.EnumType:
+		fc.byteScalarStore(v, off, at)
+	case *layout.VectorType:
+		es := lay.Size / x.Count
+		for i := 0; i < x.Count; i++ {
+			fc.byteScalarStore(fc.b.Extract(v, int64(i)), off+i*es, at)
+		}
+	case *layout.MatrixType:
+		es := byteElem(t).StorageBytes(lay.Enable16BitTypes)
+		for r := 0; r < x.Rows; r++ {
+			row := fc.b.Extract(v, int64(r))
+			for c := 0; c < x.Cols; c++ {
+				fc.byteScalarStore(fc.b.Extract(row, int64(c)), off+matrixElemOffset(x.Rows, r, c, es), at)
+			}
+		}
+	case *layout.ArrayType:
+		for i := 0; i < lay.Length; i++ {
+			fc.byteStoreAt(lay.Element, fc.b.Extract(v, int64(i)), off+i*lay.Stride, at)
+		}
+	case *layout.Struct:
+		for i, m := range lay.Members {
+			fc.byteStoreAt(m.Layout, fc.b.Extract(v, int64(i)), off+m.Offset, at)
+		}
+	}
 }
 
 // byteStoreTyped is byteLoadTyped's counterpart: Store<T>.
 func (fc *fn) byteStoreTyped(x *syntax.CallExpr, at func(int) ir.Value) {
-	ts := fc.m().Types
-	t := fc.tt(x.Args[1])
-	_, et, _, ok := scalarShape(t)
-	if !ok || (fc.it(et).Width != 32 && fc.it(et).Width != 64) {
-		fc.l.refuse(fc.b.Pos, "Store<T> on a byte-address buffer supports scalars and vectors of 32- and 64-bit elements")
+	lay := fc.byteLayout(fc.tt(x.Args[1]), "Store")
+	if lay == nil {
 		return
 	}
-	k := 0
-	for _, s := range fc.scalars(fc.rv(x.Args[1])) {
-		if fc.it(et).Width == 64 {
-			w := fc.b.Bitcast(ts.Vector(ts.U32, 2), s)
-			fc.b.Store(at(k), fc.b.Extract(w, 0))
-			fc.b.Store(at(k+1), fc.b.Extract(w, 1))
-			k += 2
-			continue
-		}
-		if s.Type() != ts.U32 {
-			s = fc.b.Bitcast(ts.U32, s)
-		}
-		fc.b.Store(at(k), s)
-		k++
-	}
+	fc.byteStoreAt(lay, fc.rv(x.Args[1]), 0, at)
 }
