@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -177,13 +178,22 @@ func genBuild(t *testing.T, files []gen.File) (string, error) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir := t.TempDir()
+	// Both the throwaway module and the replaced checkout are reached through paths with a space, as macOS's
+	// "Application Support" gives them: go.mod needs such paths quoted.
+	root := filepath.Join(t.TempDir(), "Application Support")
+	dir := filepath.Join(root, "mod")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if link := filepath.Join(root, "oneshader checkout"); os.Symlink(mod, link) == nil {
+		mod = link
+	}
 	write := func(name string, data []byte) {
 		if err := os.WriteFile(filepath.Join(dir, name), data, 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	write("go.mod", []byte("module example.test/p\n\ngo 1.24\n\nrequire recursiveai.org/go/oneshader v0.0.0\n\nreplace recursiveai.org/go/oneshader => "+filepath.ToSlash(mod)+"\n"))
+	write("go.mod", []byte("module example.test/p\n\ngo 1.24\n\nrequire recursiveai.org/go/oneshader v0.0.0\n\nreplace recursiveai.org/go/oneshader => "+strconv.Quote(filepath.ToSlash(mod))+"\n"))
 	for _, f := range files {
 		write(f.Name, f.Data)
 	}
