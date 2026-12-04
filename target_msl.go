@@ -61,17 +61,25 @@ func emitMSL(res *Result, c *config, bag *core.Bag, lr *lower.Result) {
 	}
 	out, err := msl.Emit(lr.Module, opt)
 	if err != nil {
-		d := Diagnostic{Severity: SeverityError, Code: core.SemInternal, Message: err.Error(), Span: Span{File: c.name, Line: 1, Column: 1}}
-		if me, ok := err.(*msl.Error); ok {
-			d.Code, d.Message = me.Code, me.Msg
-			if me.Func != "" {
-				d.Message = "in " + me.Func + ": " + me.Msg
-			}
-			if me.Pos.Line != 0 {
-				d.Span = Span{File: me.Pos.File, Line: me.Pos.Line, Column: me.Pos.Col}
-			}
+		me, ok := err.(*msl.Error)
+		if !ok {
+			bag.Add(Diagnostic{Severity: SeverityError, Code: core.SemInternal, Message: err.Error(), Span: Span{File: c.name, Line: 1, Column: 1}})
+			return
 		}
-		bag.Add(d)
+		list := me.All
+		if len(list) == 0 {
+			list = []*msl.Error{me}
+		}
+		for _, x := range list {
+			d := Diagnostic{Severity: SeverityError, Code: x.Code, Message: x.Msg, Span: Span{File: c.name, Line: 1, Column: 1}}
+			if x.Func != "" {
+				d.Message = "in " + x.Func + ": " + x.Msg
+			}
+			if x.Pos.Line != 0 {
+				d.Span = Span{File: x.Pos.File, Line: x.Pos.Line, Column: x.Pos.Col}
+			}
+			bag.Add(d)
+		}
 		return
 	}
 	for _, e := range out.Entries {

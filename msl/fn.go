@@ -18,6 +18,10 @@ type ptrv struct {
 	ms     int  // matrix stride in force for t when mem
 	desc   bool // x is a descriptor array of buffers
 	argBuf bool // x is an argument buffer of descriptors (unbounded array)
+	// cmBase is set for one row of a column-major matrix in a buffer: the row is not contiguous, so x is
+	// empty and the row is cmRow of every stored column of cmBase (a matrix of type cmMat).
+	cmBase, cmRow string
+	cmMat         *ir.Type
 }
 
 const maxNesting = 512
@@ -247,7 +251,12 @@ func (f *fn) chain(base ptrv, idx []ir.Value, pos ir.Pos) ptrv {
 			}
 			p.t = p.t.Elem
 		case ir.KVector:
-			p.x += "[" + f.stable(iv) + "]"
+			if p.cmBase != "" {
+				p.x = f.cmElem(p, f.stable(iv))
+				p.cmBase, p.cmRow, p.cmMat = "", "", nil
+			} else {
+				p.x += "[" + f.stable(iv) + "]"
+			}
 			p.t = p.t.Elem
 		case ir.KMatrix:
 			if degenerate(p.t) {
@@ -260,8 +269,10 @@ func (f *fn) chain(base ptrv, idx []ir.Value, pos ir.Pos) ptrv {
 				continue
 			}
 			if p.mem && !p.rm {
-				f.u.unsupported(pos, "indexing a column-major matrix in a buffer; load the matrix, or declare it row_major")
-				return p
+				p.cmBase, p.cmRow, p.cmMat = p.x, f.stable(iv), p.t
+				p.x = ""
+				p.t = f.u.e.m.Types.RowType(p.t)
+				continue
 			}
 			i := f.stable(iv)
 			p.x += "[" + i + "]"
@@ -275,6 +286,32 @@ func (f *fn) chain(base ptrv, idx []ir.Value, pos ir.Pos) ptrv {
 		}
 	}
 	return p
+}
+
+// cmColumn is the stored column c of a column-major matrix in a buffer.
+func (f *fn) cmColumn(p ptrv, c string) string {
+	s := p.cmBase + "[" + c + "]"
+	if f.u.wrapped(lineType(f.u, p.cmMat, false), p.ms, false, p.ms) {
+		s += ".v"
+	}
+	return s
+}
+
+// cmElem is element c of the row a column-major row pointer designates.
+func (f *fn) cmElem(p ptrv, c string) string { return f.cmColumn(p, c) + "[" + p.cmRow + "]" }
+
+// loadCMRow assigns a whole row of a column-major buffer matrix to dst.
+func (f *fn) loadCMRow(dst string, p ptrv) {
+	for c := 0; c < p.t.N; c++ {
+		f.ln("%s[%d] = %s;", dst, c, f.cmElem(p, strconv.Itoa(c)))
+	}
+}
+
+// storeCMRow stores the row value src into a column-major buffer matrix.
+func (f *fn) storeCMRow(p ptrv, src string) {
+	for c := 0; c < p.t.N; c++ {
+		f.ln("%s = %s[%d];", f.cmElem(p, strconv.Itoa(c)), paren(src), c)
+	}
 }
 
 // elemSpace is the MSL address-space keyword for a pointer space.

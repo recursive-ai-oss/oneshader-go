@@ -8,6 +8,32 @@ import (
 	"recursiveai.org/go/oneshader/ir"
 )
 
+// memberName returns the stage-interface struct member for g. The lowering names a flattened parameter
+// <entry>_<parameter>_<field>; the member keeps the field, so the struct reads like the HLSL one.
+func (io *entryIO) memberName(g *ir.Global, name, entry string) string {
+	base := name
+	if rest, ok := strings.CutPrefix(base, entry+"_"); ok && rest != "" {
+		base = rest
+		if i := strings.IndexByte(base, '_'); i > 0 && i+1 < len(base) {
+			base = base[i+1:]
+		}
+	}
+	if io.members == nil {
+		io.members = map[*ir.Global]string{}
+		io.memUsed = map[string]bool{}
+	}
+	if isReserved(base) {
+		base += "0"
+	}
+	key := base
+	for n := 1; io.memUsed[g.Space.String()+key]; n++ {
+		key = base + "_" + strconv.Itoa(n)
+	}
+	io.memUsed[g.Space.String()+key] = true
+	io.members[g] = key
+	return key
+}
+
 type ioMember struct {
 	g    *ir.Global
 	decl string // "T name" (with array suffix)
@@ -16,6 +42,8 @@ type ioMember struct {
 
 // entryIO is the stage interface of the entry function.
 type entryIO struct {
+	members         map[*ir.Global]string
+	memUsed         map[string]bool
 	inType, inVar   string
 	outType, outVar string
 	inMembers       []ioMember
@@ -65,6 +93,10 @@ func (u *unit) buildIO(ei *funcInfo) *entryIO {
 		name := u.gnames[g]
 		t := g.Pointee
 		vt := func() string { return u.vt(t) }
+		mem := name
+		if g.Space == ir.SpaceInput || g.Space == ir.SpaceOutput {
+			mem = io.memberName(g, name, en.Name)
+		}
 		switch g.Space {
 		case ir.SpaceUniform, ir.SpaceStorage, ir.SpacePushConstant:
 			if names := u.bufElems[g]; names != nil {
@@ -98,11 +130,11 @@ func (u *unit) buildIO(ei *funcInfo) *entryIO {
 				} else {
 					attr = fmt.Sprintf(" [[user(locn%d)]]", g.Location) + interpAttrs(g, t)
 				}
-				io.inMembers = append(io.inMembers, ioMember{g, vt() + " " + name, attr})
-				io.locals = append(io.locals, fmt.Sprintf("thread %s %s = %s.%s;", vt(), name, "@IN@", name))
+				io.inMembers = append(io.inMembers, ioMember{g, vt() + " " + mem, attr})
+				io.locals = append(io.locals, fmt.Sprintf("thread %s %s = %s.%s;", vt(), name, "@IN@", mem))
 			case stage == ir.StageFragment && fragmentInBuiltin(g.BuiltIn) != "":
-				io.inMembers = append(io.inMembers, ioMember{g, vt() + " " + name, " [[" + fragmentInBuiltin(g.BuiltIn) + "]]"})
-				io.locals = append(io.locals, fmt.Sprintf("thread %s %s = %s.%s;", vt(), name, "@IN@", name))
+				io.inMembers = append(io.inMembers, ioMember{g, vt() + " " + mem, " [[" + fragmentInBuiltin(g.BuiltIn) + "]]"})
+				io.locals = append(io.locals, fmt.Sprintf("thread %s %s = %s.%s;", vt(), name, "@IN@", mem))
 			case stage == ir.StageVertex && vertexInBuiltin(g.BuiltIn) != "":
 				p := u.nm.fresh(name+"_in", "in")
 				io.params = append(io.params, fmt.Sprintf("uint %s [[%s]]", p, vertexInBuiltin(g.BuiltIn)))
@@ -124,35 +156,35 @@ func (u *unit) buildIO(ei *funcInfo) *entryIO {
 			switch {
 			case g.BuiltIn == ir.BuiltInNone:
 				if stage == ir.StageFragment {
-					m = ioMember{g, vt() + " " + name, fmt.Sprintf(" [[color(%d)]]", g.Location)}
+					m = ioMember{g, vt() + " " + mem, fmt.Sprintf(" [[color(%d)]]", g.Location)}
 				} else if stage == ir.StageVertex {
-					m = ioMember{g, vt() + " " + name, fmt.Sprintf(" [[user(locn%d)]]", g.Location) + interpAttrs(g, t)}
+					m = ioMember{g, vt() + " " + mem, fmt.Sprintf(" [[user(locn%d)]]", g.Location)}
 				} else {
 					u.unsupported(g.Pos, "compute shaders have no stage outputs")
 					continue
 				}
 			case g.BuiltIn == ir.BuiltInPosition && stage == ir.StageVertex:
-				m = ioMember{g, vt() + " " + name, " [[position]]"}
+				m = ioMember{g, vt() + " " + mem, " [[position]]"}
 			case g.BuiltIn == ir.BuiltInPointSize && stage == ir.StageVertex:
-				m = ioMember{g, vt() + " " + name, " [[point_size]]"}
+				m = ioMember{g, vt() + " " + mem, " [[point_size]]"}
 			case g.BuiltIn == ir.BuiltInClipDistance && stage == ir.StageVertex:
 				if t.Kind == ir.KArray {
-					m = ioMember{g, u.vt(t.Elem) + " " + name, " [[clip_distance]] [" + strconv.Itoa(t.N) + "]"}
+					m = ioMember{g, u.vt(t.Elem) + " " + mem, " [[clip_distance]] [" + strconv.Itoa(t.N) + "]"}
 				} else {
-					m = ioMember{g, vt() + " " + name, " [[clip_distance]] [1]"}
+					m = ioMember{g, vt() + " " + mem, " [[clip_distance]] [1]"}
 				}
 			case g.BuiltIn == ir.BuiltInCullDistance:
 				u.unsupported(g.Pos, "SV_CullDistance has no Metal equivalent")
 				continue
 			case (g.BuiltIn == ir.BuiltInLayer) && stage == ir.StageVertex:
-				m = ioMember{g, vt() + " " + name, " [[render_target_array_index]]"}
+				m = ioMember{g, vt() + " " + mem, " [[render_target_array_index]]"}
 			case (g.BuiltIn == ir.BuiltInViewportIndex) && stage == ir.StageVertex:
-				m = ioMember{g, vt() + " " + name, " [[viewport_array_index]]"}
+				m = ioMember{g, vt() + " " + mem, " [[viewport_array_index]]"}
 			case g.BuiltIn == ir.BuiltInFragDepth && stage == ir.StageFragment:
 				mode := [...]string{"any", "greater", "less", "any"}[en.Depth]
-				m = ioMember{g, vt() + " " + name, " [[depth(" + mode + ")]]"}
+				m = ioMember{g, vt() + " " + mem, " [[depth(" + mode + ")]]"}
 			case g.BuiltIn == ir.BuiltInSampleMask && stage == ir.StageFragment:
-				m = ioMember{g, vt() + " " + name, " [[sample_mask]]"}
+				m = ioMember{g, vt() + " " + mem, " [[sample_mask]]"}
 			default:
 				u.unsupported(g.Pos, "the %s output is not available in a %s shader on Metal", g.BuiltIn, stage)
 				continue
@@ -171,8 +203,7 @@ func (u *unit) buildIO(ei *funcInfo) *entryIO {
 		io.outType = u.nm.fresh(en.Name+"_out", "StageOut")
 		io.outVar = u.nm.fresh("stageOut", "stageOut")
 		for _, m := range io.outMembers {
-			n := u.gnames[m.g]
-			io.outAssign = append(io.outAssign, fmt.Sprintf("%s.%s = %s;", io.outVar, n, n))
+			io.outAssign = append(io.outAssign, fmt.Sprintf("%s.%s = %s;", io.outVar, io.members[m.g], u.gnames[m.g]))
 		}
 	}
 	return io
@@ -364,7 +395,17 @@ func (u *unit) checkLimits(ei *funcInfo, vertexAttrs bool) {
 }
 
 // emit writes the source of the unit's entry point.
-func (u *unit) emit() (*Entry, *Error) {
+func (u *unit) emit() (ent *Entry, err *Error) {
+	defer func() {
+		// Code after a refusal can run on state the refusal left incomplete; the refusals are the answer then.
+		if r := recover(); r != nil {
+			if f := u.failure(); f != nil {
+				ent, err = nil, f
+				return
+			}
+			panic(r)
+		}
+	}()
 	en := u.entry
 	m := u.e.m
 	u.curFn = en.Func.Name
@@ -410,15 +451,15 @@ func (u *unit) emit() (*Entry, *Error) {
 	}
 	u.checkLimits(ei, hasAttrs)
 	if u.err != nil {
-		return nil, u.err
+		return nil, u.failure()
 	}
 	for _, f := range order[:len(order)-1] {
 		u.emitFunc(f, nil)
 	}
 	io := u.buildIO(ei)
 	u.emitFunc(en.Func, io)
-	if u.err != nil {
-		return nil, u.err
+	if u.failure() != nil {
+		return nil, u.failure()
 	}
 	// function constants this entry point reads
 	var consts []FunctionConstant
@@ -451,8 +492,8 @@ func (u *unit) emit() (*Entry, *Error) {
 	if out.Len() > u.e.max {
 		return nil, &Error{Code: CodeInvalid, Msg: fmt.Sprintf("output exceeds %d bytes", u.e.max)}
 	}
-	if u.err != nil {
-		return nil, u.err
+	if u.failure() != nil {
+		return nil, u.failure()
 	}
 	return &Entry{Name: en.Name, Function: entryName, Stage: en.Stage, Source: []byte(out.String()), Version: version,
 		Constants: consts, VertexAttributes: hasAttrs}, nil

@@ -80,7 +80,9 @@ func (f *fn) inst(in *ir.Inst) {
 	case ir.OpLoad:
 		p := f.ptr(a[0])
 		dst := f.declare(in)
-		if p.mem {
+		if p.cmBase != "" {
+			f.loadCMRow(dst, p)
+		} else if p.mem {
 			f.loadMem(dst, p.x, p.t, p.rm, p.ms)
 		} else {
 			f.ln("%s = %s;", dst, p.x)
@@ -88,7 +90,9 @@ func (f *fn) inst(in *ir.Inst) {
 	case ir.OpStore:
 		p := f.ptr(a[0])
 		v := arg(1)
-		if p.mem {
+		if p.cmBase != "" {
+			f.storeCMRow(p, v)
+		} else if p.mem {
 			f.storeMem(p.x, v, p.t, p.rm, p.ms)
 		} else {
 			f.ln("%s = %s;", p.x, v)

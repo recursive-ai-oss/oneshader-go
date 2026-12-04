@@ -29,6 +29,7 @@ type unit struct {
 	wrapNames map[string]string
 	coopNames map[*ir.Type]string
 	helperSet map[string]bool
+	errs      []*Error
 	bf16      bool
 	v31       bool // the source needs language version 3.1 (64-bit atomics)
 	tmp       int
@@ -52,10 +53,34 @@ func newUnit(e *emitter, en *ir.EntryPoint) *unit {
 	return u
 }
 
+// fail records a failure. Refusals (a construct Metal cannot express) and resource limits are collected so a
+// shader gets every one reported; other failures stop the unit at once.
 func (u *unit) fail(code string, pos ir.Pos, format string, a ...any) {
-	if u.err == nil {
-		u.err = &Error{Code: code, Func: u.curFn, Pos: pos, Msg: fmt.Sprintf(format, a...)}
+	e := &Error{Code: code, Func: u.curFn, Pos: pos, Msg: fmt.Sprintf(format, a...)}
+	for _, o := range u.errs {
+		if o.Code == code && o.Msg == e.Msg {
+			return // one report per cause, at its first place
+		}
 	}
+	if len(u.errs) < maxErrors {
+		u.errs = append(u.errs, e)
+	}
+	if code != CodeUnsupported && code != CodeResourceLimit && u.err == nil {
+		u.err = e
+	}
+}
+
+// maxErrors bounds the failures one unit collects.
+const maxErrors = 32
+
+// failure returns the unit's failure, nil when it has none; the first failure carries all of them.
+func (u *unit) failure() *Error {
+	if len(u.errs) == 0 {
+		return nil
+	}
+	first := *u.errs[0]
+	first.All = u.errs
+	return &first
 }
 
 func (u *unit) unsupported(pos ir.Pos, format string, a ...any) {
@@ -209,7 +234,7 @@ func (u *unit) mem(t *ir.Type, rm bool, ms int) memT {
 	case ir.KVector:
 		s := u.memScalar(t.Elem)
 		if (t.Elem.Kind == ir.KInt && t.Elem.Width == 64) || t.Elem.BF16 {
-			u.unsupported(u.curPos, "Metal has no packed vectors of %s in buffers; use scalars", t.Elem)
+			u.unsupported(u.curPos, "Metal has no packed vectors of 64-bit integers in buffers; use scalars")
 		}
 		return memT{"packed_" + s.base + strconv.Itoa(t.N), nil, s.size * t.N, s.align}
 	case ir.KArray:

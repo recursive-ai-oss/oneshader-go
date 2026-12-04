@@ -45,6 +45,9 @@ type Error struct {
 	Func string
 	Pos  ir.Pos
 	Msg  string
+	// All lists every refusal found, in order, when there was more than one; All[0] is this error's
+	// first failure. Nil for a single failure.
+	All []*Error
 }
 
 func (e *Error) Error() string {
@@ -205,13 +208,20 @@ func Emit(m *ir.Module, opt Options) (res *Result, err error) {
 	for _, sc := range m.Specs {
 		res.Constants = append(res.Constants, FunctionConstant{Spec: sc, Index: sc.ID, Name: e.specs[sc]})
 	}
+	var all []*Error
 	for _, en := range entries {
 		u := newUnit(e, en)
 		ent, uerr := u.emit()
 		if uerr != nil {
-			return nil, uerr
+			all = appendNew(all, uerr)
+			continue
 		}
 		res.Entries = append(res.Entries, *ent)
+	}
+	if len(all) > 0 {
+		first := *all[0]
+		first.All = all
+		return nil, &first
 	}
 	return res, nil
 }
@@ -285,4 +295,26 @@ func (e *emitter) nameSpecs() {
 		used[n] = true
 		e.specs[s] = n
 	}
+}
+
+// appendNew adds the failures of err to all, leaving out ones already there (a helper function shared by
+// several entry points is emitted once per entry point).
+func appendNew(all []*Error, err *Error) []*Error {
+	list := err.All
+	if len(list) == 0 {
+		list = []*Error{err}
+	}
+	for _, e := range list {
+		dup := false
+		for _, o := range all {
+			if o.Code == e.Code && o.Msg == e.Msg {
+				dup = true
+				break
+			}
+		}
+		if !dup && len(all) < maxErrors {
+			all = append(all, e)
+		}
+	}
+	return all
 }
