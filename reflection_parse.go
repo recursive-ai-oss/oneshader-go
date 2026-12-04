@@ -2,14 +2,10 @@ package oneshader
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 
 	"recursiveai.org/go/oneshader/layout"
 )
-
-// ErrReflectionFormat is wrapped by every error ParseReflection returns for a document it cannot read.
-var ErrReflectionFormat = errors.New("oneshader: bad reflection document")
 
 type jType struct {
 	Kind         string    `json:"kind"`
@@ -118,9 +114,9 @@ func jerr(format string, args ...any) error {
 // maxReflectionDepth bounds how deeply a layout may nest in a document.
 const maxReflectionDepth = 64
 
-// ParseReflection reads the document Reflection.JSON writes. It rejects other schema versions, unknown enum names and
+// parseReflectionJSON reads the document MarshalJSON writes. It rejects other schema versions, unknown enum names and
 // layouts nested deeper than 64 levels with an error that wraps ErrReflectionFormat, and ignores unknown keys.
-func ParseReflection(data []byte) (*Reflection, error) {
+func parseReflectionJSON(data []byte) (*Reflection, error) {
 	var j jReflection
 	if err := json.Unmarshal(data, &j); err != nil {
 		return nil, jerr("%v", err)
@@ -360,9 +356,11 @@ func typeFromJSON(j *jType, depth int) (*ReflectedType, error) {
 	return t, nil
 }
 
-// UnmarshalJSON implements json.Unmarshaler with ParseReflection.
+// UnmarshalJSON implements json.Unmarshaler for the schema-version-1 document MarshalJSON writes. It rejects other
+// schema versions, unknown enum names and layouts nested deeper than 64 levels with an error that wraps
+// ErrReflectionFormat, and ignores unknown keys.
 func (r *Reflection) UnmarshalJSON(data []byte) error {
-	p, err := ParseReflection(data)
+	p, err := parseReflectionJSON(data)
 	if err != nil {
 		return err
 	}
@@ -370,8 +368,10 @@ func (r *Reflection) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// MarshalJSON implements json.Marshaler with the document JSON writes.
-func (r *Reflection) MarshalJSON() ([]byte, error) { return bytesTrim(r.JSON()), nil }
+// MarshalJSON renders the reflection as the schema-version-1 JSON document `oneshader --reflect` writes, without the
+// final newline. Note that encoding/json compacts what a Marshaler returns; call MarshalJSON directly for the
+// indented, byte-stable form.
+func (r *Reflection) MarshalJSON() ([]byte, error) { return bytesTrim(reflectionJSON(r)), nil }
 
 func bytesTrim(b []byte) []byte {
 	for len(b) > 0 && (b[len(b)-1] == '\n') {
