@@ -276,7 +276,10 @@ func (fc *fn) declStmt(x *syntax.DeclStmt) {
 		a := fc.alloca(t, v.Name)
 		fc.vars[v] = a
 		if dc.Init != nil {
+			was := fc.b.Precise
+			fc.b.Precise = v.Mods&syntax.ModPrecise != 0
 			fc.b.Store(a, fc.initValue(dc.Init, v.Type))
+			fc.b.Precise = was
 		} else {
 			fc.b.Store(a, fc.l.m.Null(t))
 		}

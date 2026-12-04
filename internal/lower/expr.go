@@ -76,6 +76,9 @@ func (fc *fn) expr(e syntax.Expr) ir.Value {
 	if fc.l.err != nil {
 		return fc.undefOrNil(t)
 	}
+	if sp := e.Span(); sp.Line != 0 {
+		fc.b.Pos = pos(sp)
+	}
 	v := fc.expr0(e)
 	if v == nil {
 		return fc.undefOrNil(t)
@@ -234,7 +237,7 @@ func (fc *fn) place(e syntax.Expr) (place, bool) {
 			if !ok || bp.sw != nil || bp.img != nil {
 				return place{}, false
 			}
-			if mt, ok := fc.tt(x.X).(*layout.MatrixType); ok {
+			if mt, ok := fc.tt(x.X).(*layout.MatrixType); ok && !isDegenerateMatrix(mt) {
 				return place{ptr: bp.ptr, sw: sw, mcols: mt.Cols}, true
 			}
 			return place{ptr: bp.ptr, sw: sw}, true
@@ -274,13 +277,32 @@ func (fc *fn) indexPlace(x *syntax.IndexExpr) (place, bool) {
 		return place{ptr: fc.b.Chain(g, fc.indexValue(x.Index))}, true
 	case *layout.Struct:
 		return place{}, false
-	case *layout.ArrayType, *layout.VectorType:
+	case *layout.MatrixType:
+		if isDegenerateMatrix(t) {
+			bp, ok := fc.place(x.X)
+			if !ok || bp.sw != nil || bp.img != nil {
+				return place{}, false
+			}
+			if t.Rows == 1 { // the only row is the whole vector
+				return bp, true
+			}
+			return place{ptr: fc.b.Chain(bp.ptr, fc.indexValue(x.Index))}, true
+		}
 		bp, ok := fc.place(x.X)
 		if !ok || bp.sw != nil || bp.img != nil {
 			return place{}, false
 		}
 		return place{ptr: fc.b.Chain(bp.ptr, fc.indexValue(x.Index))}, true
-	case *layout.MatrixType:
+	case *layout.VectorType:
+		if t.Count == 1 {
+			return fc.place(x.X)
+		}
+		bp, ok := fc.place(x.X)
+		if !ok || bp.sw != nil || bp.img != nil {
+			return place{}, false
+		}
+		return place{ptr: fc.b.Chain(bp.ptr, fc.indexValue(x.Index))}, true
+	case *layout.ArrayType:
 		bp, ok := fc.place(x.X)
 		if !ok || bp.sw != nil || bp.img != nil {
 			return place{}, false
@@ -301,6 +323,15 @@ func (fc *fn) indexValue(e syntax.Expr) ir.Value {
 }
 
 func (fc *fn) loadPlace(p place, t layout.Type) ir.Value {
+	if p.img == nil && p.sw == nil && t != nil {
+		if pt := p.ptr.Type(); pt.Kind == ir.KPointer {
+			if want := fc.it(t); !samePlain(pt.Elem, want) && (want.Kind == ir.KStruct || want.Kind == ir.KArray) {
+				tmp := fc.alloca(want, "agg")
+				fc.copyAgg(tmp, p.ptr)
+				return fc.b.Load(tmp)
+			}
+		}
+	}
 	switch {
 	case p.img != nil:
 		return fc.texLoadPlace(p, t)
@@ -310,10 +341,27 @@ func (fc *fn) loadPlace(p place, t layout.Type) ir.Value {
 		v := fc.b.Load(p.ptr)
 		return fc.swizzleOf(v, p.sw)
 	}
-	return fc.b.Load(p.ptr)
+	v := fc.b.Load(p.ptr)
+	if t != nil {
+		if want := fc.it(t); v.Type() != want && want.ScalarOf() != nil && v.Type().ScalarOf() != nil &&
+			(want.ScalarOf().Kind == ir.KBool) != (v.Type().ScalarOf().Kind == ir.KBool) && (want.Kind == ir.KBool || want.Kind == ir.KVector) {
+			return fc.b.Convert(want, v)
+		}
+	}
+	return v
 }
 
 func (fc *fn) swizzleOf(v ir.Value, sw []int) ir.Value {
+	if v.Type().Kind != ir.KVector { // a one-component vector is a scalar
+		if len(sw) == 1 {
+			return v
+		}
+		parts := make([]ir.Value, len(sw))
+		for i := range parts {
+			parts[i] = v
+		}
+		return fc.b.Construct(fc.m().Types.Vector(v.Type(), len(sw)), parts...)
+	}
 	if len(sw) == 1 {
 		return fc.b.Extract(v, int64(sw[0]))
 	}
@@ -348,6 +396,17 @@ func (fc *fn) storePlace(p place, v ir.Value) {
 		}
 		fc.b.Store(p.ptr, cur)
 	default:
+		if pt := p.ptr.Type(); pt.Kind == ir.KPointer && v != nil && v.Type() != nil && !samePlain(pt.Elem, v.Type()) &&
+			(v.Type().Kind == ir.KStruct || v.Type().Kind == ir.KArray) {
+			tmp := fc.alloca(v.Type(), "agg")
+			fc.b.Store(tmp, v)
+			fc.copyAgg(p.ptr, tmp)
+			return
+		}
+		if pt := p.ptr.Type(); pt.Kind == ir.KPointer && v != nil && v.Type() != nil && v.Type() != pt.Elem && pt.Elem.ScalarOf() != nil &&
+			v.Type().ScalarOf() != nil && (pt.Elem.ScalarOf().Kind == ir.KBool) != (v.Type().ScalarOf().Kind == ir.KBool) {
+			v = fc.b.Convert(pt.Elem, v)
+		}
 		fc.b.Store(p.ptr, v)
 	}
 }
@@ -358,7 +417,7 @@ func (fc *fn) extractExpr(e syntax.Expr) ir.Value {
 	case *syntax.MemberExpr:
 		base := fc.expr(x.X)
 		if sw, ok := fc.body.Swizzles[x]; ok {
-			if mt, ok := fc.tt(x.X).(*layout.MatrixType); ok {
+			if mt, ok := fc.tt(x.X).(*layout.MatrixType); ok && !isDegenerateMatrix(mt) {
 				return fc.matSwizzleOf(base, sw, mt.Cols)
 			}
 			return fc.swizzleOf(base, sw)
@@ -371,6 +430,9 @@ func (fc *fn) extractExpr(e syntax.Expr) ir.Value {
 			return fc.operatorCall(x, x.X, "operator[]", []syntax.Expr{x.Index})
 		}
 		base := fc.expr(x.X)
+		if bt := fc.tt(x.X); isDegenerateMatrix(bt) && bt.(*layout.MatrixType).Rows == 1 || base.Type().Kind != ir.KVector && base.Type().Kind != ir.KArray && base.Type().Kind != ir.KMatrix {
+			return base // the row of a one-row matrix, or the only component of a one-component vector
+		}
 		if c := fc.body.Consts[x.Index]; c != nil {
 			return fc.b.Extract(base, intOf(c))
 		}
@@ -402,6 +464,7 @@ func (fc *fn) conv(v ir.Value, from, to layout.Type) ir.Value {
 	if from == nil || to == nil || v == nil {
 		return v
 	}
+	from, to = degenerate(from), degenerate(to)
 	ft, tt := fc.it(from), fc.it(to)
 	if ft == tt {
 		return v
@@ -503,7 +566,7 @@ func (fc *fn) build(t layout.Type, sc []ir.Value, elem *ir.Type) ir.Value {
 	for i, s := range sc {
 		sc[i] = fc.convScalar(s, elem)
 	}
-	switch x := t.(type) {
+	switch x := degenerate(t).(type) {
 	case *layout.VectorType:
 		return fc.b.Construct(ts.Vector(elem, x.Count), sc[:x.Count]...)
 	case *layout.MatrixType:
@@ -727,6 +790,13 @@ func (fc *fn) assign(x *syntax.AssignExpr) ir.Value {
 	tt := fc.tt(x.Target)
 	if x.Op == "=" {
 		var v ir.Value
+		if ne, ok := x.Target.(*syntax.NameExpr); ok {
+			if tv, ok := fc.body.Refs[ne].(*sema.Var); ok && tv.Mods&syntax.ModPrecise != 0 {
+				was := fc.b.Precise
+				fc.b.Precise = true
+				defer func() { fc.b.Precise = was }()
+			}
+		}
 		if _, isList := x.Value.(*syntax.InitListExpr); isList {
 			v = fc.initValue(x.Value, tt)
 		} else {

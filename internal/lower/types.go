@@ -61,6 +61,7 @@ func (l *lowerer) irType(t layout.Type) *ir.Type {
 
 func (l *lowerer) irType1(t layout.Type) *ir.Type {
 	ts := l.ts
+	t = degenerate(t)
 	if t.Kind() == layout.KindVoid {
 		return ts.Void
 	}
@@ -155,7 +156,7 @@ func (l *lowerer) resourceTypeFmt(r *layout.ResourceType, format string) *ir.Typ
 
 // scalarShape returns the element scalar of a scalar, vector or matrix type.
 func scalarShape(t layout.Type) (kind int, elem *layout.ScalarType, n int, ok bool) {
-	switch x := t.(type) {
+	switch x := degenerate(t).(type) {
 	case *layout.ScalarType:
 		return 1, x, 1, true
 	case *layout.VectorType:
@@ -191,6 +192,17 @@ func (l *lowerer) laidOut(lay *layout.Layout) *ir.Type {
 			ms[i] = mem
 		}
 		return ts.Struct(x.Name, ms, true, lay.Size)
+	}
+	// Buffers store bool as a 32-bit integer: Vulkan forbids bool in externally visible memory.
+	switch x := lay.Type.(type) {
+	case *layout.ScalarType:
+		if x.ScalarKind() == layout.Bool {
+			return ts.U32
+		}
+	case *layout.VectorType:
+		if x.Elem.ScalarKind() == layout.Bool && x.Count > 1 {
+			return ts.Vector(ts.U32, x.Count)
+		}
 	}
 	return l.irType(lay.Type)
 }
@@ -249,6 +261,9 @@ func (l *lowerer) declareGlobals() {
 		g := l.m.AddGlobal(cb.Name, ir.SpaceUniform, t)
 		set, bind := bindingOf(cb.VkBinding, cb.Register)
 		g.Set, g.Binding = set, bind
+		if cb.Decl != nil {
+			g.Pos = pos(cb.Decl.Span())
+		}
 		for i, mv := range cb.Members {
 			l.cbGlobal[mv] = cbRef{g, i}
 		}
@@ -383,6 +398,10 @@ func (l *lowerer) declareResource(v *sema.Var) {
 	}
 	set, bind := bindingOf(v.VkBinding, v.Register)
 	g.Set, g.Binding = set, bind
+	g.Pos = pos(v.Span)
+	if v.ImageFormat != "" {
+		g.ImageFormat = v.ImageFormat
+	}
 	res.Global = g
 	l.globals[v] = g
 	l.res.Resources = append(l.res.Resources, res)
@@ -413,4 +432,29 @@ func constBits(t *ir.Type, c *sema.ConstValue) uint64 {
 		return uint64(int64(c.Float))
 	}
 	return uint64(c.Int)
+}
+
+// degenerate maps the shapes SPIR-V has no type for to the ones it has: a one-component vector and a 1x1
+// matrix are scalars, a one-row or one-column matrix is a vector of its elements (as in the byte layout).
+func degenerate(t layout.Type) layout.Type {
+	switch x := t.(type) {
+	case *layout.VectorType:
+		if x.Count == 1 {
+			return x.Elem
+		}
+	case *layout.MatrixType:
+		switch n := x.Rows * x.Cols; {
+		case n == 1:
+			return x.Elem
+		case x.Rows == 1 || x.Cols == 1:
+			return layout.Vector(x.Elem, n)
+		}
+	}
+	return t
+}
+
+// isDegenerateMatrix reports a one-row or one-column matrix (or 1x1), which lowers to a vector or scalar.
+func isDegenerateMatrix(t layout.Type) bool {
+	m, ok := t.(*layout.MatrixType)
+	return ok && (m.Rows == 1 || m.Cols == 1)
 }

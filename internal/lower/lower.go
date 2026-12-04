@@ -175,3 +175,13 @@ func (l *lowerer) numberCounters() {
 		}
 	}
 }
+
+// refuse reports a construct the back ends cannot express, as OSH5002, and stops lowering.
+func (l *lowerer) refuse(p ir.Pos, format string, a ...any) {
+	if l.err != nil {
+		return
+	}
+	msg := fmt.Sprintf(format, a...)
+	l.bag.Add(core.Diagnostic{Severity: core.Error, Code: core.Unsupported, Message: msg, Span: core.Span{Line: p.Line, Column: p.Col}})
+	l.err = fmt.Errorf("lower: %s", msg)
+}

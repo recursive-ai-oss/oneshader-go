@@ -85,6 +85,7 @@ const (
 	SemInternal             = "OSH0399"
 
 	// WGSL back end.
+	Unsupported     = "OSH5002"
 	WGSLUnsupported = "OSH5202"
 	WGSLPrecise     = "OSH5205"
 
