@@ -61,6 +61,9 @@ type config struct {
 	targets     []Target
 	enable16    bool
 	packing     layout.MatrixPacking
+	noNames     bool
+	debug       DebugInfo
+	debugRoot   string
 }
 
 // Option configures Compile.

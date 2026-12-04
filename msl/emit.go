@@ -70,6 +70,8 @@ type Options struct {
 	// StripNames replaces the names of structs, members, variables and helper functions with generated
 	// ones. Entry point names and resource names the host needs are unaffected.
 	StripNames bool
+	// FileName maps the file names of positions to the ones #line directives show; nil keeps them.
+	FileName func(string) string
 	// DebugLines adds #line directives (with the file name the IR carries) before the first statement of
 	// each HLSL line, and before every function.
 	DebugLines bool
@@ -140,6 +142,14 @@ type Result struct {
 	Entries []Entry
 	// Slots lists every buffer, texture and sampler global in declaration order.
 	Slots []Slot
+	// Constants lists every specialization constant of the module as an MSL function constant.
+	Constants []FunctionConstant
+}
+
+// EntryFunctionName is the MSL function an entry point named name gets: the name, made a valid
+// identifier, with "0" appended when it is reserved (main becomes main0, fragment becomes fragment0).
+func EntryFunctionName(name string) string {
+	return newNamer().fresh(name, "entry")
 }
 
 // SlotOf returns the slot of a global, or nil.
@@ -192,6 +202,9 @@ func Emit(m *ir.Module, opt Options) (res *Result, err error) {
 	}
 	e.nameSpecs()
 	res = &Result{Slots: e.list}
+	for _, sc := range m.Specs {
+		res.Constants = append(res.Constants, FunctionConstant{Spec: sc, Index: sc.ID, Name: e.specs[sc]})
+	}
 	for _, en := range entries {
 		u := newUnit(e, en)
 		ent, uerr := u.emit()

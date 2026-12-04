@@ -87,6 +87,9 @@ func (f *fn) linePos(p ir.Pos) {
 	}
 	f.lastPos = p
 	file := p.File
+	if f.u.e.opt.FileName != nil {
+		file = f.u.e.opt.FileName(file)
+	}
 	f.directive("#line " + strconv.Itoa(p.Line) + " \"" + strings.NewReplacer("\\", "\\\\", "\"", "\\\"").Replace(file) + "\"")
 }
 

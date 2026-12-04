@@ -550,7 +550,11 @@ func (u *unit) emitFunc(f *ir.Func, io *entryIO) {
 	}
 	var sb strings.Builder
 	if u.e.opt.DebugLines && f.Pos.Line != 0 {
-		sb.WriteString("#line " + strconv.Itoa(f.Pos.Line) + " \"" + f.Pos.File + "\"\n")
+		file := f.Pos.File
+		if u.e.opt.FileName != nil {
+			file = u.e.opt.FileName(file)
+		}
+		sb.WriteString("#line " + strconv.Itoa(f.Pos.Line) + " \"" + file + "\"\n")
 	}
 	sb.WriteString(prefix + ret + " " + u.fnName[f] + "(")
 	if len(params) > 0 {
