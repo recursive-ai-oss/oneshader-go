@@ -1,13 +1,6 @@
 package ir
 
-import (
-	"errors"
-	"fmt"
-)
-
-// ErrAfterTerminator is the error a Builder records when an instruction is appended to a block that already
-// ends in a terminator. The instruction is still appended, so Verify reports it in place.
-var ErrAfterTerminator = errors.New("ir: instruction after the block terminator")
+import "fmt"
 
 // Builder appends instructions to a block, deriving each result type with Module.Infer. Methods never
 // panic: a malformed request records the first error (Err), still appends the instruction with an
@@ -75,9 +68,6 @@ func (b *Builder) finish(in *Inst) {
 		return
 	}
 	in.Block = b.B
-	if b.B.Terminator() != nil {
-		b.fail(ErrAfterTerminator)
-	}
 	b.B.Insts = append(b.B.Insts, in)
 }
 
