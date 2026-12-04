@@ -155,7 +155,7 @@ func (c *Cache) CompileFile(ctx context.Context, path string, opts ...Option) (*
 
 func unreadable(path string, err error) (*Result, error) {
 	d := Diagnostic{Severity: SeverityError, Code: CodeFileNotReadable, Message: "cannot read " + path + ": " + err.Error()}
-	return &Result{Diagnostics: []Diagnostic{d}}, &DiagnosticsError{Diagnostics: []Diagnostic{d}}
+	return &Result{Diagnostics: []Diagnostic{d}, Files: []string{path}}, &DiagnosticsError{Diagnostics: []Diagnostic{d}}
 }
 
 func (c *Cache) compile(ctx context.Context, src []byte, cfg *config) (*Result, error) {

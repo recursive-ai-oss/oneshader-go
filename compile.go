@@ -95,7 +95,7 @@ func CompileFS(fsys fs.FS, name string, opts ...Option) (*Result, error) {
 	if err != nil {
 		d := Diagnostic{Severity: SeverityError, Code: CodeFileNotReadable,
 			Message: "cannot read " + name + ": " + err.Error()}
-		return &Result{Diagnostics: []Diagnostic{d}}, &DiagnosticsError{Diagnostics: []Diagnostic{d}}
+		return &Result{Diagnostics: []Diagnostic{d}, Files: []string{name}}, &DiagnosticsError{Diagnostics: []Diagnostic{d}}
 	}
 	c := config{name: name, includeFS: fsys}
 	for _, o := range opts {
@@ -114,7 +114,7 @@ func CompileFile(path string, opts ...Option) (*Result, error) {
 	if err != nil {
 		d := Diagnostic{Severity: SeverityError, Code: CodeFileNotReadable,
 			Message: "cannot read " + path + ": " + err.Error()}
-		return &Result{Diagnostics: []Diagnostic{d}}, &DiagnosticsError{Diagnostics: []Diagnostic{d}}
+		return &Result{Diagnostics: []Diagnostic{d}, Files: []string{path}}, &DiagnosticsError{Diagnostics: []Diagnostic{d}}
 	}
 	c := config{name: filepath.ToSlash(path)}
 	for _, o := range opts {
