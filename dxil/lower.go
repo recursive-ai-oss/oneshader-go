@@ -77,6 +77,7 @@ type fx struct {
 	resOf   map[*ir.Global]*resInfo
 	sigIn   map[*ir.Global]*sigBind
 	sigOut  map[*ir.Global]*sigBind
+	outList []*sigBind
 	flags   uint64
 	needSM  int
 	hlsl16  bool

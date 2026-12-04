@@ -91,7 +91,7 @@ func (x *fx) finish() []byte {
 	// signatures
 	var sigs mdnode = nilMD
 	if si.kind != kindCompute {
-		sigList := func(els []*sigElem) mdnode {
+		sigList := func(els []*sigElem, out bool) mdnode {
 			if len(els) == 0 {
 				return nilMD
 			}
@@ -102,11 +102,11 @@ func (x *fx) finish() []byte {
 					idx[r] = mdI32(m, e.index+r)
 				}
 				ns = append(ns, tup(mdI32(m, e.id), mdStr(e.name), mdI8(m, e.comp), mdI8(m, e.kind), tup(idx...), mdI8(m, e.interp),
-					mdI32(m, e.rows), mdI8(m, e.cols), mdI32(m, e.startRow), mdI8(m, e.startCol), tup(mdI32(m, 3), mdI32(m, e.mask))))
+					mdI32(m, e.rows), mdI8(m, e.cols), mdI32(m, e.startRow), mdI8(m, e.startCol), tup(mdI32(m, 3), mdI32(m, usage(e, out)))))
 			}
 			return tup(ns...)
 		}
-		sigs = tup(sigList(si.inputs), sigList(si.outputs), nilMD)
+		sigs = tup(sigList(si.inputs, false), sigList(si.outputs, true), nilMD)
 	}
 	var props mdnode = nilMD
 	if si.kind == kindCompute {
@@ -117,7 +117,7 @@ func (x *fx) finish() []byte {
 	stage := [...]string{kindPixel: "ps", kindVertex: "vs", kindCompute: "cs"}[si.kind]
 	entry := tup(mdVal{x.lf}, mdStr(x.e.Name), sigs, resList, props)
 	add := func(name string, ops ...*mdTuple) { m.named = append(m.named, &namedMD{name: name, ops: ops}) }
-	add("dx.version", tup(mdI32(m, 1), mdI32(m, 0)))
+	add("dx.version", tup(mdI32(m, 1), mdI32(m, si.minor)))
 	add("dx.valver", tup(mdI32(m, 1), mdI32(m, 9)))
 	add("dx.shaderModel", tup(mdStr(stage), mdI32(m, 6), mdI32(m, si.minor)))
 	if si.kind != kindCompute {
@@ -216,10 +216,19 @@ func (x *fx) computeDeps() {
 		return n
 	}
 	si.nIn, si.nOut = grid(si.inputs), grid(si.outputs)
-	words := (si.nIn + 31) / 32
-	si.dep = make([][]uint32, si.nOut)
+	words := (si.nOut + 31) / 32
+	si.dep = make([][]uint32, si.nIn)
 	for i := range si.dep {
 		si.dep[i] = make([]uint32, words)
 	}
 	x.depAnalysis()
+}
+
+// usage is the component mask a signature element's metadata reports: what the shader reads of an input, and
+// what it writes of an output (all of it: every output component is written at the return).
+func usage(e *sigElem, out bool) int {
+	if out {
+		return e.mask
+	}
+	return e.use
 }

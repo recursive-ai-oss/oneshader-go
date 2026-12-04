@@ -91,6 +91,15 @@ func (t *typeTab) named(name string, fields ...*ltype) *ltype {
 	return t.intern("s:"+name, &ltype{k: tStruct, name: name, fields: fields})
 }
 
+// anon returns the literal struct type with these fields.
+func (t *typeTab) anon(fields ...*ltype) *ltype {
+	key := "S"
+	for _, f := range fields {
+		key += "," + strconv.Itoa(f.id)
+	}
+	return t.intern(key, &ltype{k: tStruct, fields: fields})
+}
+
 func (t *typeTab) fn(ret *ltype, params ...*ltype) *ltype {
 	key := "f" + strconv.Itoa(ret.id)
 	for _, p := range params {

@@ -96,11 +96,15 @@ func (e *enc) writeTypes() {
 		case tArray:
 			w.record(11, uint64(t.n), uint64(t.elem.id))
 		case tStruct:
-			w.record(19, chars(t.name)...)
 			ops := []uint64{0}
 			for _, f := range t.fields {
 				ops = append(ops, uint64(f.id))
 			}
+			if t.name == "" {
+				w.record(18, ops...)
+				break
+			}
+			w.record(19, chars(t.name)...)
 			w.record(20, ops...)
 		case tFunc:
 			ops := []uint64{0, uint64(t.ret.id)}

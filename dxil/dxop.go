@@ -47,6 +47,7 @@ const (
 	opDot3              = 55
 	opDot4              = 56
 	opCreateHandle      = 57
+	opCBufferLoad       = 58
 	opCBufferLoadLegacy = 59
 	opSample            = 60
 	opSampleBias        = 61
@@ -92,6 +93,8 @@ const (
 	opWaveAllBitCount   = 135
 	opWavePrefixBitCnt  = 136
 	opViewID            = 138
+	opRawBufferLoad     = 139
+	opRawBufferStore    = 140
 	opInstanceID        = 141 // not used for vertex input; InstanceID is a signature value
 	opDot4AddI8Packed   = 163
 	opDot4AddU8Packed   = 164

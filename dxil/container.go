@@ -25,7 +25,8 @@ type sigElem struct {
 	cols     int
 	startRow int
 	startCol int
-	mask     int // components used
+	mask     int // components allocated
+	use      int // components read (inputs)
 	id       int
 	// stream-out and dynamic indexing are not supported.
 }
@@ -104,7 +105,7 @@ func sigPart(els []*sigElem, output bool) []byte {
 		}
 		b = put32(b, uint32(ct))
 		b = put32(b, uint32(e.id))
-		rw := uint32(e.mask)
+		rw := uint32(e.use)
 		if output {
 			rw = uint32(^e.mask & 0xf)
 		}
@@ -207,10 +208,21 @@ func psvPart(si *shaderInfo) []byte {
 	// semantic index table: the indices of each element, listed in element order.
 	var idx []uint32
 	idxOff := func(e *sigElem) uint32 {
-		o := uint32(len(idx))
-		for r := 0; r < e.rows; r++ {
-			idx = append(idx, uint32(e.index+r))
+		seq := make([]uint32, e.rows)
+		for r := range seq {
+			seq[r] = uint32(e.index + r)
 		}
+		for o := 0; o+len(seq) <= len(idx); o++ {
+			same := true
+			for k, v := range seq {
+				same = same && idx[o+k] == v
+			}
+			if same {
+				return uint32(o)
+			}
+		}
+		o := uint32(len(idx))
+		idx = append(idx, seq...)
 		return o
 	}
 	var els []byte
@@ -235,9 +247,14 @@ func psvPart(si *shaderInfo) []byte {
 		b = put32(b, 16)
 		b = append(b, els...)
 	}
-	for _, row := range si.dep {
-		for _, w := range row {
-			b = put32(b, w)
+	outWords := int(vecs(si.outputs)*4+31) / 32
+	for r := 0; r < int(vecs(si.inputs))*4; r++ {
+		for w := 0; w < outWords; w++ {
+			var v uint32
+			if r < len(si.dep) && w < len(si.dep[r]) {
+				v = si.dep[r][w]
+			}
+			b = put32(b, v)
 		}
 	}
 	return b
@@ -250,7 +267,7 @@ func programPart(si *shaderInfo, bc []byte) []byte {
 	size := (24 + len(bc) + 3) / 4
 	b = put32(b, uint32(size))
 	b = append(b, 'D', 'X', 'I', 'L')
-	b = put32(b, 0x100)
+	b = put32(b, 0x100|uint32(si.minor))
 	b = put32(b, 16)
 	b = put32(b, uint32(len(bc)))
 	b = append(b, bc...)

@@ -104,6 +104,7 @@ func (x *fx) setupGlobals(used []*ir.Global) {
 		}
 		return
 	}
+	x.outList = outs
 	x.buildSig(ins, false)
 	x.buildSig(outs, true)
 }
@@ -430,6 +431,9 @@ func (x *fx) interp(g *ir.Global, el *sigElem, out, ps, user bool) int {
 		return 0
 	}
 	if el.kind == 3 {
+		if ps && !out && (x.e.Depth == ir.DepthGreater || x.e.Depth == ir.DepthLess) {
+			return 5
+		}
 		return 4
 	}
 	if !out && !ps {

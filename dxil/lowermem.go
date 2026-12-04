@@ -469,13 +469,17 @@ func (x *fx) loadRaw(p *place, ty *ir.Type) []lval {
 	dyn, st := x.bufAddr(p)
 	out := make([]lval, len(ls))
 	for i := 0; i < len(ls); {
+		j := x.runEnd(ls, i)
 		l := ls[i]
-		ct := x.rawTy(l.leaf)
-		j := i + 1
-		for j < len(ls) && j-i < 4 && ls[j].off == ls[j-1].off+4 && x.rawTy(ls[j].leaf) == ct {
-			j++
+		ct, sz := x.rawTy(l.leaf), scalarBytes(l.leaf)
+		var r lval
+		if sz == 4 {
+			r = x.dxop(opBufferLoad, "bufferLoad", ct, x.b.resRetOf(ct), fnReadOnly, h, x.plus(dyn, st+l.off), x.b.m.undef(x.b.tt.i32))
+		} else {
+			x.needSM = max(x.needSM, 2+x.sm64(ct))
+			r = x.dxop(opRawBufferLoad, "rawBufferLoad", ct, x.b.resRetOf(ct), fnReadOnly, h, x.plus(dyn, st+l.off), x.b.m.undef(x.b.tt.i32),
+				x.b.m.i8(1<<uint(j-i)-1), x.i32(int(sz)))
 		}
-		r := x.dxop(opBufferLoad, "bufferLoad", ct, x.b.resRetOf(ct), fnReadOnly, h, x.plus(dyn, st+l.off), x.b.m.undef(x.b.tt.i32))
 		for k := i; k < j; k++ {
 			v := x.extract(r, k-i)
 			if ls[k].leaf.Kind == ir.KBool {
@@ -488,13 +492,31 @@ func (x *fx) loadRaw(p *place, ty *ir.Type) []lval {
 	return out
 }
 
-// rawTy is the DXIL overload a leaf is loaded and stored with: float or i32 words.
+// runEnd returns the end of the run of leaves starting at i that one buffer access covers: up to four
+// consecutive scalars of the same type.
+func (x *fx) runEnd(ls []leafAt, i int) int {
+	sz := scalarBytes(ls[i].leaf)
+	ct := x.rawTy(ls[i].leaf)
+	j := i + 1
+	for j < len(ls) && j-i < 4 && ls[j].off == ls[j-1].off+sz && x.rawTy(ls[j].leaf) == ct {
+		j++
+	}
+	return j
+}
+
+// rawTy is the DXIL overload a leaf is loaded and stored with.
 func (x *fx) rawTy(t *ir.Type) *ltype {
-	switch {
-	case t.Kind == ir.KFloat && t.Width == 32:
+	switch x.classOf(t) {
+	case clsF32:
 		return x.b.tt.f32
-	case t.Kind == ir.KFloat || t.Kind == ir.KInt && t.Width != 32:
-		x.unsupported("%s in a buffer (only 32-bit scalars are supported so far)", t)
+	case clsF16:
+		return x.b.tt.half
+	case clsI16:
+		return x.b.tt.i16
+	case clsI64:
+		return x.b.tt.i64
+	case clsF64:
+		return x.b.tt.f64
 	}
 	return x.b.tt.i32
 }
@@ -505,13 +527,11 @@ func (x *fx) storeRaw(p *place, ty *ir.Type, vs []lval) {
 	h := x.handleOf(p)
 	dyn, st := x.bufAddr(p)
 	for i := 0; i < len(ls); {
+		j := x.runEnd(ls, i)
 		l := ls[i]
-		ct := x.rawTy(l.leaf)
-		j := i + 1
-		for j < len(ls) && j-i < 4 && ls[j].off == ls[j-1].off+4 && x.rawTy(ls[j].leaf) == ct {
-			j++
-		}
-		args := []lval{h, x.plus(dyn, st+l.off), x.b.m.undef(x.b.tt.i32)}
+		ct, sz := x.rawTy(l.leaf), scalarBytes(l.leaf)
+		u := x.b.m.undef(x.b.tt.i32)
+		args := []lval{h, x.plus(dyn, st+l.off), u}
 		for k := 0; k < 4; k++ {
 			if i+k < j {
 				v := vs[i+k]
@@ -524,7 +544,13 @@ func (x *fx) storeRaw(p *place, ty *ir.Type, vs []lval) {
 			}
 		}
 		args = append(args, x.b.m.i8(1<<uint(j-i)-1))
-		x.dxop(opBufferStore, "bufferStore", ct, x.b.tt.void, fnNoUnwind, args...)
+		if sz == 4 {
+			x.dxop(opBufferStore, "bufferStore", ct, x.b.tt.void, fnNoUnwind, args...)
+		} else {
+			x.needSM = max(x.needSM, 2+x.sm64(ct))
+			args = append(args, x.i32(int(sz)))
+			x.dxop(opRawBufferStore, "rawBufferStore", ct, x.b.tt.void, fnNoUnwind, args...)
+		}
 		i = j
 	}
 }
@@ -551,8 +577,19 @@ func (x *fx) loadCBuf(p *place, ty *ir.Type) []lval {
 	out := make([]lval, len(ls))
 	for i, l := range ls {
 		off := p.boff + l.off
-		row, col := off/16, int((off%16)/4)
+		sz := scalarBytes(l.leaf)
+		row, col := off/16, int((off%16)/sz)
 		t := x.rawTy(l.leaf)
+		if sz != 4 {
+			x.needSM = max(x.needSM, 2+x.sm64(t))
+			var dynB lval
+			if len(p.dyn) > 0 {
+				dynB = x.dynSum(p.dyn, func(d dynTerm) int64 { return d.stride })
+			}
+			v := x.dxop(opCBufferLoad, "cbufferLoad", t, t, fnReadOnly, h, x.plus(dynB, off), x.i32(int(sz)))
+			out[i] = v
+			continue
+		}
 		k := key{row, t}
 		r, ok := cache[k]
 		if !ok {
@@ -607,13 +644,14 @@ func (x *fx) inputLeaf(sb *sigBind, j int, l *ir.Type) lval {
 		return x.zero(x.lty(l))
 	}
 	cols := sb.el.cols
+	sb.el.use |= 1 << uint(j%cols+max(sb.el.startCol, 0))
 	t := x.lty(l)
 	rt := t
 	if l.Kind == ir.KBool {
 		rt = x.b.tt.i32
 	}
 	row, col := j/cols, j%cols
-	v := x.dxop(opLoadInput, "loadInput", rt, rt, fnReadNone, x.i32(sb.el.id), x.i32(row), x.b.m.i8(col+sb.el.startCol), x.b.m.undef(x.b.tt.i32))
+	v := x.dxop(opLoadInput, "loadInput", rt, rt, fnReadNone, x.i32(sb.el.id), x.i32(row), x.b.m.i8(col+max(sb.el.startCol, 0)), x.b.m.undef(x.b.tt.i32))
 	var r lval = v
 	if l.Kind == ir.KBool {
 		r = x.cmp(pNE, v, x.i32(0))
@@ -628,11 +666,7 @@ func (x *fx) prologue() {
 			x.handles[ri.g] = x.createHandle(ri, x.i32(int(ri.lower)), false)
 		}
 	}
-	var sbs []*sigBind
-	for _, sb := range x.sigOut {
-		sbs = append(sbs, sb)
-	}
-	for _, sb := range sbs {
+	for _, sb := range x.outList {
 		o := x.allocObj(sb.g.Pointee)
 		sb.obj = o
 		x.objs[sb.g] = o
@@ -651,7 +685,7 @@ func (x *fx) prologue() {
 func (x *fx) epilogue() {
 	for _, el := range x.si.outputs {
 		var sb *sigBind
-		for _, s := range x.sigOut {
+		for _, s := range x.outList {
 			if s.el == el {
 				sb = s
 			}
@@ -671,7 +705,15 @@ func (x *fx) epilogue() {
 				t = x.b.tt.i32
 			}
 			cols := el.cols
-			x.dxop(opStoreOutput, "storeOutput", t, x.b.tt.void, fnNoUnwind, x.i32(el.id), x.i32(j/cols), x.b.m.i8(j%cols+el.startCol), v)
+			x.dxop(opStoreOutput, "storeOutput", t, x.b.tt.void, fnNoUnwind, x.i32(el.id), x.i32(j/cols), x.b.m.i8(j%cols+max(el.startCol, 0)), v)
 		}
 	}
+}
+
+// sm64 is 1 for the 64-bit overloads of raw buffer operations, which need shader model 6.3.
+func (x *fx) sm64(t *ltype) int {
+	if t.w == 64 || t.k == tDouble {
+		return 1
+	}
+	return 0
 }
