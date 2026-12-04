@@ -24,6 +24,8 @@ type frame struct {
 	breakIf   string    // loop: condition of the "break if" that ends the continuing block
 	exitFrom  *ir.Block // loop: the block whose test became the break if; its phi copies into merge run in the continuing block
 	crossings []*frame  // switch: loops a break passed through it to reach
+	contAt    int       // loop: value counter when the first continue was written, 0 when there is none
+	breakIfV  ir.Value  // loop: the value tested by the break if
 }
 
 // fstate is the state of one function being written.
@@ -40,6 +42,8 @@ type fstate struct {
 	defAt   map[*ir.Inst]int
 	hoist   map[*ir.Inst]bool
 	need    map[*ir.Inst]bool
+	defSeq  map[*ir.Inst]int // value counter at each definition, to tell what a continue may have skipped
+	inCont  *frame           // the loop whose continuing block is being written
 	top     []string
 	frames  []*frame
 	live    map[*ir.Block]bool
@@ -148,6 +152,7 @@ func (fs *fstate) def(in *ir.Inst, expr string) {
 		return
 	}
 	fs.defAt[in] = fs.scope
+	fs.defSeq[in] = fs.e.nextV
 	fs.line("let %s = %s;", n, expr)
 }
 
@@ -162,6 +167,7 @@ func (fs *fstate) defVar(in *ir.Inst, init string) string {
 		return n
 	}
 	fs.defAt[in] = fs.scope
+	fs.defSeq[in] = fs.e.nextV
 	fs.line("var %s = %s;", n, init)
 	return n
 }
@@ -183,6 +189,7 @@ func (fs *fstate) val(v ir.Value) string {
 		if d, ok := fs.defAt[x]; ok && !fs.visible(d) {
 			fs.need[x] = true
 		}
+		fs.checkSkipped(x)
 		return n
 	}
 	fs.e.fail("operand of unexpected kind in @%s", fs.f.Name)
@@ -197,7 +204,7 @@ func (e *emitter) emitBody(f *ir.Func, isEntry bool, prelude func(fs *fstate), r
 	for round := 0; ; round++ {
 		e.nextV = startV
 		fs := &fstate{e: e, f: f, vals: map[ir.Value]string{}, places: map[ir.Value]*place{}, phis: map[*ir.Inst]string{},
-			parent: []int{0}, defAt: map[*ir.Inst]int{}, hoist: hoist, need: map[*ir.Inst]bool{}, budget: 1 << 22, isEntry: isEntry,
+			parent: []int{0}, defAt: map[*ir.Inst]int{}, defSeq: map[*ir.Inst]int{}, hoist: hoist, need: map[*ir.Inst]bool{}, budget: 1 << 22, isEntry: isEntry,
 			live: liveBlocks(f)}
 		fs.ind = 1
 		saved := e.fs
@@ -368,6 +375,9 @@ func (fs *fstate) branch(from, to, fall *ir.Block) (inline bool) {
 			fs.breakTo(i)
 			return false
 		case fr.cont:
+			if fr.contAt == 0 {
+				fr.contAt = fs.e.nextV
+			}
 			fs.line("continue;")
 			return false
 		}
@@ -536,10 +546,10 @@ func (fs *fstate) condBr(b *ir.Block, t *ir.Inst, fall *ir.Block) *ir.Block {
 		if fall == fr.cont && fr.breakIf == "" && !hasPhi(fr.cont) && fs.predCount(fr.cont) == 1 && fs.phisStayInside(fr) {
 			switch {
 			case then == fr.merge && els == fr.cont:
-				fr.breakIf, fr.exitFrom = cond, b
+				fr.breakIf, fr.exitFrom, fr.breakIfV = cond, b, b.Terminator().Args[0]
 				return nil
 			case els == fr.merge && then == fr.cont:
-				fr.breakIf, fr.exitFrom = "!("+cond+")", b
+				fr.breakIf, fr.exitFrom, fr.breakIfV = "!("+cond+")", b, b.Terminator().Args[0]
 				return nil
 			}
 		}
@@ -683,6 +693,7 @@ func (fs *fstate) loop(h, fall *ir.Block) *ir.Block {
 		}
 		fs.armBody(h, body, h.Continue)
 		cont := h.Continue
+		fs.inCont = fr
 		ctext := fs.captureScope(func() {
 			fs.ind++
 			for _, in := range cont.Insts {
@@ -698,10 +709,12 @@ func (fs *fstate) loop(h, fall *ir.Block) *ir.Block {
 			}
 			fs.copies(cont, h)
 			if fr.breakIf != "" {
+				fs.checkSkipped(fr.breakIfV)
 				fs.line("break if %s;", fr.breakIf)
 			}
 			fs.ind--
 		})
+		fs.inCont = nil
 		if strings.TrimSpace(ctext) != "" {
 			fs.line("continuing {")
 			fs.raw(ctext)
@@ -775,4 +788,17 @@ func (fs *fstate) phisStayInside(fr *frame) bool {
 		}
 	}
 	return true
+}
+
+// checkSkipped hoists a value that the continuing block of a loop reads although it was defined after a
+// continue statement of that loop: WGSL rejects a continue that bypasses a declaration the continuing
+// block uses.
+func (fs *fstate) checkSkipped(v ir.Value) {
+	in, ok := v.(*ir.Inst)
+	if !ok || fs.inCont == nil || fs.inCont.contAt == 0 || fs.hoist[in] {
+		return
+	}
+	if seq, ok := fs.defSeq[in]; ok && seq > fs.inCont.contAt {
+		fs.need[in] = true
+	}
 }

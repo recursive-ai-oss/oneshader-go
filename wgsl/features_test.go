@@ -111,6 +111,17 @@ func TestRefusals(t *testing.T) {
 			x.m.AddEntry("main", ir.StageCompute, f)
 			return x.done()
 		}, []int{4}},
+		{"1d array texture", func(x *tb) *ir.Module {
+			img := x.ts.Image(ir.ImageDesc{Sampled: x.ts.F32, Dim: ir.Dim1D, Arrayed: true})
+			g := x.m.AddGlobal("T1A", ir.SpaceUniformConstant, img)
+			g.Set, g.Binding = 0, 0
+			g.Pos = ir.Pos{Line: 3, Col: 1}
+			f := x.fn("main", x.ts.Void)
+			x.b.Inst(ir.OpTexQueryLevels, 0, nil, nil, g)
+			x.b.Ret(nil)
+			x.m.AddEntry("main", ir.StageCompute, f)
+			return x.done()
+		}, []int{3}},
 		{"storage texture without format", func(x *tb) *ir.Module {
 			img := x.ts.Image(ir.ImageDesc{Sampled: x.ts.F32, Dim: ir.Dim2D, Storage: true})
 			g := x.m.AddGlobal("T", ir.SpaceUniformConstant, img)
