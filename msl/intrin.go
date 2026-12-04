@@ -1,6 +1,7 @@
 package msl
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -77,9 +78,10 @@ func (f *fn) intrinsic(in *ir.Inst) string {
 		return T + "(31) - " + T + "(clz(" + v + "))"
 	case ir.IntrDot4AddI8Packed:
 		// Four signed bytes of each operand, multiplied pairwise and summed with the accumulator, wrapping.
-		return "as_type<int>(as_type<uint>(" + x[2] + ") + as_type<uint>(dot(int4(as_type<char4>(" + x[0] + ")), int4(as_type<char4>(" + x[1] + ")))))"
+		// Metal's dot is for floating-point vectors only, so a helper sums the component products.
+		return "as_type<int>(as_type<uint>(" + x[2] + ") + as_type<uint>(" + f.dot4Helper("int", "char4", x[0], x[1]) + "))"
 	case ir.IntrDot4AddU8Packed:
-		return x[2] + " + dot(uint4(as_type<uchar4>(" + x[0] + ")), uint4(as_type<uchar4>(" + x[1] + ")))"
+		return x[2] + " + " + f.dot4Helper("uint", "uchar4", x[0], x[1])
 	case ir.IntrPackHalf2x16:
 		return "as_type<uint>(half2(" + x[0] + "))"
 	case ir.IntrUnpackHalf2x16:
@@ -120,6 +122,18 @@ func (f *fn) inverse(t *ir.Type, x string) string {
 		u.helpers.WriteString(inverseHelper(t.Rows))
 	}
 	return name + "(" + x + ")"
+}
+
+// dot4Helper calls the generated function that multiplies the four bytes of two packed words pairwise and
+// adds them as wide integers (wide is int or uint, bytes char4 or uchar4).
+func (f *fn) dot4Helper(wide, bytes, a, b string) string {
+	u := f.u
+	name := "dot4_" + bytes
+	if !u.helperSet[name] {
+		u.helperSet[name] = true
+		fmt.Fprintf(&u.helpers, "%[1]s %[3]s(uint a, uint b)\n{\n    %[2]s x = as_type<%[2]s>(a);\n    %[2]s y = as_type<%[2]s>(b);\n    %[1]s r = 0;\n    for (uint i = 0; i < 4; i++) r += %[1]s(x[i]) * %[1]s(y[i]);\n    return r;\n}\n\n", wide, bytes, name)
+	}
+	return name + "(" + a + ", " + b + ")"
 }
 
 // wave writes an OpWave as SIMD-group and quad-group functions.

@@ -64,9 +64,10 @@ type entryIO struct {
 	outType, outVar string
 	inMembers       []ioMember
 	outMembers      []ioMember
-	params          []string // extra parameters, with attributes
-	locals          []string // locals declared at the top of the entry function, in order
-	outAssign       []string // statements before each return
+	clip            map[*ir.Global]int // clip-distance outputs by element count
+	params          []string           // extra parameters, with attributes
+	locals          []string           // locals declared at the top of the entry function, in order
+	outAssign       []string           // statements before each return
 }
 
 var computeBuiltins = map[ir.BuiltIn]struct{ ty, attr string }{
@@ -102,7 +103,7 @@ func interpAttrs(g *ir.Global, t *ir.Type) string {
 
 // buildIO classifies the globals of the entry point into stage interface, locals and resources.
 func (u *unit) buildIO(ei *funcInfo) *entryIO {
-	io := &entryIO{}
+	io := &entryIO{clip: map[*ir.Global]int{}}
 	en := u.entry
 	stage := en.Stage
 	for _, g := range ei.globals {
@@ -206,7 +207,12 @@ func (u *unit) buildIO(ei *funcInfo) *entryIO {
 			case g.BuiltIn == ir.BuiltInPointSize && stage == ir.StageVertex:
 				m = ioMember{g, vt() + " " + mem, " [[point_size]]", "", ""}
 			case g.BuiltIn == ir.BuiltInClipDistance && stage == ir.StageVertex:
-				m = ioMember{g, vt() + " " + mem, " [[clip_distance]]", "", ""}
+				if t.Kind == ir.KArray && t.N > 0 {
+					m = ioMember{g, u.vt(t.Elem) + " " + mem, fmt.Sprintf(" [[clip_distance]] [%d]", t.N), "", ""}
+					io.clip[g] = t.N
+				} else {
+					m = ioMember{g, vt() + " " + mem, " [[clip_distance]]", "", ""}
+				}
 			case g.BuiltIn == ir.BuiltInCullDistance:
 				u.unsupported(g.Pos, "SV_CullDistance has no Metal equivalent")
 				continue
@@ -244,6 +250,12 @@ func (u *unit) buildIO(ei *funcInfo) *entryIO {
 			mn, src := m.mem, m.src
 			if mn == "" {
 				mn, src = io.members[m.g], u.gnames[m.g]
+			}
+			if n := io.clip[m.g]; n > 0 { // a C array member: [[clip_distance]] accepts no other array form
+				for i := 0; i < n; i++ {
+					io.outAssign = append(io.outAssign, fmt.Sprintf("%s.%s[%d] = %s[%d];", io.outVar, mn, i, src, i))
+				}
+				continue
 			}
 			io.outAssign = append(io.outAssign, fmt.Sprintf("%s.%s = %s;", io.outVar, mn, src))
 		}
