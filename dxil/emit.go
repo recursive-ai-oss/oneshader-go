@@ -65,6 +65,16 @@ type Entry struct {
 	Name  string
 	Stage ir.Stage
 	Data  []byte
+	// Bindings lists the resources the entry point uses, in declaration order, with the register each got.
+	Bindings []Binding
+}
+
+// Binding is the register space and register a global resource (or the push-constant block) is bound to.
+// A descriptor array starts at Register.
+type Binding struct {
+	Name     string
+	Space    uint32
+	Register uint32
 }
 
 // Emit compiles one entry point of m to a DXIL container.
@@ -96,12 +106,12 @@ func EmitAll(m *ir.Module, o Options) ([]Entry, error) {
 		if o.EntryPoint != "" && e.Name != o.EntryPoint {
 			continue
 		}
-		data, es := emitEntry(m, e, o)
+		data, binds, es := emitEntry(m, e, o)
 		if len(es) > 0 {
 			errs = append(errs, es...)
 			continue
 		}
-		out = append(out, Entry{Name: e.Name, Stage: e.Stage, Data: data})
+		out = append(out, Entry{Name: e.Name, Stage: e.Stage, Data: data, Bindings: binds})
 	}
 	if len(errs) > 0 {
 		first := *errs[0]

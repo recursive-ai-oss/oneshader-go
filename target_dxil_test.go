@@ -1,0 +1,177 @@
+package oneshader
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+	"testing"
+)
+
+// dxilCheck runs the DXIL validator on data when ONESHADER_DXC names a directory holding bin/dxv and lib/.
+// It returns "" when the validator accepts the container or is not configured, else its first error line.
+func dxilCheck(t testing.TB, data []byte) string {
+	t.Helper()
+	dir := os.Getenv("ONESHADER_DXC")
+	if dir == "" {
+		return ""
+	}
+	file := filepath.Join(t.TempDir(), "shader.dxil")
+	if err := os.WriteFile(file, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(filepath.Join(dir, "bin", "dxv"), file)
+	cmd.Env = append(os.Environ(), "LD_LIBRARY_PATH="+filepath.Join(dir, "lib"))
+	var buf bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &buf, &buf
+	if err := cmd.Run(); err == nil && strings.Contains(buf.String(), "Validation succeeded") {
+		return ""
+	}
+	for _, l := range strings.Split(buf.String(), "\n") {
+		if strings.Contains(l, "error") {
+			return strings.TrimSpace(l)
+		}
+	}
+	return strings.TrimSpace(buf.String())
+}
+
+const dxilSample = `
+struct P { float scale; };
+[[vk::push_constant]] ConstantBuffer<P> pc;
+[[vk::binding(0, 1)]] RWStructuredBuffer<float> data;
+[[vk::binding(3, 2)]] StructuredBuffer<float> src;
+[shader("compute")]
+[numthreads(8, 1, 1)]
+void main(uint3 id : SV_DispatchThreadID) { data[id.x] = src[id.x] * pc.scale; }
+`
+
+func TestDXILTarget(t *testing.T) {
+	res, err := Compile([]byte(dxilSample), WithName("s.hlsl"), WithTargets(TargetSPIRV, TargetDXIL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, ok := res.Find("main", TargetDXIL)
+	if !ok {
+		t.Fatal("no DXIL blob")
+	}
+	if len(b.Data) < 4 || string(b.Data[:4]) != "DXBC" {
+		t.Fatalf("not a DXIL container: % x", b.Data[:min(8, len(b.Data))])
+	}
+	if msg := dxilCheck(t, b.Data); msg != "" {
+		t.Fatalf("dxv: %s", msg)
+	}
+	want := map[string][2]uint32{"data": {1, 0}, "src": {2, 3}}
+	for _, r := range res.Reflection.Resources {
+		var got *Slot
+		for i := range r.Slots {
+			if r.Slots[i].Target == TargetDXIL {
+				got = &r.Slots[i]
+			}
+		}
+		if got == nil {
+			t.Fatalf("%s has no DXIL slot: %+v", r.Name, r.Slots)
+		}
+		if w, ok := want[r.Name]; ok && (got.Set != w[0] || got.Binding != w[1]) {
+			t.Errorf("%s slot %d,%d, want %v", r.Name, got.Set, got.Binding, w)
+		}
+	}
+	if len(res.Reflection.PushConstants) != 1 || len(res.Reflection.PushConstants[0].Slots) == 0 {
+		t.Errorf("push constant has no DXIL slot: %+v", res.Reflection.PushConstants)
+	}
+	again, _ := Compile([]byte(dxilSample), WithName("s.hlsl"), WithTargets(TargetSPIRV, TargetDXIL))
+	if b2, _ := again.Find("main", TargetDXIL); !bytes.Equal(b.Data, b2.Data) {
+		t.Error("DXIL output is not deterministic")
+	}
+	j, err := res.Reflection.MarshalJSON()
+	if err != nil || !bytes.Contains(j, []byte(`"Dxil"`)) {
+		t.Errorf("reflection JSON does not name the DXIL target (%v)", err)
+	}
+}
+
+func TestDXILRefusalIsDiagnostic(t *testing.T) {
+	src := `[[vk::binding(0,0)]] RWStructuredBuffer<double> d;
+[shader("compute")] [numthreads(1,1,1)] void main() { d[1] = sqrt(d[0]); }`
+	_, err := Compile([]byte(src), WithName("d.hlsl"), WithTargets(TargetDXIL))
+	var ce *DiagnosticsError
+	if err == nil || !errors.As(err, &ce) {
+		t.Fatalf("want a compile error, got %v", err)
+	}
+	if !strings.Contains(err.Error(), "OSH53") {
+		t.Errorf("diagnostic lacks the DXIL code: %v", err)
+	}
+}
+
+// TestDXILCorpusSweep compiles every shader under the directory ONESHADER_CORPUS that compiles to SPIR-V to
+// DXIL and runs the validator on each result; it reports counts grouped by cause and fails on a validator
+// rejection or an internal error. Refusals of constructs DXIL cannot express are counted, not failed.
+func TestDXILCorpusSweep(t *testing.T) {
+	root := os.Getenv("ONESHADER_CORPUS")
+	if root == "" || os.Getenv("ONESHADER_DXC") == "" {
+		t.Skip("set ONESHADER_CORPUS and ONESHADER_DXC to sweep")
+	}
+	var files []string
+	_ = filepath.Walk(root, func(p string, fi os.FileInfo, err error) error {
+		if err == nil && strings.HasSuffix(p, ".hlsl") {
+			files = append(files, p)
+		}
+		return nil
+	})
+	sort.Strings(files)
+	var spirvOK, dxilOK, blobs int
+	groups := map[string][]string{}
+	for _, f := range files {
+		opts := []Option{WithEnable16BitTypes(true)}
+		if _, err := CompileFile(f, append(opts, WithTargets(TargetSPIRV))...); err != nil {
+			continue
+		}
+		spirvOK++
+		res, err := CompileFile(f, append(opts, WithTargets(TargetDXIL))...)
+		rel, _ := filepath.Rel(root, f)
+		if err != nil {
+			groups["refused: "+firstDiag(err)] = append(groups["refused: "+firstDiag(err)], rel)
+			continue
+		}
+		bad := false
+		for _, b := range res.Blobs {
+			if b.Target != TargetDXIL {
+				continue
+			}
+			blobs++
+			if msg := dxilCheck(t, b.Data); msg != "" {
+				groups["dxv: "+msg] = append(groups["dxv: "+msg], rel+"#"+b.Entry)
+				bad = true
+			}
+		}
+		if !bad {
+			dxilOK++
+		}
+	}
+	var keys []string
+	for k := range groups {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	t.Logf("shaders %d, compile to SPIR-V %d, DXIL accepted by dxv %d (%d containers)", len(files), spirvOK, dxilOK, blobs)
+	for _, k := range keys {
+		ex := groups[k]
+		t.Logf("%3d  %s   e.g. %s", len(ex), k, ex[0])
+		if strings.HasPrefix(k, "dxv:") || strings.Contains(k, "internal") {
+			t.Errorf("%s", k)
+		}
+	}
+}
+
+func firstDiag(err error) string {
+	s := err.Error()
+	if i := strings.Index(s, "\n"); i >= 0 {
+		s = s[:i]
+	}
+	if i := strings.Index(s, "OSH"); i >= 0 {
+		s = s[i:]
+	}
+	return strings.Join(strings.Fields(fmt.Sprint(s)), " ")
+}

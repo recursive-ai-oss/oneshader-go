@@ -99,20 +99,20 @@ func (x *fx) fail(code, format string, a ...any) {
 
 func (x *fx) unsupported(format string, a ...any) { x.fail(CodeUnsupported, format, a...) }
 
-func emitEntry(src *ir.Module, e *ir.EntryPoint, o Options) (data []byte, errs []*Error) {
+func emitEntry(src *ir.Module, e *ir.EntryPoint, o Options) (data []byte, binds []Binding, errs []*Error) {
 	if err := ir.Verify(src); err != nil {
-		return nil, []*Error{{Code: CodeInvalid, Func: e.Name, Msg: err.Error()}}
+		return nil, nil, []*Error{{Code: CodeInvalid, Func: e.Name, Msg: err.Error()}}
 	}
 	enc, err := ir.Encode(src)
 	if err != nil {
-		return nil, []*Error{{Code: CodeInternal, Func: e.Name, Msg: err.Error()}}
+		return nil, nil, []*Error{{Code: CodeInternal, Func: e.Name, Msg: err.Error()}}
 	}
 	m, err := ir.Decode(enc)
 	if err != nil {
-		return nil, []*Error{{Code: CodeInternal, Func: e.Name, Msg: err.Error()}}
+		return nil, nil, []*Error{{Code: CodeInternal, Func: e.Name, Msg: err.Error()}}
 	}
 	if _, err := opt.Run(m, opt.Options{Level: opt.Full, MaxInlineInsts: 1 << 20, MaxFuncInsts: 1 << 20}); err != nil {
-		return nil, []*Error{{Code: CodeInternal, Func: e.Name, Msg: err.Error()}}
+		return nil, nil, []*Error{{Code: CodeInternal, Func: e.Name, Msg: err.Error()}}
 	}
 	var ent *ir.EntryPoint
 	for _, c := range m.Entries {
@@ -121,18 +121,21 @@ func emitEntry(src *ir.Module, e *ir.EntryPoint, o Options) (data []byte, errs [
 		}
 	}
 	if ent == nil {
-		return nil, []*Error{{Code: CodeInternal, Func: e.Name, Msg: "entry point lost in optimization"}}
+		return nil, nil, []*Error{{Code: CodeInternal, Func: e.Name, Msg: "entry point lost in optimization"}}
 	}
 	x := &fx{b: newLBuild(), m: m, e: ent, f: ent.Func, o: o, blocks: map[*ir.Block]*lblock{}, vals: map[ir.Value][]lval{},
 		pl: map[ir.Value]*place{}, objs: map[ir.Value]*memObj{}, leafM: map[*ir.Type][]*ir.Type{},
 		handles: map[*ir.Global]lval{}, resOf: map[*ir.Global]*resInfo{}}
 	defer func() {
 		if r := recover(); r != nil {
-			data, errs = nil, []*Error{{Code: CodeInternal, Func: e.Name, Msg: fmt.Sprintf("internal error: %v", r)}}
+			data, binds, errs = nil, nil, []*Error{{Code: CodeInternal, Func: e.Name, Msg: fmt.Sprintf("internal error: %v", r)}}
 		}
 	}()
 	data = x.run()
-	return data, x.errs
+	for _, ri := range x.res {
+		binds = append(binds, Binding{Name: ri.g.Name, Space: ri.space, Register: ri.lower})
+	}
+	return data, binds, x.errs
 }
 
 // leaves lists the scalar types a value of type t is made of, in the order the lowering flattens it:

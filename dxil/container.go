@@ -91,10 +91,15 @@ func sigPart(els []*sigElem, output bool) []byte {
 	b = put32(b, 8)
 	names := []byte{}
 	base := 8 + 32*len(els)
+	offOf := map[string]int{} // a semantic name is stored once, however many elements use it
 	for _, e := range els {
-		off := base + len(names)
-		names = append(names, e.name...)
-		names = append(names, 0)
+		off, seen := offOf[e.name]
+		if !seen {
+			off = base + len(names)
+			offOf[e.name] = off
+			names = append(names, e.name...)
+			names = append(names, 0)
+		}
 		b = put32(b, 0) // stream
 		b = put32(b, uint32(off))
 		b = put32(b, uint32(e.index))
