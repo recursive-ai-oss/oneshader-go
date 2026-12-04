@@ -75,6 +75,13 @@ type Options struct {
 	ShaderModel int
 	// Enable16BitTypes allows native 16-bit types (shader model 6.2); it is the same switch as layout.Options.Enable16BitTypes and the root WithEnable16BitTypes.
 	Enable16BitTypes bool
+	// PixelPosition makes every pixel entry point list SV_Position (row 0, never read) in its input signature when
+	// the shader does not declare it, which gives its interpolants the rows after it. Direct3D 12 links a vertex and a
+	// pixel stage by the hardware registers of their semantics, and a vertex shader writes SV_Position at row 0, so a
+	// pixel shader that leaves it out has every interpolant one row off and the runtime refuses the pair (DXC's
+	// output has the same shape; it is why Direct3D samples declare the position in the pixel input). The zero value
+	// writes what DXC does.
+	PixelPosition bool
 	// DropNames leaves the names of groupshared and other module-level variables out of the container.
 	// Entry points, resources and types keep theirs, which the DXIL metadata needs. The zero value keeps
 	// every name.

@@ -14,7 +14,7 @@ func emitDXIL(res *Result, c *config, bag *diag.Bag, lr *lower.Result) {
 	if len(lr.Module.Entries) == 0 {
 		return // a library of functions: nothing to emit, as for the other targets
 	}
-	out, err := dxil.Emit(lr.Module, dxil.Options{Enable16BitTypes: c.enable16, ShaderModel: c.dxilModel, DropNames: c.dropNames})
+	out, err := dxil.Emit(lr.Module, dxil.Options{Enable16BitTypes: c.enable16, ShaderModel: c.dxilModel, DropNames: c.dropNames, PixelPosition: c.dxilPixelPos})
 	if err != nil {
 		me, ok := err.(*dxil.Error)
 		if !ok {

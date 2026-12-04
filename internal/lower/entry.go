@@ -201,10 +201,10 @@ func (l *lowerer) lowerEntry(e *sema.Entry) {
 	}
 	r := fc.b.Call(impl, args...)
 	for _, o := range outs {
-		ec.writeOutput(o.p.Name, o.p.Type, o.p.Semantic, nil, fc.b.Load(o.tmp))
+		ec.writeOutput(o.p.Name, o.p.Type, o.p.Semantic, builtinField(o.p.Builtin), fc.b.Load(o.tmp))
 	}
 	if impl.Ret.Kind != ir.KVoid {
-		ec.writeOutput("result", e.Func.Ret, returnSemantic(e.Func), nil, r)
+		ec.writeOutput("result", e.Func.Ret, returnSemantic(e.Func), builtinField(e.Func.RetBuiltin), r)
 	}
 	fc.b.Ret(nil)
 	orderBlocks(w)
@@ -224,6 +224,14 @@ func hasAttr(d *syntax.FuncDecl, name string) bool {
 		}
 	}
 	return false
+}
+
+// builtinField carries a [[vk::builtin]] on a parameter or result to declare, which reads it from a field.
+func builtinField(name string) *layout.Field {
+	if name == "" {
+		return nil
+	}
+	return &layout.Field{Builtin: name}
 }
 
 func returnSemantic(f *sema.Func) string {

@@ -43,28 +43,29 @@ type IncludeResolver = preprocess.IncludeResolver
 type Define = preprocess.Define
 
 type config struct {
-	name        string
-	defines     []Define
-	resolver    IncludeResolver
-	includeFS   fs.FS
-	includeDirs []string
-	limits      Limits
-	hlslVersion int
-	profile     string
-	spirv       bool
-	spirvMinor  int
-	targets     []Target
-	enable16    bool
-	dxilModel   int
-	packing     layout.MatrixPacking
-	entries     []EntryRequest
-	specs       []specOverride
-	resHeap     *HeapBinding
-	sampHeap    *HeapBinding
-	dropNames   bool
-	debug       DebugInfo
-	debugRoot   string
-	noOptimize  bool
+	name         string
+	defines      []Define
+	resolver     IncludeResolver
+	includeFS    fs.FS
+	includeDirs  []string
+	limits       Limits
+	hlslVersion  int
+	profile      string
+	spirv        bool
+	spirvMinor   int
+	targets      []Target
+	enable16     bool
+	dxilModel    int
+	dxilPixelPos bool
+	packing      layout.MatrixPacking
+	entries      []EntryRequest
+	specs        []specOverride
+	resHeap      *HeapBinding
+	sampHeap     *HeapBinding
+	dropNames    bool
+	debug        DebugInfo
+	debugRoot    string
+	noOptimize   bool
 }
 
 type specOverride struct {
@@ -170,6 +171,14 @@ func WithEnable16BitTypes(on bool) Option { return func(c *config) { c.enable16 
 // the shader is an error diagnostic naming the feature that needs more; a minor above 8 or below 0 is an
 // error. Other targets ignore it.
 func WithDXILShaderModel(minor int) Option { return func(c *config) { c.dxilModel = minor } }
+
+// WithDXILPixelPosition makes the DXIL target list SV_Position as the first input of every pixel entry point whose
+// shader does not declare it, so the interpolants sit in the registers after it, where a vertex shader that writes
+// SV_Position leaves them. Direct3D 12 refuses a vertex and pixel pair whose registers for a semantic differ
+// ("mismatched hardware registers"), which is what a pixel shader without SV_Position gets otherwise; DXC's output
+// has the same problem. The default, false, writes what DXC does. A pixel shader that declares SV_Position, and the
+// other targets, are unaffected.
+func WithDXILPixelPosition(on bool) Option { return func(c *config) { c.dxilPixelPos = on } }
 
 // WithMatrixPacking sets the packing of matrices that have no row_major or column_major qualifier. The
 // default is layout.ColumnMajor, as in HLSL.

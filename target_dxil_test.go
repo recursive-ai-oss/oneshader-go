@@ -240,6 +240,69 @@ func TestDXILStageRegistersMatch(t *testing.T) {
 	}
 }
 
+const dxilNoPosSample = `
+struct VO { float4 pos : SV_Position; [[vk::builtin("PointSize")]] float size : PSIZE; float4 color : COLOR0; };
+[shader("vertex")]
+VO VSMain(float4 p : POSITION, float4 c : COLOR0) { VO o; o.pos = p; o.size = 1.0; o.color = c; return o; }
+[shader("pixel")]
+float4 PSMain(float4 color : COLOR0) : SV_Target { return color; }
+[shader("pixel")]
+float4 PSPos(float4 pos : SV_Position, float4 color : COLOR0) : SV_Target { return color * pos.w; }
+`
+
+// A pixel shader that omits SV_Position lists its interpolants from register 0, one above where a vertex shader that writes
+// SV_Position puts them, and the runtime refuses the pair; WithDXILPixelPosition keeps row 0 for the position. The point
+// size never moves an interpolant. A pixel shader that declares the position is the same with or without the option.
+func TestDXILPixelPosition(t *testing.T) {
+	dir := os.Getenv("ONESHADER_DXC")
+	if dir == "" {
+		t.Skip("ONESHADER_DXC is not set")
+	}
+	sig := func(entry, table string, on bool) map[string]string {
+		res, err := Compile([]byte(dxilNoPosSample), WithName("p.hlsl"), WithTargets(TargetDXIL), WithDXILPixelPosition(on))
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := res.Find(entry, TargetDXIL)
+		file := filepath.Join(t.TempDir(), entry+".dxil")
+		if err := os.WriteFile(file, b.Data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(filepath.Join(dir, "bin", "dxc"), "-dumpbin", file)
+		cmd.Env = append(os.Environ(), "LD_LIBRARY_PATH="+filepath.Join(dir, "lib"))
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows, on2 := map[string]string{}, false
+		for _, l := range strings.Split(string(out), "\n") {
+			if strings.HasPrefix(l, "; "+table+" signature:") {
+				on2 = true
+			} else if strings.HasPrefix(l, "; Input signature:") || strings.HasPrefix(l, "; Output signature:") {
+				on2 = false
+			}
+			if f := strings.Fields(strings.TrimPrefix(l, ";")); on2 && len(f) > 4 && f[1] == "0" {
+				rows[f[0]] = f[3]
+			}
+		}
+		return rows
+	}
+	vs := sig("VSMain", "Output", false)
+	if vs["SV_Position"] != "0" || vs["COLOR"] != "1" || vs["PSIZE"] != "2" {
+		t.Errorf("vertex outputs %v: want position 0, COLOR 1, PSIZE 2", vs)
+	}
+	if got := sig("PSMain", "Input", false); got["COLOR"] != "0" || len(got) != 1 {
+		t.Errorf("default pixel inputs %v: want DXC's, COLOR alone at register 0", got)
+	}
+	if got := sig("PSMain", "Input", true); got["COLOR"] != vs["COLOR"] || got["SV_Position"] != "0" {
+		t.Errorf("pixel inputs with the option %v: want SV_Position 0 and COLOR %s as in the vertex outputs", got, vs["COLOR"])
+	}
+	off, on := sig("PSPos", "Input", false), sig("PSPos", "Input", true)
+	if fmt.Sprint(off) != fmt.Sprint(on) {
+		t.Errorf("a pixel shader that declares SV_Position changed with the option: %v and %v", off, on)
+	}
+}
+
 // Partitioned subgroup operations exist in shader model 6.5 only: they compile when DXIL is the one target and are refused
 // (OSH0350) when any other target, or none, is asked for.
 func TestPartitionedWavesOnlyForDXIL(t *testing.T) {

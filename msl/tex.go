@@ -201,6 +201,11 @@ func (f *fn) tex(in *ir.Inst) {
 			}
 			lod = kind + "(" + dx + ", " + dy + ")"
 		}
+		if im.Dim == ir.Dim1D && (in.Op == ir.OpTexSampleBias || in.Op == ir.OpTexSampleLevel) {
+			// MSL 2.4 (metal_texture1d, texture1d_array): 1D textures have no mipmaps and their sample overloads take no level
+			// or bias, so the argument is left out; the one level is the only one a level or bias could pick.
+			lod = ""
+		}
 		f.set(in, vec4(t+".sample("+args(smp, pos, layer, lod, off)+")"))
 	case ir.OpTexSampleCmp, ir.OpTexSampleCmpLvl0:
 		if im.Dim != ir.Dim2D && im.Dim != ir.DimCube {
