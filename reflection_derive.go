@@ -45,7 +45,7 @@ func deriveReflection(src string, c *config, lr *lower.Result) *Reflection {
 		}
 		if res.CBuffer != nil {
 			out.Kind = KindConstantBuffer
-			out.Layout = reflectType(res.CBuffer.Layout)
+			out.Layout = reflectType(res.CBuffer.Layout, c.enable16)
 			out.Layout.Name = res.Name
 		} else {
 			t := res.Var.Type
@@ -66,7 +66,7 @@ func deriveReflection(src string, c *config, lr *lower.Result) *Reflection {
 				out.Kind = kindOfResource(x.Resource)
 				if res.Layout != nil && (res.Rules == layout.RulesStorage || res.Rules == layout.RulesConstant) {
 					if lay, err := layout.Compute(res.Layout, res.Rules, lo); err == nil {
-						out.Layout = reflectType(lay)
+						out.Layout = reflectType(lay, c.enable16)
 						// An element of a storage buffer is spaced by its alignment: a float3 element is 16 bytes.
 						if res.Rules == layout.RulesStorage && out.Layout.Alignment > 0 {
 							if m := out.Layout.Size % out.Layout.Alignment; m != 0 {
@@ -113,7 +113,7 @@ func deriveReflection(src string, c *config, lr *lower.Result) *Reflection {
 			pc.Slots = append(pc.Slots, sl)
 		}
 		if lay, err := layout.Compute(lr.Push.Layout, layout.RulesStorage, lo); err == nil {
-			pc.Layout = reflectType(lay)
+			pc.Layout = reflectType(lay, c.enable16)
 		}
 		r.PushConstants = append(r.PushConstants, pc)
 	}
@@ -372,23 +372,28 @@ func formatSize(v StageVariable) uint32 {
 }
 
 // reflectType converts a buffer layout to its reflected form.
-func reflectType(l *layout.Layout) *ReflectedType {
+func reflectType(l *layout.Layout, enable16 bool) *ReflectedType {
 	t := &ReflectedType{Size: uint32(l.Size), Alignment: uint32(l.Align)}
 	switch x := l.Type.(type) {
 	case *layout.ScalarType:
-		t.Kind, t.Scalar = TypeScalar, x.ScalarKind()
+		t.Kind, t.Scalar = TypeScalar, reflectScalar(x.ScalarKind(), enable16)
 	case *layout.VectorType:
-		t.Kind, t.Scalar, t.Rows = TypeVector, x.Elem.ScalarKind(), uint32(x.Count)
+		t.Kind, t.Scalar, t.Rows = TypeVector, reflectScalar(x.Elem.ScalarKind(), enable16), uint32(x.Count)
 	case *layout.MatrixType:
-		t.Kind, t.Scalar, t.Rows, t.Cols = TypeMatrix, x.Elem.ScalarKind(), uint32(x.Rows), uint32(x.Cols)
+		if x.Rows == 1 || x.Cols == 1 {
+			// A matrix with one row or one column is a vector in memory, whatever its packing.
+			t.Kind, t.Scalar, t.Rows = TypeVector, reflectScalar(x.Elem.ScalarKind(), enable16), uint32(x.Rows*x.Cols)
+			break
+		}
+		t.Kind, t.Scalar, t.Rows, t.Cols = TypeMatrix, reflectScalar(x.Elem.ScalarKind(), enable16), uint32(x.Rows), uint32(x.Cols)
 		t.MatrixStride, t.Packing = uint32(l.MatrixStride), l.Packing
 	case *layout.ArrayType:
 		t.Kind, t.ArrayLength, t.ArrayStride = TypeArray, uint32(l.Length), uint32(l.Stride)
-		t.Element = reflectType(l.Element)
+		t.Element = reflectType(l.Element, enable16)
 	case *layout.Struct:
 		t.Kind, t.Name = TypeStruct, x.Name
 		for _, m := range l.Members {
-			t.Members = append(t.Members, ReflectedMember{Name: m.Name, Offset: uint32(m.Offset), Type: reflectType(m.Layout)})
+			t.Members = append(t.Members, ReflectedMember{Name: m.Name, Offset: uint32(m.Offset), Type: reflectType(m.Layout, enable16)})
 		}
 	}
 	return t
@@ -461,4 +466,21 @@ func stageVarName(n string) string {
 		}
 	}
 	return n
+}
+
+// reflectScalar is the scalar a buffer holds: without 16-bit types enabled, half and the min-precision types
+// are stored as 32-bit values and reflect as float, int and uint.
+func reflectScalar(k layout.ScalarKind, enable16 bool) layout.ScalarKind {
+	if enable16 {
+		return k
+	}
+	switch k {
+	case layout.Half, layout.Min16Float, layout.Min10Float:
+		return layout.Float
+	case layout.Min16Int:
+		return layout.Int
+	case layout.Min16UInt:
+		return layout.UInt
+	}
+	return k
 }
