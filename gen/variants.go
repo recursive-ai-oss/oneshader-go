@@ -92,9 +92,12 @@ func pascalMacro(s string) string {
 
 // AxisCombination is one variant of an axis matrix.
 type AxisCombination struct {
-	Name    string
+	// Name is the variant name built from the chosen values.
+	Name string
+	// Defines is the macros this combination defines.
 	Defines []string
-	Values  []string
+	// Values is the chosen value of each axis, in axis order.
+	Values []string
 }
 
 // Expand returns the cartesian product of the axes, the first axis changing slowest. It fails with

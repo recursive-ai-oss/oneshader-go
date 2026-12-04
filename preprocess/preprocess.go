@@ -74,7 +74,8 @@ type Define struct {
 	// Name is the macro name; "F(x)" defines a function-like macro.
 	Name string
 	// Value is the replacement text. With HasValue false the macro is defined as 1.
-	Value    string
+	Value string
+	// HasValue reports whether the macro was given a value; a macro defined without one is 1.
 	HasValue bool
 }
 

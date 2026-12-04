@@ -21,7 +21,9 @@ type IncludeRequest struct {
 // diagnostics, in __FILE__, in Result.Files, and as From for includes inside it. Resolving the same file
 // twice must give the same Path; #pragma once relies on it.
 type IncludeFile struct {
+	// Path is the resolved path, which relative includes inside the file start from.
 	Path string
+	// Data is the file contents.
 	Data []byte
 }
 
@@ -37,7 +39,9 @@ var ErrNotFound = errors.New("include file not found")
 
 // NotFoundError is a missing include file together with the paths that were tried, for the diagnostic.
 type NotFoundError struct {
-	Name     string
+	// Name is the name the include asked for.
+	Name string
+	// Searched is the places that were tried, in order.
 	Searched []string
 }
 

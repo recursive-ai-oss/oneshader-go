@@ -37,16 +37,22 @@ type Options struct {
 
 // Member is a struct member's place in a Layout.
 type Member struct {
-	Name   string
+	// Name is the member name.
+	Name string
+	// Offset is the byte offset from the start of the struct.
 	Offset int
+	// Layout is the member's own layout.
 	Layout *Layout
 }
 
 // Layout is the byte layout of a type: size and alignment in bytes plus, by kind, member offsets, array
 // strides or matrix strides. It is immutable after Compute returns.
 type Layout struct {
-	Type  Type
-	Size  int
+	// Type is the HLSL type this layout describes.
+	Type Type
+	// Size is the size in bytes, including trailing padding to Align where the rules ask for it.
+	Size int
+	// Align is the alignment in bytes.
 	Align int
 	// Enable16BitTypes is the Options.Enable16BitTypes the layout was computed with, so that code reading the
 	// layout later (a reflection of it, say) need not be told again whether half is 16 bits wide. Every
@@ -57,21 +63,27 @@ type Layout struct {
 	// Element, Length, Stride and Unsized describe an array. Length is 0 and Unsized true for a runtime
 	// array, whose Size is 0.
 	Element *Layout
-	Length  int
-	Stride  int
+	// Length is the element count of an array; 0 when unsized.
+	Length int
+	// Stride is the byte distance between array elements.
+	Stride int
+	// Unsized reports whether the array is runtime-sized.
 	Unsized bool
 	// MatrixStride and Packing describe a matrix: the byte distance between consecutive stored vectors
 	// (columns for ColumnMajor, rows for RowMajor). A one-row or one-column matrix is stored as a
 	// scalar or vector, so its MatrixStride is 0.
 	MatrixStride int
-	Packing      MatrixPacking
+	// Packing is the matrix packing in effect.
+	Packing MatrixPacking
 }
 
 // Error is why a type has no buffer layout.
 type Error struct {
 	// Type is the offending type; Field names the struct field involved, if any.
-	Type   Type
-	Field  string
+	Type Type
+	// Field is the field that cannot be laid out.
+	Field string
+	// Reason is why it cannot.
 	Reason string
 }
 

@@ -5,6 +5,7 @@
 !/.github/
 !/*.go
 !/README.md
+!/CHANGELOG.md
 !/LICENSE-APACHE
 !/LICENSE-MIT
 !/internal/
@@ -23,3 +24,4 @@
 !/cmd/
 !/examples/
 !/diag/
+!/bench/

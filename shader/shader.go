@@ -132,19 +132,24 @@ const (
 //   - DXIL: Set is the register space and Binding the register number a Direct3D 12 root signature
 //     addresses.
 type Slot struct {
-	Valid        bool
+	// Valid reports whether the target has a slot for the resource.
+	Valid bool
+	// Set is the descriptor set, or WGSL group.
 	Set, Binding uint32
 }
 
 // Resource is one binding of a shader: a texture, sampler or buffer, or an array of them.
 type Resource struct {
+	// Name is the resource name.
 	Name string
+	// Kind is the resource kind.
 	Kind ResourceKind
 	// Count is the array size: 1 for a single resource, 0 for an unbounded array.
 	Count uint32
 	// Unbounded reports a bindless array or a descriptor heap.
 	Unbounded bool
-	Heap      Heap
+	// Heap is which descriptor heap the resource is indexed from, if any.
+	Heap Heap
 	// Stages are the stages that read or write the resource.
 	Stages StageSet
 	// Slots has the slot of each built target, indexed by Target; Slot reads it with a range check.
@@ -185,9 +190,11 @@ type DXILSlot struct{ Space, Register uint32 }
 
 // PushBlock says how a push-constant block is delivered.
 type PushBlock struct {
+	// Name is the push-constant block name.
 	Name string
 	// Size in bytes; Stages are the stages that read it.
-	Size   uint32
+	Size uint32
+	// Stages is the stages that use the block.
 	Stages StageSet
 	// Slots has the slot of each built target that places the block, indexed by Target: MSL the buffer
 	// index for setBytes (Set 0), WGSL the uniform binding, DXIL the constant buffer view; SPIRV and IR
@@ -203,9 +210,12 @@ type VertexFormat string
 
 // VertexAttribute is one input of a vertex entry point.
 type VertexAttribute struct {
+	// Location is the shader input location.
 	Location uint32
-	Format   VertexFormat
-	Offset   uint32
+	// Format is the vertex format the shader reads.
+	Format VertexFormat
+	// Offset is the byte offset within a vertex.
+	Offset uint32
 }
 
 // Features lists device capabilities an entry point needs.
@@ -252,7 +262,8 @@ const (
 // variable; its methods make it a Shader.
 type Entry struct {
 	// Name is the entry point's name in the HLSL source.
-	Name  string
+	Name string
+	// Stage is the entry point's pipeline stage.
 	Stage Stage
 	// Blobs are indexed by Target; a nil blob means the target was not built.
 	Blobs [NumTargets][]byte
@@ -260,13 +271,20 @@ type Entry struct {
 	MSLFunction, WGSLFunction string
 	// MSLVertexBufferIndex is the Metal buffer index vertex attributes start from.
 	MSLVertexBufferIndex uint32
-	Workgroup            [3]uint32
-	VertexStride         uint32
-	Attributes           []VertexAttribute
-	Used                 []Resource
-	Push                 *PushBlock
-	Features             Features
-	Subgroups            SubgroupOps
+	// Workgroup is the compute workgroup size; zero for other stages.
+	Workgroup [3]uint32
+	// VertexStride is the byte size of one vertex for a vertex entry.
+	VertexStride uint32
+	// Attributes is the vertex inputs of a vertex entry, by location.
+	Attributes []VertexAttribute
+	// Used lists the indices of the resources the entry point uses.
+	Used []Resource
+	// Push reports whether the entry point uses the push-constant block.
+	Push *PushBlock
+	// Features is the device features the entry point needs.
+	Features Features
+	// Subgroups is the subgroup operations the entry point uses.
+	Subgroups SubgroupOps
 	// SpecConstantIDs are the specialization constant ids the entry point reads.
 	SpecConstantIDs []uint32
 }

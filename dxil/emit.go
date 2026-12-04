@@ -27,11 +27,15 @@ var ErrUnsupported = errors.New("dxil: unsupported construct")
 // emitted, if any; Pos is the HLSL position of the construct when the IR carries one. An error with Code
 // CodeUnsupported matches ErrUnsupported.
 type Error struct {
+	// Code is the stable OSHnnnn code.
 	Code diag.Code
+	// Func is the function being emitted, "" when the error is not in one.
 	Func string
-	Pos  ir.Pos
-	Msg  string
-	all  []*Error
+	// Pos is the source position of the instruction.
+	Pos ir.Pos
+	// Msg is what the emitter could not express.
+	Msg string
+	all []*Error
 }
 
 // Error implements error: "dxil: file:line:col: OSHnnnn: @func: message", leaving out what is unknown.
@@ -79,9 +83,12 @@ type Options struct {
 
 // Entry is one compiled entry point: a DXIL container.
 type Entry struct {
-	Name  string
+	// Name is the entry point name.
+	Name string
+	// Stage is the entry point's pipeline stage.
 	Stage ir.Stage
-	Data  []byte
+	// Data is the DXIL container for the entry point.
+	Data []byte
 	// Bindings lists the resources the entry point uses, in declaration order, with the register each got.
 	Bindings []Binding
 }
@@ -89,8 +96,11 @@ type Entry struct {
 // Binding is the register space and register a global resource (or the push-constant block) is bound to.
 // A descriptor array starts at Register.
 type Binding struct {
-	Name     string
-	Space    uint32
+	// Name is the resource name.
+	Name string
+	// Space is the register space.
+	Space uint32
+	// Register is the register number within the space.
 	Register uint32
 }
 

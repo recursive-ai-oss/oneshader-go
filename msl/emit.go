@@ -43,11 +43,15 @@ var ErrUnsupported = errors.New("msl: unsupported construct")
 // emitted, if any; Pos is the HLSL position of the construct when the IR carries one. An error with Code
 // CodeUnsupported matches ErrUnsupported.
 type Error struct {
+	// Code is the stable OSHnnnn code.
 	Code diag.Code
+	// Func is the function being emitted, "" when the error is not in one.
 	Func string
-	Pos  ir.Pos
-	Msg  string
-	all  []*Error
+	// Pos is the source position of the instruction.
+	Pos ir.Pos
+	// Msg is what the emitter could not express.
+	Msg string
+	all []*Error
 }
 
 // Refusals returns every failure found, in order: the error itself when it is the only one.
@@ -118,28 +122,39 @@ func (k SlotKind) String() string {
 // takes N consecutive indices and Index is its first; an unbounded array (Count 0) is one argument
 // buffer taking one buffer index. A push-constant block is a buffer slot with Push set.
 type Slot struct {
-	Global         *ir.Global
-	Kind           SlotKind
-	Index          int
-	Count          int
+	// Global is the name of the global the slot belongs to.
+	Global *ir.Global
+	// Kind is the kind of MSL argument: buffer, texture or sampler.
+	Kind SlotKind
+	// Index is the argument index of its kind.
+	Index int
+	// Count is the number of consecutive indices an array takes; 1 for a single resource.
+	Count int
+	// ArgumentBuffer reports whether the resource lives in an argument buffer.
 	ArgumentBuffer bool
-	Push           bool
+	// Push reports whether the slot is the push-constant block.
+	Push bool
 }
 
 // FunctionConstant is a specialization constant: MSL function constant Index (the constant_id) declared
 // as the variable Name.
 type FunctionConstant struct {
-	Spec  *ir.SpecConst
+	// Spec is the name of the specialization constant.
+	Spec *ir.SpecConst
+	// Index is the Metal function-constant index.
 	Index uint32
-	Name  string
+	// Name is the constant's name in the MSL source.
+	Name string
 }
 
 // Entry is one emitted entry point.
 type Entry struct {
 	// Name is the HLSL name, Function the MSL function (reserved words get a "0" suffix: main0).
-	Name     string
+	Name string
+	// Function is the MSL function name.
 	Function string
-	Stage    ir.Stage
+	// Stage is the entry point's pipeline stage.
+	Stage ir.Stage
 	// Source is the MSL text.
 	Source []byte
 	// Version is the MSL language version the source needs: "2.4", or "3.1" with bfloat.

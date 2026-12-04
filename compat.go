@@ -51,6 +51,7 @@ func (k DifferenceKind) String() string {
 
 // Difference is one change that would break code built against the old interface.
 type Difference struct {
+	// Kind is what differs.
 	Kind DifferenceKind
 	// Message names what changed with the old and new values, for example
 	// "Frame.Tint moved from offset 64 to 80".
@@ -62,6 +63,7 @@ func (d Difference) String() string { return d.Kind.String() + ": " + d.Message 
 
 // IncompatibleError lists the differences Compatible found, in the order of the old reflection's lists.
 type IncompatibleError struct {
+	// Differences lists every difference found, in a stable order.
 	Differences []Difference
 }
 
