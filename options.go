@@ -14,9 +14,12 @@ const (
 	TargetSPIRV Target = iota + 1
 	TargetMSL
 	TargetWGSL
+	// TargetIR is the verified intermediate representation in its binary form (see ir.Encode). It lets a
+	// CPU executor run the same shader the GPU targets run.
+	TargetIR
 )
 
-// String returns "SPIR-V", "MSL" or "WGSL".
+// String returns "SPIR-V", "MSL", "WGSL" or "IR".
 func (t Target) String() string {
 	switch t {
 	case TargetSPIRV:
@@ -25,11 +28,13 @@ func (t Target) String() string {
 		return "MSL"
 	case TargetWGSL:
 		return "WGSL"
+	case TargetIR:
+		return "IR"
 	}
 	return "Target(invalid)"
 }
 
-func (t Target) valid() bool { return t >= TargetSPIRV && t <= TargetWGSL }
+func (t Target) valid() bool { return t >= TargetSPIRV && t <= TargetIR }
 
 // IncludeRequest asks an IncludeResolver for a file; see the preprocess package.
 type IncludeRequest = preprocess.IncludeRequest
