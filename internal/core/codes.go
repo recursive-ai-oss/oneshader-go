@@ -83,6 +83,7 @@ const (
 	SemInstantiation        = "OSH0354"
 	SemSixteenBitTypesOff   = "OSH0360"
 	SemDoubleNarrowed       = "OSH0361"
+	SemSharedMemory         = "OSH0369"
 	SemInternal             = "OSH0399"
 
 	// WGSL back end.

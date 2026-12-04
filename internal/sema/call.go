@@ -662,6 +662,10 @@ func (c *checker) instantiateFunc(f *Func, types []layout.Type, vals []int64, ha
 		c.errorf(core.SemLimit, sp, "template instantiation of '%s' is nested more than %d levels deep; check for unbounded recursion such as f<N + 1> calling itself", f.Name, c.opts.MaxInstantiationDepth)
 		return nil
 	}
+	if c.instCount++; c.instCount > c.opts.MaxTemplateInstantiations {
+		c.errorf(core.SemLimit, sp, "more than %d distinct template instantiations (Limits.MaxTemplateInstantiations); use fewer distinct template arguments", c.opts.MaxTemplateInstantiations)
+		return nil
+	}
 	tm := f.tmpl
 	bs := c.bindTemplateScope(tm.scope, tm.params, types, vals, haveVal)
 	desc := f.Name + "<" + c.describeArgs(types, vals, haveVal) + ">"
@@ -760,6 +764,10 @@ func (c *checker) instantiateStruct(sc *scope, tm *structTemplate, targs []*synt
 	}
 	if c.curDepth()+1 > c.opts.MaxInstantiationDepth {
 		c.errorf(core.SemLimit, sp, "template instantiation of '%s' is nested more than %d levels deep", tm.name, c.opts.MaxInstantiationDepth)
+		return tErr
+	}
+	if c.instCount++; c.instCount > c.opts.MaxTemplateInstantiations {
+		c.errorf(core.SemLimit, sp, "more than %d distinct template instantiations (Limits.MaxTemplateInstantiations); use fewer distinct template arguments", c.opts.MaxTemplateInstantiations)
 		return tErr
 	}
 	name := tm.name + "<" + c.describeArgs(types, vals, haveVal) + ">"

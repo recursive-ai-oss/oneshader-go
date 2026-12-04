@@ -52,6 +52,7 @@ type Error struct {
 	Unsupported bool
 }
 
+// Error implements error: it describes what went wrong.
 func (e *Error) Error() string {
 	var sb strings.Builder
 	if e.Pos.Line != 0 {

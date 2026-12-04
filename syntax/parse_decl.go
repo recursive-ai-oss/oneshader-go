@@ -30,6 +30,9 @@ func (p *parser) parseUnit() *Unit {
 	u := &Unit{}
 	start := p.toks[0].Span
 	for !p.eof() {
+		if p.bag.Stopped() {
+			break
+		}
 		before := p.pos
 		if d := p.parseDecl(ctxTop, ""); d != nil {
 			u.Decls = append(u.Decls, d)

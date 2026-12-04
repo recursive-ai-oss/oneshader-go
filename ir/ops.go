@@ -122,6 +122,7 @@ var opNames = [...]string{
 	OpPhi: "phi", OpBr: "br", OpCondBr: "condbr", OpSwitch: "switch", OpRet: "ret", OpKill: "kill", OpUnreachable: "unreachable",
 }
 
+// String returns the name of the op as the text form spells it.
 func (o Op) String() string {
 	if int(o) < len(opNames) && opNames[o] != "" {
 		return opNames[o]
@@ -222,6 +223,7 @@ var intrNames = [...]string{"abs", "sign", "floor", "ceil", "round", "trunc", "f
 	"radians", "degrees", "isnan", "isinf", "countbits", "reversebits", "firstbitlow", "firstbithigh", "packhalf2x16",
 	"unpackhalf2x16", "dot4add_i8packed", "dot4add_u8packed"}
 
+// String returns the name of the intrinsic as the text form spells it.
 func (i Intrinsic) String() string {
 	if int(i) < len(intrNames) {
 		return intrNames[i]
@@ -246,6 +248,7 @@ const (
 
 var derivNames = [...]string{"ddx", "ddy", "ddx_coarse", "ddy_coarse", "ddx_fine", "ddy_fine", "fwidth"}
 
+// String returns the name of the deriv as the text form spells it.
 func (d Deriv) String() string {
 	if int(d) < len(derivNames) {
 		return derivNames[d]
@@ -271,6 +274,7 @@ const (
 
 var atomicNames = [...]string{"add", "sub", "min", "max", "and", "or", "xor", "xchg"}
 
+// String returns the name of the atomickind as the text form spells it.
 func (a AtomicKind) String() string {
 	if int(a) < len(atomicNames) {
 		return atomicNames[a]
@@ -312,6 +316,7 @@ var waveNames = [...]string{"isfirstlane", "anytrue", "alltrue", "allequal", "ba
 	"min", "max", "bitand", "bitor", "bitxor", "prefixsum", "prefixproduct", "countbits", "prefixcountbits", "quadx", "quady",
 	"quaddiag", "quadat"}
 
+// String returns the name of the wavekind as the text form spells it.
 func (w WaveKind) String() string {
 	if int(w) < len(waveNames) {
 		return waveNames[w]
@@ -372,6 +377,7 @@ var builtInNames = [...]string{"", "position", "pointsize", "clipdistance", "cul
 	"viewportindex", "globalinvocationid", "localinvocationid", "workgroupid", "localinvocationindex", "numworkgroups",
 	"subgroupsize", "subgrouplocalinvocationid", "numsubgroups", "subgroupid", "viewindex"}
 
+// String returns the name of the builtin as the text form spells it.
 func (b BuiltIn) String() string {
 	if int(b) < len(builtInNames) {
 		return builtInNames[b]

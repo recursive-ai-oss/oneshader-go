@@ -11,6 +11,7 @@ type DecodeError struct {
 	Msg    string
 }
 
+// Error implements error: it describes what went wrong.
 func (e *DecodeError) Error() string {
 	return fmt.Sprintf("ir: decode at byte %d: %s", e.Offset, e.Msg)
 }

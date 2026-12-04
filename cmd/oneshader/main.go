@@ -7,9 +7,17 @@
 package main
 
 import (
+	"context"
 	"os"
+	"os/signal"
 
 	"recursiveai.org/go/oneshader/internal/cli"
 )
 
-func main() { os.Exit(cli.Run(os.Args[1:], cli.Env{})) }
+func main() {
+	// An interrupt ends a running compile at its next check and exits with the failure code.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	code := cli.Run(os.Args[1:], cli.Env{Context: ctx})
+	stop()
+	os.Exit(code)
+}

@@ -71,6 +71,7 @@ type Error struct {
 	Reason string
 }
 
+// Error implements error: it describes what went wrong.
 func (e *Error) Error() string {
 	s := "layout: " + e.Reason
 	if e.Field != "" {

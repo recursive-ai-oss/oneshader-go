@@ -2,10 +2,13 @@ package cli
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"recursiveai.org/go/oneshader"
@@ -18,6 +21,9 @@ func (m *multi) String() string     { return strings.Join(*m, ",") }
 func (m *multi) Set(s string) error { *m = append(*m, s); return nil }
 
 const genUsage = `usage: oneshader gen [flags] file.hlsl...
+
+A file argument may be a pattern: * ? [..] as in path.Match, and dir/**/*.hlsl for a whole tree
+(go generate does not expand patterns itself). Matches are processed in sorted order.
 
 Compiles each HLSL file and writes Go bindings next to it: <name>_shader.go, a layout test
 <name>_shader_test.go and the compiled blobs the source embeds. Run it from //go:generate.
@@ -96,7 +102,7 @@ func runGen(args []string, env *Env) int {
 	if !ok {
 		return cliErrorf(env, "-debug %q is not none, lines or full", *debug)
 	}
-	co := compileOpts{targets: targets, w16: *w16, noOpt: !*opt, debug: level, debugDir: *droot, includes: incs}
+	co := compileOpts{ctx: env.Context, targets: targets, w16: *w16, noOpt: !*opt, debug: level, debugDir: *droot, includes: incs}
 	for _, d := range defs {
 		co.defines = append(co.defines, parseDefine(d))
 	}
@@ -116,7 +122,11 @@ func runGen(args []string, env *Env) int {
 	}
 	failed := false
 	stems := map[string]string{}
-	for _, path := range fs.Args() {
+	inputs, err := expandInputs(fs.Args())
+	if err != nil {
+		return cliErrorf(env, "%v", err)
+	}
+	for _, path := range inputs {
 		files, ok := genOne(path, co, gen.Options{Package: *pkg, Unexported: unexported, Class: *class}, *axes, vars, *maxv, env)
 		if !ok {
 			failed = true
@@ -171,7 +181,10 @@ func genOne(path string, co compileOpts, o gen.Options, axesFlag string, vars mu
 		}
 	}
 	if axesFlag == "" && len(vars) == 0 {
-		res, _ := oneshader.CompileFile(path, co.options()...)
+		res, err := oneshader.CompileFileContext(co.context(), path, co.options()...)
+		if interrupted(env, path, err) {
+			return nil, false
+		}
 		report(res.Diagnostics)
 		if !res.Success() {
 			return nil, false
@@ -220,7 +233,10 @@ func genOne(path string, co compileOpts, o gen.Options, axesFlag string, vars mu
 		for _, d := range c.Defines {
 			vc.defines = append(append([]oneshader.Define(nil), vc.defines...), parseDefine(d))
 		}
-		res, _ := oneshader.CompileFile(path, vc.options()...)
+		res, err := oneshader.CompileFileContext(vc.context(), path, vc.options()...)
+		if interrupted(env, path, err) {
+			return nil, false
+		}
 		for _, d := range res.Diagnostics {
 			if _, seen := under[d]; !seen {
 				order = append(order, d)
@@ -268,4 +284,57 @@ func printGenDiag(env *Env, path string, d oneshader.Diagnostic) {
 		sev = "warning: "
 	}
 	fmt.Fprintf(env.Stderr, "%s:%d:%d: %s%s: %s\n", file, line, col, sev, d.Code, strings.Join(strings.Fields(d.Message), " "))
+}
+
+// expandInputs replaces each pattern argument by the files it matches, sorted; "**/" matches any number of
+// directories. An argument without pattern characters is kept as written, so a missing file is reported by
+// the compile that reads it.
+func expandInputs(args []string) ([]string, error) {
+	var out []string
+	for _, a := range args {
+		if !strings.ContainsAny(a, "*?[") {
+			out = append(out, a)
+			continue
+		}
+		var matches []string
+		if i := strings.Index(filepath.ToSlash(a), "**/"); i >= 0 {
+			slash := filepath.ToSlash(a)
+			root, pat := slash[:i], slash[i+3:]
+			if root == "" {
+				root = "."
+			}
+			err := filepath.WalkDir(filepath.FromSlash(root), func(p string, d os.DirEntry, err error) error {
+				if err != nil || d.IsDir() {
+					return nil
+				}
+				if ok, _ := filepath.Match(pat, d.Name()); ok {
+					matches = append(matches, p)
+				}
+				return nil
+			})
+			if err != nil {
+				return nil, err
+			}
+		} else {
+			var err error
+			if matches, err = filepath.Glob(a); err != nil {
+				return nil, fmt.Errorf("OSH0003: the pattern %q is malformed: %v", a, err)
+			}
+		}
+		if len(matches) == 0 {
+			return nil, fmt.Errorf("OSH0003: no file matches %q; check the pattern and the directory go generate runs in", a)
+		}
+		sort.Strings(matches)
+		out = append(out, matches...)
+	}
+	return out, nil
+}
+
+// interrupted reports a compile that the context ended.
+func interrupted(env *Env, path string, err error) bool {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		fmt.Fprintf(env.Stderr, "oneshader: %s: interrupted\n", path)
+		return true
+	}
+	return false
 }

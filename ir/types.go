@@ -44,6 +44,7 @@ const (
 
 var spaceNames = [...]string{"function", "private", "workgroup", "uniform", "storage", "handle", "push", "input", "output"}
 
+// String returns the name of the space as the text form spells it.
 func (s Space) String() string {
 	if int(s) < len(spaceNames) {
 		return spaceNames[s]
@@ -67,6 +68,7 @@ const (
 
 var dimNames = [...]string{"1d", "2d", "3d", "cube", "buffer", "subpass"}
 
+// String returns the name of the dim as the text form spells it.
 func (d Dim) String() string {
 	if int(d) < len(dimNames) {
 		return dimNames[d]

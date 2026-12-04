@@ -95,6 +95,7 @@ type PassError struct {
 	Err  error
 }
 
+// Error implements error: it describes what went wrong.
 func (e *PassError) Error() string {
 	return fmt.Sprintf("opt: pass %s left the module invalid: %v", e.Pass, e.Err)
 }
