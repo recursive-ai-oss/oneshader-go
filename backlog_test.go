@@ -2,6 +2,7 @@ package oneshader_test
 
 import (
 	"bytes"
+	"encoding/binary"
 	"strings"
 	"testing"
 
@@ -69,6 +70,126 @@ VO main(float4 p : POSITION) { VO o; o.pos = p; o.ps = 4.0; return o; }`
 VO main(float4 p : POSITION) { VO o; o.pos = p; o.ps = 4; return o; }`), backlogStage("vs_6_6"))
 	if bad == nil || bad.Success() {
 		t.Error("an int2 point size compiled")
+	}
+}
+
+// The entry point's result and out parameters take [[vk::builtin("PointSize")]] as a struct member does; on a parameter that is
+// not an output, or on a stage that has no point size, it is an error that says where it belongs.
+func TestPointSizeOnResultAndOutParameter(t *testing.T) {
+	forms := map[string]string{
+		"result":    `[[vk::builtin("PointSize")]] float main(float4 p : POSITION, out float4 pos : SV_Position) : PSIZE { pos = p; return 4.0; }`,
+		"out param": `void main(float4 p : POSITION, out float4 pos : SV_Position, [[vk::builtin("PointSize")]] out float ps : PSIZE) { pos = p; ps = 4.0; }`,
+	}
+	for name, src := range forms {
+		res := backlogCompile(t, "ps.hlsl", src, "vs_6_6", oneshader.TargetSPIRV, oneshader.TargetMSL, oneshader.TargetWGSL, oneshader.TargetDXIL)
+		if !bytes.Contains(backlogBlob(t, res, oneshader.TargetSPIRV), []byte{11, 0, 0, 0, 1, 0, 0, 0}) {
+			t.Errorf("%s: SPIR-V has no BuiltIn PointSize decoration", name)
+		}
+		if msl := string(backlogBlob(t, res, oneshader.TargetMSL)); !strings.Contains(msl, "[[point_size]]") {
+			t.Errorf("%s: MSL lacks [[point_size]]:\n%s", name, msl)
+		}
+		if wgsl := string(backlogBlob(t, res, oneshader.TargetWGSL)); strings.Contains(wgsl, "point") || strings.Contains(wgsl, "ps") {
+			t.Errorf("%s: WGSL mentions a point size:\n%s", name, wgsl)
+		}
+		if !bytes.Contains(backlogBlob(t, res, oneshader.TargetDXIL), []byte("PSIZE")) {
+			t.Errorf("%s: DXIL has no PSIZE signature element", name)
+		}
+	}
+	for name, src := range map[string]string{
+		"input":     `float4 main(float4 p : POSITION, [[vk::builtin("PointSize")]] float ps : PSIZE) : SV_Position { return p * ps; }`,
+		"not float": `void main(float4 p : POSITION, out float4 pos : SV_Position, [[vk::builtin("PointSize")]] out float2 ps : PSIZE) { pos = p; ps = 4.0; }`,
+	} {
+		res, _ := oneshader.Compile([]byte(src), backlogStage("vs_6_6"))
+		if res == nil || res.Success() {
+			t.Errorf("%s: compiled", name)
+		}
+	}
+}
+
+// Under the Vulkan memory model (switched on by a cooperative matrix) Device scope needs the VulkanMemoryModelDeviceScope
+// capability, which many devices lack (SPIR-V 3.27 Scope, Vulkan 1.3 appendix on memory model scopes), so every atomic and
+// barrier uses QueueFamily scope there; without the model Device scope stays.
+func TestAtomicScopeUnderVulkanMemoryModel(t *testing.T) {
+	const body = `RWByteAddressBuffer B : register(u0);
+RWStructuredBuffer<uint> S : register(u1);
+RWStructuredBuffer<float> C : register(u2);
+RWTexture2D<uint> T : register(u3);
+groupshared uint G[32];
+[numthreads(32, 1, 1)] void main(uint t : SV_GroupIndex) {
+  uint o;
+  B.InterlockedAnd(0, t, o); B.InterlockedOr(4, t, o); InterlockedAdd(S[0], 1, o);
+  InterlockedCompareExchange(S[1], 1, 2, o); InterlockedMax(G[t], 3, o); InterlockedAdd(T[uint2(t, 0)], 1, o);
+  AllMemoryBarrierWithGroupSync(); DeviceMemoryBarrier();
+`
+	const coop = `  CooperativeMatrix<float, 16, 16, MatrixUse::Accumulator> acc = CooperativeMatrix<float, 16, 16, MatrixUse::Accumulator>::Zero();
+  acc.Store(C, 0, 16, MatrixLayout::RowMajor);
+`
+	for _, tc := range []struct {
+		name  string
+		src   string
+		model bool
+		scope uint32
+	}{{"vulkan model", body + coop + "}", true, 5}, {"glsl450", strings.Replace(body, "RWStructuredBuffer<float> C : register(u2);\n", "", 1) + "}", false, 1}} {
+		res := backlogCompile(t, "a.hlsl", tc.src, "cs_6_6", oneshader.TargetSPIRV)
+		spv := backlogBlob(t, res, oneshader.TargetSPIRV)
+		w := func(i int) uint32 { return binary.LittleEndian.Uint32(spv[4*i:]) }
+		consts := map[uint32]uint32{}
+		var atomics, barriers int
+		for i := 5; i < len(spv)/4; {
+			op, n := w(i)&0xffff, int(w(i)>>16)
+			if n == 0 {
+				t.Fatal("zero-length instruction")
+			}
+			switch {
+			case op == 43 && n == 4: // OpConstant: type, id, value
+				consts[w(i+2)] = w(i + 3)
+			case op == 17 && w(i+1) == 5346: // OpCapability VulkanMemoryModelDeviceScope
+				t.Errorf("%s: declares VulkanMemoryModelDeviceScope", tc.name)
+			case op >= 229 && op <= 242 && op != 231 && op != 232 && op != 233: // atomics with a result: type, id, pointer, scope
+				atomics++
+				if got := consts[w(i+4)]; got != tc.scope && got != 2 {
+					t.Errorf("%s: atomic with scope %d, want %d (or Workgroup 2)", tc.name, got, tc.scope)
+				}
+			case op == 225: // OpMemoryBarrier: scope, semantics
+				barriers++
+				if got := consts[w(i+1)]; got != tc.scope && got != 2 {
+					t.Errorf("%s: memory barrier with scope %d, want %d", tc.name, got, tc.scope)
+				}
+			case op == 224: // OpControlBarrier: execution, memory, semantics
+				barriers++
+				if got := consts[w(i+2)]; got != tc.scope && got != 2 {
+					t.Errorf("%s: control barrier with scope %d, want %d", tc.name, got, tc.scope)
+				}
+			}
+			i += n
+		}
+		if atomics < 6 || barriers < 2 {
+			t.Errorf("%s: found %d atomics and %d barriers; the scan is not seeing the module", tc.name, atomics, barriers)
+		}
+	}
+}
+
+// Metal's 1D textures have no mipmaps and no level or bias overload of sample, so SampleLevel and SampleBias on Texture1D and
+// Texture1DArray leave the argument out; 2D textures keep it.
+func TestMSLOneDimensionalSampleHasNoLevel(t *testing.T) {
+	const src = `Texture1D<float4> T : register(t0);
+Texture1DArray<float4> A : register(t1);
+Texture2D<float4> B : register(t2);
+SamplerState S : register(s5);
+RWStructuredBuffer<float4> O : register(u7);
+[numthreads(1, 1, 1)] void main() { O[0] = T.SampleLevel(S, 0.5, 0) + A.SampleLevel(S, float2(0.5, 1), 0) + T.SampleBias(S, 0.5, 1) + B.SampleLevel(S, float2(0.5, 0.5), 0); }`
+	res := backlogCompile(t, "t1d.hlsl", src, "cs_6_6", oneshader.TargetMSL)
+	msl := string(backlogBlob(t, res, oneshader.TargetMSL))
+	for _, want := range []string{"T.sample(S, 0.5f)", "A.sample(S, "} {
+		if !strings.Contains(msl, want) {
+			t.Errorf("MSL lacks %q:\n%s", want, msl)
+		}
+	}
+	if n := strings.Count(msl, "level("); n != 1 {
+		t.Errorf("%d level arguments, want 1 (the 2D texture's):\n%s", n, msl)
+	}
+	if strings.Contains(msl, "bias(") {
+		t.Errorf("a 1D sample has a bias argument:\n%s", msl)
 	}
 }
 

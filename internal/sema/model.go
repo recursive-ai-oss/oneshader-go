@@ -90,6 +90,8 @@ type Var struct {
 	SpecID         int
 	CBuffer        *CBuffer
 	PackOffset     *int
+	// Builtin is the stage built-in an entry point parameter selects with [[vk::builtin("...")]] ("PointSize"), "" if none.
+	Builtin string
 	// Func is the function a local or parameter belongs to.
 	Func *Func
 }
@@ -137,6 +139,8 @@ type Func struct {
 	Body *Body
 	// TemplateArgs are the types a template instance was made with.
 	TemplateArgs []layout.Type
+	// RetBuiltin is the built-in [[vk::builtin("...")]] on an entry point selects for its result ("PointSize"), "" if none.
+	RetBuiltin string
 	// Entry is set when the function is a shader entry point.
 	Entry *Entry
 	// Calls lists the user functions this function calls, in order.

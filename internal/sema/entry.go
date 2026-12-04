@@ -81,6 +81,8 @@ func (c *checker) entryPoint(f *Func, forced *Stage) *Entry {
 				continue
 			}
 			numthreads = a
+		case "vk::builtin":
+			// Read in entrySemantics, once the stage is known.
 		default:
 			c.unknownAttr(a, "function")
 		}
@@ -214,8 +216,12 @@ func (c *checker) entrySemantics(e *Entry) {
 				}
 			}
 		}
+		if i < len(f.Decl.Params) {
+			p.Builtin = c.stageBuiltin(e, f.Decl.Params[i].Attrs, p.Type, p.Mods&syntax.ModOut != 0, "parameter")
+		}
 		c.semanticOf(e, p.Type, sem, sp, p.Name, true, 0)
 	}
+	f.RetBuiltin = c.stageBuiltin(e, f.Decl.Attrs, f.Ret, true, "result")
 	var rsem string
 	for _, an := range f.Decl.ReturnAnnotations {
 		if s, ok := an.(*syntax.SemanticAnnotation); ok {
@@ -504,4 +510,26 @@ func (c *checker) sharedMemory(e *Entry, fns []*Func) {
 	if c.opts.WarnSharedMetal && total > 32768 {
 		c.warnf(diag.CodeSharedMemory, e.Func.nameSpan, "the entry point '%s' uses %d bytes of groupshared memory; Metal guarantees only 32768, so it may fail on some devices", e.Name, total)
 	}
+}
+
+// stageBuiltin reads [[vk::builtin("PointSize")]] on an entry point's parameter or result. It selects gl_PointSize
+// (MSL [[point_size]]), so it only means something on a vertex output. DXC accepts it on the result and on struct
+// members; on a bare out parameter it refuses with an unrelated message, which this compiler does not copy.
+func (c *checker) stageBuiltin(e *Entry, attrs []*syntax.Attribute, t layout.Type, output bool, what string) string {
+	name := ""
+	for _, a := range attrs {
+		if attrName(a) != "vk::builtin" {
+			continue
+		}
+		n := c.builtinAttr(a, t)
+		if n == "" {
+			continue
+		}
+		if !output || e.Stage != StageVertex {
+			c.errorf(diag.CodeBadAttribute, a.Span(), "[[vk::builtin(\"PointSize\")]] selects a vertex shader output; put it on an out parameter or the result of a vertex entry point, not on this %s", what)
+			continue
+		}
+		name = n
+	}
+	return name
 }
