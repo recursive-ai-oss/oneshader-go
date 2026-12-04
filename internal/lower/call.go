@@ -419,6 +419,11 @@ func (fc *fn) simpleMath(x *syntax.CallExpr, ik ir.Intrinsic, ret layout.Type) i
 	if rt, ct0 := fc.it(ret), fc.it(ct); rt.IsFloat() && !ct0.IsFloat() && rt.Components() == ct0.Components() {
 		ct = ret
 	}
+	// A double argument of a float-only intrinsic is narrowed to float, as the front end typed the call.
+	if rt, ct0 := fc.it(ret), fc.it(ct); rt.IsFloat() && ct0.IsFloat() && rt.ScalarOf().Width == 32 && ct0.ScalarOf().Width == 64 &&
+		rt.Components() == ct0.Components() {
+		ct = ret
+	}
 	args := make([]ir.Value, len(x.Args))
 	for i, a := range x.Args {
 		at := ct
@@ -500,7 +505,7 @@ func (fc *fn) interlocked(x *syntax.CallExpr, name string) ir.Value {
 		}
 		if op == "CompareExchange" && len(x.Args) > 3 {
 			if p, ok := fc.place(x.Args[3]); ok {
-				fc.storePlace(p, old)
+				fc.storePlace(p, fc.convScalar(old, fc.it(fc.tt(x.Args[3]))))
 			}
 		}
 		return nil
@@ -519,7 +524,7 @@ func (fc *fn) interlocked(x *syntax.CallExpr, name string) ir.Value {
 	}
 	if len(x.Args) > 2 {
 		if p, ok := fc.place(x.Args[2]); ok {
-			fc.storePlace(p, old)
+			fc.storePlace(p, fc.convScalar(old, fc.it(fc.tt(x.Args[2]))))
 		}
 	}
 	return nil

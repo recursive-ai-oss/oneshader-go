@@ -43,7 +43,7 @@ func (fc *fn) rv(e syntax.Expr) ir.Value {
 		target = fc.tt(e)
 	}
 	if c := fc.body.Consts[e]; c != nil && !c.Spec && target != nil {
-		if k := fc.l.splatConst(fc.it(target), c); k != nil {
+		if k := fc.l.splatConst(fc.it(target), wrapMin16(target, c)); k != nil {
 			return k
 		}
 	}
@@ -60,7 +60,7 @@ func (fc *fn) rv(e syntax.Expr) ir.Value {
 // rvAs evaluates e and converts it to t.
 func (fc *fn) rvAs(e syntax.Expr, t layout.Type) ir.Value {
 	if c := fc.body.Consts[e]; c != nil && !c.Spec {
-		if k := fc.l.splatConst(fc.it(t), c); k != nil {
+		if k := fc.l.splatConst(fc.it(t), wrapMin16(t, c)); k != nil {
 			return k
 		}
 	}
@@ -79,7 +79,10 @@ func (fc *fn) expr(e syntax.Expr) ir.Value {
 	if sp := e.Span(); sp.Line != 0 {
 		fc.b.Pos = pos(sp)
 	}
+	prev := fc.b.Relaxed
+	fc.b.Relaxed = isMin16Type(t)
 	v := fc.expr0(e)
+	fc.b.Relaxed = prev
 	if v == nil {
 		return fc.undefOrNil(t)
 	}
@@ -279,7 +282,10 @@ func (fc *fn) indexPlace(x *syntax.IndexExpr) (place, bool) {
 		if g == nil {
 			return place{}, false
 		}
-		return place{ptr: fc.b.Chain(g, fc.indexValue(x.Index))}, true
+		iv := fc.indexValue(x.Index)
+		ch := fc.b.Chain(g, iv)
+		ch.NonUniform = fc.nonUniformIndex(x.Index, iv)
+		return place{ptr: ch}, true
 	case *layout.Struct:
 		return place{}, false
 	case *layout.CooperativeMatrixType:
@@ -524,6 +530,14 @@ func (fc *fn) convScalar(v ir.Value, to *ir.Type) ir.Value {
 
 // conv converts v from HLSL type from to type to (scalar, vector and matrix shapes).
 func (fc *fn) conv(v ir.Value, from, to layout.Type) ir.Value {
+	prev := fc.b.Relaxed
+	fc.b.Relaxed = isMin16Type(to)
+	r := fc.conv0(v, from, to)
+	fc.b.Relaxed = prev
+	return r
+}
+
+func (fc *fn) conv0(v ir.Value, from, to layout.Type) ir.Value {
 	if from == nil || to == nil || v == nil {
 		return v
 	}
@@ -962,4 +976,43 @@ func (fc *fn) matSwizzleOf(m ir.Value, sw []int, cols int) ir.Value {
 		parts[i] = el(s)
 	}
 	return fc.b.Construct(fc.m().Types.Vector(parts[0].Type(), len(sw)), parts...)
+}
+
+// wrapMin16 applies DXC's rule that an integer constant converted to min16int or min16uint keeps its low 16
+// bits (sign-extended for min16int), although the values are computed in 32 bits.
+func wrapMin16(t layout.Type, c *sema.ConstValue) *sema.ConstValue {
+	if c.Kind != layout.Int {
+		return c
+	}
+	_, e, _, ok := scalarShape(t)
+	if !ok || e == nil {
+		return c
+	}
+	var v int64
+	switch e.ScalarKind() {
+	case layout.Min16Int:
+		v = int64(int16(c.Int))
+	case layout.Min16UInt:
+		v = int64(uint16(c.Int))
+	default:
+		return c
+	}
+	w := *c
+	w.Int = v
+	return &w
+}
+
+// isMin16Type reports whether t is a scalar or vector of a minimum-precision type. DXC marks the values of
+// such types RelaxedPrecision when they are computed in 32 bits; with 16-bit types enabled the IR type is
+// 16 bits wide and the builder leaves the mark off.
+func isMin16Type(t layout.Type) bool {
+	k, e, _, ok := scalarShape(t)
+	if !ok || e == nil || k == 3 {
+		return false
+	}
+	switch e.ScalarKind() {
+	case layout.Min16Float, layout.Min16Int, layout.Min16UInt, layout.Min10Float:
+		return true
+	}
+	return false
 }

@@ -93,8 +93,8 @@ func TestDXILTarget(t *testing.T) {
 }
 
 func TestDXILRefusalIsDiagnostic(t *testing.T) {
-	src := `[[vk::binding(0,0)]] RWStructuredBuffer<double> d;
-[shader("compute")] [numthreads(1,1,1)] void main() { d[1] = sqrt(d[0]); }`
+	src := `[[vk::binding(0,0)]] RWStructuredBuffer<uint64_t> d;
+[shader("compute")] [numthreads(1,1,1)] void main() { uint64_t o; InterlockedAdd(d[0], 1ull, o); }`
 	_, err := Compile([]byte(src), WithName("d.hlsl"), WithTargets(TargetDXIL))
 	var ce *DiagnosticsError
 	if err == nil || !errors.As(err, &ce) {

@@ -344,7 +344,7 @@ func (fc *fn) byteAddress(x *syntax.CallExpr, h ir.Value, name string, ret layou
 			old := fc.b.Inst(ir.OpAtomicCompEx, 0, nil, nil, at(0), fc.rvAs(x.Args[1], u), fc.rvAs(x.Args[2], u))
 			if name == "InterlockedCompareExchange" && len(x.Args) > 3 {
 				if p, ok := fc.place(x.Args[3]); ok {
-					fc.storePlace(p, old)
+					fc.storePlace(p, fc.convScalar(old, fc.it(fc.tt(x.Args[3]))))
 				}
 			}
 			return nil
@@ -353,7 +353,7 @@ func (fc *fn) byteAddress(x *syntax.CallExpr, h ir.Value, name string, ret layou
 			old := fc.b.Atomic(k, at(0), fc.rvAs(x.Args[1], layout.Scalar(layout.UInt)))
 			if len(x.Args) > 2 {
 				if p, ok := fc.place(x.Args[2]); ok {
-					fc.storePlace(p, old)
+					fc.storePlace(p, fc.convScalar(old, fc.it(fc.tt(x.Args[2]))))
 				}
 			}
 			return nil

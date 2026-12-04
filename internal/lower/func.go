@@ -270,8 +270,18 @@ func (fc *fn) declStmt(x *syntax.DeclStmt) {
 		t := fc.l.irType(v.Type)
 		if v.Mods&syntax.ModStatic != 0 {
 			g := fc.l.m.AddGlobal(fc.sf.Name+"."+v.Name, ir.SpacePrivate, t)
-			if v.Const != nil {
+			// A static local keeps its value between calls and starts at its constant initializer, or at zero.
+			var cv *sema.ConstValue
+			if dc.Init != nil {
+				cv = fc.body.Consts[dc.Init]
+			}
+			switch {
+			case v.Const != nil:
 				g.Init = fc.l.constOf(t, v.Const)
+			case cv != nil:
+				g.Init = fc.l.constOf(t, cv)
+			default:
+				g.Init = fc.l.zero(t)
 			}
 			fc.vars[v] = g
 			continue

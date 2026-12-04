@@ -135,9 +135,9 @@ func (fc *fnCtx) literal(x *syntax.LiteralExpr) operand {
 		switch x.Suffix {
 		case "u":
 			return operand{t: tUInt, cv: cv}
-		case "l":
+		case "l", "ll":
 			return operand{t: layout.Scalar(layout.Int64), cv: cv}
-		case "ul", "lu":
+		case "ul", "lu", "ull", "llu":
 			return operand{t: layout.Scalar(layout.UInt64), cv: cv}
 		}
 		return operand{t: tLitInt, cv: cv}

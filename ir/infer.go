@@ -889,7 +889,9 @@ func (m *Module) inferTex(in *Inst) (*Type, error) {
 		case OpTexSampleBias, OpTexSampleLevel:
 			err = check(4, fc, ts.F32)
 		case OpTexSampleGrad:
-			err = check(5, fc, fc, fc)
+			// Gradients have the dimensionality of the image without its array layer.
+			gt := coordTypeNoLayer(ts, im)
+			err = check(5, fc, gt, gt)
 		case OpTexGather:
 			err = check(3, fc)
 			if err == nil && (len(in.Imm) < 1 || in.Imm[0] < 0 || in.Imm[0] > 3) {

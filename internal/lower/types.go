@@ -248,6 +248,9 @@ func (l *lowerer) laidOut(lay *layout.Layout) *ir.Type {
 			if mem.MatrixStride == 0 && mem.Type.HasLayout() == mem.Type.HasLayout() && containsMatrix(mem.Type) {
 				mem.MatrixStride = 4 * m.Layout.Size
 			}
+			if isMin16Type(m.Layout.Type) && mem.Type.ScalarOf() != nil && mem.Type.ScalarOf().Width == 32 {
+				mem.Relaxed = true
+			}
 			ms[i] = mem
 		}
 		return ts.Struct(x.Name, ms, true, lay.Size)
@@ -386,7 +389,7 @@ func (l *lowerer) declareVarGlobal(v *sema.Var) {
 	default:
 		g := l.m.AddGlobal(v.Name, ir.SpacePrivate, t)
 		if v.Const != nil {
-			g.Init = l.constOf(t, v.Const)
+			g.Init = l.constOf(t, v.Const) // a specialization-dependent value is stored again at entry
 		}
 		l.globals[v] = g
 	}
