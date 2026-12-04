@@ -509,6 +509,24 @@ var modCases = []modCase{
 		x.m.AddEntry("main", ir.StageCompute, f).WorkgroupSize = [3]int{1, 1, 1}
 		return x.done()
 	}},
+	{"cbuffer_dynamic_lane", func(x *tb) *ir.Module {
+		// A constant buffer vector and a 16-bit vector indexed by a value known only at run time: elements less than a row apart.
+		ts := x.ts
+		cb := x.lay("Splits", 32, ir.Member{Name: "depth", Type: x.vec(ts.F32, 4), Offset: 0}, ir.Member{Name: "small", Type: x.vec(ts.I16, 4), Offset: 16})
+		cbg := x.m.AddGlobal("splits", ir.SpaceUniform, cb)
+		cbg.Set, cbg.Binding = 0, 0
+		out := x.buf("out", 0, 1, ts.F32, 4)
+		gid := x.builtin("gid", ir.SpaceInput, x.vec(ts.U32, 3), ir.BuiltInGlobalInvocationID)
+		f := x.fn("main", ts.Void)
+		b := x.b
+		i := b.Convert(ts.I32, b.Extract(b.Load(gid), 0))
+		d := b.Load(b.Chain(cbg, x.i(0), i))
+		s := b.Convert(ts.F32, b.Load(b.Chain(cbg, x.i(1), i)))
+		b.Store(b.Chain(out, x.i(0), x.i(0)), b.Bin(ir.OpAdd, d, s))
+		b.Ret(nil)
+		x.m.AddEntry("main", ir.StageCompute, f).WorkgroupSize = [3]int{4, 1, 1}
+		return x.done()
+	}},
 	{"dot4_packed", func(x *tb) *ir.Module {
 		ts := x.ts
 		out := x.buf("out", 0, 0, ts.I32, 4)

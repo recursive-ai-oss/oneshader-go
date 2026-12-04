@@ -102,7 +102,7 @@ var golden = map[string]string{
 	"matrices":            "8cf9b3d9049b0d69",
 	"pixel_textures":      "7bfabc509ba6bf7d",
 	"spec_constants":      "43ed838bf6bb9872",
-	"types_16_64":         "b62eb532bc466b9b",
+	"types_16_64":         "fd5321a8693f0d8b",
 	"vertex_cbuffer_push": "ec86c8b55e6bee23",
 	"wave_ops":            "0bb32c00ba9e264c",
 }
@@ -127,5 +127,36 @@ func TestInverseEliminationModule(t *testing.T) {
 	}
 	if n != 1 {
 		t.Fatalf("matrices module not found")
+	}
+}
+
+// TestConstantBufferLoadsAreRows checks, when ONESHADER_DXC names a DXC directory, that no module reads a constant buffer with the
+// byte-offset instruction: some drivers fault on it, and every access the shared layout needs is a row load plus a lane choice.
+func TestConstantBufferLoadsAreRows(t *testing.T) {
+	dir := os.Getenv("ONESHADER_DXC")
+	if dir == "" {
+		t.Skip("ONESHADER_DXC is not set")
+	}
+	for _, c := range modCases {
+		if _, skip := refused[c.name]; skip {
+			continue
+		}
+		data, err := dxil.Emit(c.build(newTB(t)), dxil.Options{Enable16: true})
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		file := filepath.Join(t.TempDir(), "shader.dxil")
+		if err := os.WriteFile(file, data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(filepath.Join(dir, "bin", "dxc"), "-dumpbin", file)
+		cmd.Env = append(os.Environ(), "LD_LIBRARY_PATH="+filepath.Join(dir, "lib"))
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("%s: dxc -dumpbin: %v", c.name, err)
+		}
+		if bytes.Contains(out, []byte("@dx.op.cbufferLoad.")) {
+			t.Errorf("%s reads a constant buffer with dx.op.cbufferLoad", c.name)
+		}
 	}
 }
