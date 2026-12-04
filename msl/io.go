@@ -81,7 +81,7 @@ func (u *unit) buildIO(ei *funcInfo) *entryIO {
 			io.locals = append(io.locals, fmt.Sprintf("thread %s %s = %s;", vt(), name, init))
 		case ir.SpaceWorkgroup:
 			if stage != ir.StageCompute {
-				u.unsupported(ir.Pos{}, "groupshared memory exists only in compute shaders")
+				u.unsupported(g.Pos, "groupshared memory exists only in compute shaders")
 				continue
 			}
 			io.locals = append(io.locals, fmt.Sprintf("threadgroup %s %s;", vt(), name))
@@ -89,7 +89,7 @@ func (u *unit) buildIO(ei *funcInfo) *entryIO {
 			switch {
 			case g.BuiltIn == ir.BuiltInNone:
 				if stage != ir.StageVertex && stage != ir.StageFragment {
-					u.unsupported(ir.Pos{}, "stage inputs exist only in vertex and fragment shaders")
+					u.unsupported(g.Pos, "stage inputs exist only in vertex and fragment shaders")
 					continue
 				}
 				attr := ""
@@ -110,7 +110,7 @@ func (u *unit) buildIO(ei *funcInfo) *entryIO {
 			default:
 				b, ok := computeBuiltins[g.BuiltIn]
 				if !ok || stage == ir.StageVertex {
-					u.unsupported(ir.Pos{}, "the %s built-in is not available in a %s shader on Metal", g.BuiltIn, stage)
+					u.unsupported(g.Pos, "the %s built-in is not available in a %s shader on Metal", g.BuiltIn, stage)
 					continue
 				}
 				p := u.nm.fresh(name+"_in", "in")
@@ -128,7 +128,7 @@ func (u *unit) buildIO(ei *funcInfo) *entryIO {
 				} else if stage == ir.StageVertex {
 					m = ioMember{g, vt() + " " + name, fmt.Sprintf(" [[user(locn%d)]]", g.Location) + interpAttrs(g, t)}
 				} else {
-					u.unsupported(ir.Pos{}, "compute shaders have no stage outputs")
+					u.unsupported(g.Pos, "compute shaders have no stage outputs")
 					continue
 				}
 			case g.BuiltIn == ir.BuiltInPosition && stage == ir.StageVertex:
@@ -142,7 +142,7 @@ func (u *unit) buildIO(ei *funcInfo) *entryIO {
 					m = ioMember{g, vt() + " " + name, " [[clip_distance]] [1]"}
 				}
 			case g.BuiltIn == ir.BuiltInCullDistance:
-				u.unsupported(ir.Pos{}, "SV_CullDistance has no Metal equivalent")
+				u.unsupported(g.Pos, "SV_CullDistance has no Metal equivalent")
 				continue
 			case (g.BuiltIn == ir.BuiltInLayer) && stage == ir.StageVertex:
 				m = ioMember{g, vt() + " " + name, " [[render_target_array_index]]"}
@@ -154,7 +154,7 @@ func (u *unit) buildIO(ei *funcInfo) *entryIO {
 			case g.BuiltIn == ir.BuiltInSampleMask && stage == ir.StageFragment:
 				m = ioMember{g, vt() + " " + name, " [[sample_mask]]"}
 			default:
-				u.unsupported(ir.Pos{}, "the %s output is not available in a %s shader on Metal", g.BuiltIn, stage)
+				u.unsupported(g.Pos, "the %s output is not available in a %s shader on Metal", g.BuiltIn, stage)
 				continue
 			}
 			io.outMembers = append(io.outMembers, m)
@@ -287,7 +287,7 @@ func (u *unit) globalDecl(g *ir.Global) string {
 		if pt.Kind == ir.KSampler {
 			base = "sampler"
 		} else {
-			base = u.imgType(pt, u.access[g], ir.Pos{})
+			base = u.imgType(pt, u.access[g], g.Pos)
 		}
 		switch {
 		case unbounded:
@@ -297,7 +297,7 @@ func (u *unit) globalDecl(g *ir.Global) string {
 		}
 		return base + " " + name
 	}
-	u.fail(CodeInternal, ir.Pos{}, "global %s has no parameter form", g.Name)
+	u.fail(CodeInternal, g.Pos, "global %s has no parameter form", g.Name)
 	return "int " + name
 }
 
@@ -346,18 +346,18 @@ func (u *unit) checkLimits(ei *funcInfo, vertexAttrs bool) {
 			}
 			if s.Index+n > limit {
 				if vertexAttrs && s.Index+n <= MaxBuffers {
-					u.fail(CodeResourceLimit, ir.Pos{}, "%s needs buffer index %d, which a vertex function with attributes reads them from; Metal gives a function %d buffers, so declare fewer buffers or none in front of it", g.Name, s.Index, MaxBuffers)
+					u.fail(CodeResourceLimit, g.Pos, "%s needs buffer index %d, which a vertex function with attributes reads them from; Metal gives a function %d buffers, so declare fewer buffers or none in front of it", g.Name, s.Index, MaxBuffers)
 				} else {
-					u.fail(CodeResourceLimit, ir.Pos{}, "%s needs buffer index %d but Metal gives a function %d buffers; merge constant buffers or use fewer structured buffers", g.Name, s.Index+n-1, MaxBuffers)
+					u.fail(CodeResourceLimit, g.Pos, "%s needs buffer index %d but Metal gives a function %d buffers; merge constant buffers or use fewer structured buffers", g.Name, s.Index+n-1, MaxBuffers)
 				}
 			}
 		case SlotTexture:
 			if s.Index+n > MaxTextures {
-				u.fail(CodeResourceLimit, ir.Pos{}, "%s needs texture index %d but Metal gives a function %d textures", g.Name, s.Index+n-1, MaxTextures)
+				u.fail(CodeResourceLimit, g.Pos, "%s needs texture index %d but Metal gives a function %d textures", g.Name, s.Index+n-1, MaxTextures)
 			}
 		case SlotSampler:
 			if s.Index+n > MaxSamplers {
-				u.fail(CodeResourceLimit, ir.Pos{}, "%s needs sampler index %d but Metal gives a function %d samplers; use static samplers or fewer sampler states", g.Name, s.Index+n-1, MaxSamplers)
+				u.fail(CodeResourceLimit, g.Pos, "%s needs sampler index %d but Metal gives a function %d samplers; use static samplers or fewer sampler states", g.Name, s.Index+n-1, MaxSamplers)
 			}
 		}
 	}
@@ -377,6 +377,9 @@ func (u *unit) emit() (*Entry, *Error) {
 		u.nm.reserve(u.e.specs[s])
 		u.nm.reserve(u.e.specs[s] + "_value")
 	}
+	// The entry point takes its HLSL name even when a helper function has it too.
+	entryName := u.nm.fresh(en.Name, "entry")
+	u.fnName[en.Func] = entryName
 	for _, f := range order[:len(order)-1] {
 		base := f.Name
 		if u.e.opt.StripNames {
@@ -384,8 +387,6 @@ func (u *unit) emit() (*Entry, *Error) {
 		}
 		u.fnName[f] = u.nm.fresh(base, "f")
 	}
-	entryName := u.nm.fresh(en.Name, "entry")
-	u.fnName[en.Func] = entryName
 	for _, g := range ei.globals {
 		base := g.Name
 		if u.e.opt.StripNames {
@@ -429,7 +430,7 @@ func (u *unit) emit() (*Entry, *Error) {
 		consts = append(consts, FunctionConstant{Spec: s, Index: s.ID, Name: name})
 	}
 	version := "2.4"
-	if u.bf16 {
+	if u.bf16 || u.v31 {
 		version = "3.1"
 	}
 	var out strings.Builder

@@ -31,7 +31,7 @@ discard_fragment is_function_constant_defined`) {
 
 // reservedPrefixes are families of names the library owns.
 var reservedPrefixes = []string{"__", "simd_", "quad_", "atomic_", "texture1d", "texture2d", "texture3d", "texturecube", "texture_buffer",
-	"depth2d", "depthcube", "make_", "get_", "as_type", "threadgroup_", "simdgroup_", "packed_"}
+	"depth2d", "depthcube", "make_", "get_", "as_type", "threadgroup_", "simdgroup_", "packed_", "pad_"}
 
 // isReserved reports whether name cannot be used as a generated identifier.
 func isReserved(name string) bool {

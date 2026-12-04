@@ -30,6 +30,7 @@ type unit struct {
 	coopNames map[*ir.Type]string
 	helperSet map[string]bool
 	bf16      bool
+	v31       bool // the source needs language version 3.1 (64-bit atomics)
 	tmp       int
 
 	info     map[*ir.Func]*funcInfo
@@ -273,7 +274,7 @@ func (u *unit) wrapper(e memT, stride int) string {
 	}
 	name := u.nm.fresh("Strided"+strconv.Itoa(stride), "Strided")
 	u.wrapNames[key] = name
-	fmt.Fprintf(&u.structs, "struct %s {\n    %s;\n    uchar _pad[%d];\n};\n", name, e.decl("v"), stride-e.size)
+	fmt.Fprintf(&u.structs, "struct %s {\n    %s;\n    uchar pad_[%d];\n};\n", name, e.decl("v"), stride-e.size)
 	fmt.Fprintf(&u.asserts, "static_assert(sizeof(%s) == %d, \"padded element size\");\n", name, stride)
 	return name
 }
@@ -313,7 +314,7 @@ func (u *unit) memStruct(t *ir.Type) string {
 			hasRuntime = true
 		}
 		if f.Offset > cur {
-			fmt.Fprintf(&body, "    uchar _pad%d[%d];\n", pads, f.Offset-cur)
+			fmt.Fprintf(&body, "    uchar pad_%d[%d];\n", pads, f.Offset-cur)
 			pads++
 		}
 		mn := memberName(f.Name, o.idx, u.e.opt.StripNames)
@@ -325,7 +326,7 @@ func (u *unit) memStruct(t *ir.Type) string {
 		}
 	}
 	if !hasRuntime && t.Size > cur {
-		fmt.Fprintf(&body, "    uchar _pad%d[%d];\n", pads, t.Size-cur)
+		fmt.Fprintf(&body, "    uchar pad_%d[%d];\n", pads, t.Size-cur)
 	}
 	if len(t.Fields) == 0 && t.Size == 0 {
 		body.WriteString("    uchar _unused;\n")

@@ -260,6 +260,11 @@ func (f *fn) matmul(in *ir.Inst) {
 		f.u.unsupported(in.Pos, "a product with a matrix of one row or column; use a vector and dot")
 		return
 	}
+	if a[0].Type().Kind == ir.KMatrix && a[1].Type().Kind == ir.KMatrix {
+		// Spelling each operand's type keeps the product readable: it shows which shapes multiply.
+		f.set(in, f.u.vt(a[1].Type())+"("+y+") * "+f.u.vt(a[0].Type())+"("+x+")")
+		return
+	}
 	f.set(in, paren(y)+" * "+paren(x))
 }
 
@@ -466,9 +471,11 @@ func (f *fn) atomic(in *ir.Inst) {
 			u.unsupported(in.Pos, "a 64-bit atomic min or max returns nothing in Metal; its original value cannot be used")
 			return
 		}
-		fn := "atomic_fetch_max_explicit"
+		// Metal 3.1 adds these two for atomic_ulong; they return nothing.
+		u.v31 = true
+		fn := "atomic_max_explicit"
 		if k == ir.AtomicMin {
-			fn = "atomic_fetch_min_explicit"
+			fn = "atomic_min_explicit"
 		}
 		f.ln("%s(%s, %s, %s);", fn, ap, f.val(a[1]), rel)
 		return

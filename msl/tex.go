@@ -75,8 +75,6 @@ func (u *unit) imgType(t *ir.Type, acc imgAccess, pos ir.Pos) string {
 		}
 	case t.MS || t.Dim == ir.DimBuffer:
 		mode = "read"
-	case acc.read && !acc.sample:
-		mode = "read"
 	}
 	return base + "<" + el + ", access::" + mode + ">"
 }
