@@ -5,6 +5,7 @@ import (
 	"recursiveai.org/go/oneshader/internal/sema"
 	"recursiveai.org/go/oneshader/ir"
 	"recursiveai.org/go/oneshader/layout"
+	"recursiveai.org/go/oneshader/wgsl"
 )
 
 // deriveReflection describes the lowered shader's interface for the SPIR-V target.
@@ -24,8 +25,18 @@ func deriveReflection(src string, c *config, lr *lower.Result) *Reflection {
 		}
 		return s
 	}
+	// One slot per selected target, in selection order. SPIR-V and WGSL share the Vulkan numbers for
+	// resources; the MSL slot is filled by the MSL back end.
 	slot := func(g *ir.Global) []Slot {
-		return []Slot{{Target: TargetSPIRV, Set: uint32(g.Set), Binding: uint32(g.Binding)}}
+		var out []Slot
+		for _, t := range c.targets {
+			s := Slot{Target: t}
+			if t == TargetSPIRV || t == TargetWGSL {
+				s.Set, s.Binding = uint32(g.Set), uint32(g.Binding)
+			}
+			out = append(out, s)
+		}
+		return out
 	}
 	for _, res := range lr.Resources {
 		out := Resource{Name: res.Name, Count: 1, Stages: stagesOf(res.Global), Slots: slot(res.Global)}
@@ -84,15 +95,31 @@ func deriveReflection(src string, c *config, lr *lower.Result) *Reflection {
 		r.Resources = append(r.Resources, out)
 	}
 	if lr.Push != nil {
-		pc := PushConstant{Name: lr.Push.Name, Stages: stagesOf(lr.Push.Global), Slots: []Slot{{Target: TargetSPIRV}}}
+		pc := PushConstant{Name: lr.Push.Name, Stages: stagesOf(lr.Push.Global)}
+		for _, t := range c.targets {
+			sl := Slot{Target: t}
+			if t == TargetWGSL {
+				set, binding, _ := wgsl.PushSlot(lr.Module)
+				sl.Set, sl.Binding = uint32(set), uint32(binding)
+			}
+			pc.Slots = append(pc.Slots, sl)
+		}
 		if lay, err := layout.Compute(lr.Push.Layout, layout.RulesStorage, lo); err == nil {
 			pc.Layout = reflectType(lay)
 		}
 		r.PushConstants = append(r.PushConstants, pc)
 	}
 	for _, s := range lr.Module.Specs {
-		r.SpecConstants = append(r.SpecConstants, SpecConstant{Name: s.Name, ID: s.ID, Scalar: scalarKindOf(s.Ty), DefaultBits: uint32(s.Default),
-			Slots: []SpecSlot{{Target: TargetSPIRV, Index: s.ID, Name: s.Name}}})
+		sc := SpecConstant{Name: s.Name, ID: s.ID, Scalar: scalarKindOf(s.Ty), DefaultBits: uint32(s.Default)}
+		for _, t := range c.targets {
+			// SPIR-V constant id and WGSL override id are the same number.
+			sl := SpecSlot{Target: t, Name: s.Name}
+			if t == TargetSPIRV || t == TargetWGSL {
+				sl.Index = s.ID
+			}
+			sc.Slots = append(sc.Slots, sl)
+		}
+		r.SpecConstants = append(r.SpecConstants, sc)
 	}
 	for i, e := range lr.Entries {
 		ep := EntryPoint{Name: e.IR.Name, Stage: stageOf(e.IR.Stage)}

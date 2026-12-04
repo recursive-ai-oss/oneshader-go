@@ -15,9 +15,12 @@ const (
 	TargetSPIRV Target = iota + 1
 	TargetMSL
 	TargetWGSL
+	// TargetIR is the verified intermediate representation in its binary form (see ir.Encode). It lets a
+	// CPU executor run the same shader the GPU targets run.
+	TargetIR
 )
 
-// String returns "SPIR-V", "MSL" or "WGSL".
+// String returns "SPIR-V", "MSL", "WGSL" or "IR".
 func (t Target) String() string {
 	switch t {
 	case TargetSPIRV:
@@ -26,11 +29,13 @@ func (t Target) String() string {
 		return "MSL"
 	case TargetWGSL:
 		return "WGSL"
+	case TargetIR:
+		return "IR"
 	}
 	return "Target(invalid)"
 }
 
-func (t Target) valid() bool { return t >= TargetSPIRV && t <= TargetWGSL }
+func (t Target) valid() bool { return t >= TargetSPIRV && t <= TargetIR }
 
 // IncludeRequest asks an IncludeResolver for a file; see the preprocess package.
 type IncludeRequest = preprocess.IncludeRequest
@@ -95,6 +100,8 @@ const (
 	DebugLines
 	DebugFull
 )
+
+func (c *config) keepNames() bool { return !c.dropNames }
 
 // Option configures Compile.
 type Option func(*config)
@@ -200,8 +207,11 @@ func WithSamplerHeapBinding(binding, set int) Option {
 }
 
 // WithKeepNames chooses whether SPIR-V blobs name types, variables, functions and members (OpName,
-// OpMemberName). The default is true; reflection and behaviour do not depend on it.
-func WithKeepNames(on bool) Option { return func(c *config) { c.dropNames = !on } }
+// OpMemberName) and whether the WGSL target keeps the shader's own names for structures, members, resources
+// and local variables (the default, true) or replaces them with generated ones. Entry function names are
+// always kept, except where WGSL reserves them (see the wgsl package). Reflection and behaviour do not
+// depend on it.
+func WithKeepNames(keep bool) Option { return func(c *config) { c.dropNames = !keep } }
 
 // WithDebugInfo sets the source information carried by SPIR-V blobs (default DebugNone).
 func WithDebugInfo(level DebugInfo) Option { return func(c *config) { c.debug = level } }

@@ -341,7 +341,9 @@ func (fc *fn) appendConsume(x *syntax.CallExpr, rt *layout.ResourceType, recv sy
 // coordFor evaluates e as the coordinate of the image h: floating point for sampling, 32-bit signed for
 // loads and stores, with as many components as the image has dimensions (plus one for arrays; cubes sample
 // with three).
-func (fc *fn) coordFor(h ir.Value, e syntax.Expr, float bool) ir.Value { return fc.coordForN(h, e, float, 0) }
+func (fc *fn) coordFor(h ir.Value, e syntax.Expr, float bool) ir.Value {
+	return fc.coordForN(h, e, float, 0)
+}
 
 // coordForN is coordFor with extra trailing components (the mip level of Load).
 func (fc *fn) coordForN(h ir.Value, e syntax.Expr, float bool, extra int) ir.Value {
