@@ -69,6 +69,19 @@ func (p *parser) parseCond() Expr {
 	return e
 }
 
+// chainTooLong reports (once, stopping the parse) that a run of operators on one operand is longer than
+// the tree height allows: such a run builds a tree as tall as the run is long.
+func (p *parser) chainTooLong(n int, at Span) bool {
+	if n <= 16*p.maxNest {
+		return false
+	}
+	p.errAt(core.SyntaxTooDeep, "this expression chains more than "+strconv.Itoa(16*p.maxNest)+
+		" operators; split it into several statements", at, p.pos)
+	p.stopped = true
+	p.pos = len(p.toks) - 1
+	return true
+}
+
 func binPrec(k Kind) int {
 	switch k {
 	case PipePipe:
@@ -139,6 +152,9 @@ func (p *parser) parseUnary() Expr {
 		if op, ok := unaryOps[t.Kind]; ok {
 			items = append(items, prefixItem{start: t.Span, op: op})
 			p.pos++
+			if p.chainTooLong(len(items), t.Span) {
+				return p.bad()
+			}
 			continue
 		}
 		if t.Kind == LParen && p.isCastAhead() {
@@ -146,6 +162,9 @@ func (p *parser) parseUnary() Expr {
 			typ := p.parseTypeSpec(true)
 			p.expect(RParen, "')' to close the cast")
 			items = append(items, prefixItem{start: t.Span, typ: typ})
+			if p.chainTooLong(len(items), t.Span) {
+				return p.bad()
+			}
 			continue
 		}
 		break
@@ -190,8 +209,11 @@ func (p *parser) peekAt(i int) *Token {
 func (p *parser) parsePostfix() Expr {
 	start := p.startSpan()
 	x := p.parsePrimary()
-	for !p.stopped {
+	for n := 1; !p.stopped; n++ {
 		t := p.tok()
+		if p.chainTooLong(n, t.Span) {
+			return x
+		}
 		switch t.Kind {
 		case Dot:
 			p.pos++
@@ -401,7 +423,7 @@ func (p *parser) numberLiteral(t *Token) Expr {
 		}
 		// Hex digits can end in a letter that is also a suffix only for u and l, which are not hex digits.
 		digits := s[:end]
-		lit.Suffix = strings.ToLower(s[end:])
+		lit.Suffix = asciiLower(s[end:])
 		base := 10
 		switch {
 		case len(digits) > 2 && digits[0] == '0' && (digits[1] == 'x' || digits[1] == 'X'):
@@ -426,7 +448,7 @@ func (p *parser) numberLiteral(t *Token) Expr {
 	end := len(s)
 	if end > 0 && strings.IndexByte("fFhHlL", s[end-1]) >= 0 {
 		end--
-		lit.Suffix = strings.ToLower(s[end:])
+		lit.Suffix = asciiLower(s[end:])
 	}
 	v, err := strconv.ParseFloat(s[:end], 64)
 	if err != nil || math.IsInf(v, 0) {
@@ -447,4 +469,15 @@ func baseName(b int) string {
 		return "a hexadecimal number"
 	}
 	return "a decimal number"
+}
+
+// asciiLower lowercases A-Z only; literal suffixes are ASCII and must not fold other characters.
+func asciiLower(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if c >= 'A' && c <= 'Z' {
+			b[i] = c + 'a' - 'A'
+		}
+	}
+	return string(b)
 }

@@ -31,6 +31,15 @@ func (t Target) String() string {
 
 func (t Target) valid() bool { return t >= TargetSPIRV && t <= TargetWGSL }
 
+// IncludeRequest asks an IncludeResolver for a file; see the preprocess package.
+type IncludeRequest = preprocess.IncludeRequest
+
+// IncludeFile is a file an IncludeResolver found; see the preprocess package.
+type IncludeFile = preprocess.IncludeFile
+
+// ResolverFunc adapts a function to IncludeResolver.
+type ResolverFunc = preprocess.ResolverFunc
+
 // IncludeResolver finds the files an #include names; see the preprocess package.
 type IncludeResolver = preprocess.IncludeResolver
 

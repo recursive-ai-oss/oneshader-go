@@ -355,7 +355,6 @@ func (l *Lexer) next(inLine bool) Token {
 	l.atLineStart = false
 	l.joined = false
 	start := l.span()
-	startPos := l.pos
 	if l.eof() {
 		return Token{Kind: EndOfFile, Flags: flags, Span: start}
 	}
@@ -365,7 +364,7 @@ func (l *Lexer) next(inLine bool) Token {
 	}
 	// Continuations may have moved the cursor past the recorded start; re-read it.
 	start = l.span()
-	startPos = l.pos
+	startPos := l.pos
 	l.joined = false
 	var kind Kind
 	switch {

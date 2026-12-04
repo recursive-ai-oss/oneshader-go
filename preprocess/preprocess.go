@@ -108,7 +108,6 @@ type pre struct {
 	out     []syntax.Token
 	opened  int
 	stopped bool
-	pending []syntax.Token // tokens a directive wants emitted (pragma)
 }
 
 // Preprocess runs the preprocessor over src, which is the file named file. Diagnostics go to bag (nil

@@ -273,6 +273,9 @@ func (p *parser) isTypeAt(from, end int) bool {
 						i = j
 						break
 					}
+					if j == end-1 {
+						i = end // the list is closed by the token at end (a ">>" shared with an outer list)
+					}
 				}
 			}
 		}

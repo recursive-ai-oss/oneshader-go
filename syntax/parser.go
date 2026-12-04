@@ -141,9 +141,6 @@ func (p *parser) errAt(code, msg string, sp Span, tokIdx int) {
 	p.bag.Add(Diagnostic{Severity: core.Error, Code: code, Message: msg, Span: sp})
 }
 
-// err reports an error at the current token.
-func (p *parser) err(code, msg string) { p.errAt(code, msg, p.toks[p.pos].Span, p.pos) }
-
 // prevEnd is the position just after the previous token.
 func (p *parser) prevEnd() Span {
 	if p.pos == 0 {
@@ -219,24 +216,6 @@ func (p *parser) endStatement(what string) {
 	if t.Kind != EndOfFile && t.Flags&AtLineStart == 0 {
 		p.skipPastSemicolon()
 	}
-}
-
-// ---- speculation ----
-
-type mark struct {
-	pos, undo, lastErr int
-	depth              int
-}
-
-func (p *parser) mark() mark { return mark{p.pos, len(p.undo), p.lastErr, p.depth} }
-
-func (p *parser) reset(m mark) {
-	for len(p.undo) > m.undo {
-		r := p.undo[len(p.undo)-1]
-		p.toks[r.idx] = r.tok
-		p.undo = p.undo[:len(p.undo)-1]
-	}
-	p.pos, p.lastErr, p.depth = m.pos, m.lastErr, m.depth
 }
 
 // ---- known names ----
@@ -371,6 +350,10 @@ func (p *parser) scanAngles(i int) (int, bool) {
 		case Greater:
 			depth--
 		case GreaterGreater:
+			if depth == 1 {
+				// The ">>" closes this list and the one around it; the token is left for the outer list.
+				return i, true
+			}
 			depth -= 2
 		case Semicolon, LBrace, RBrace, EndOfFile:
 			return i, false
