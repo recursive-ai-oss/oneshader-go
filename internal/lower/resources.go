@@ -203,10 +203,26 @@ func (fc *fn) getDimensions(x *syntax.CallExpr, rt *layout.ResourceType, h ir.Va
 			hasLevels = true
 		}
 		var size ir.Value
+		sty := ts.U32
+		if im := h.Type(); im != nil && im.Kind == ir.KPointer && im.Elem.Kind == ir.KImage {
+			n := 1
+			switch im.Elem.Dim {
+			case ir.Dim2D, ir.DimSubpass, ir.DimCube:
+				n = 2
+			case ir.Dim3D:
+				n = 3
+			}
+			if im.Elem.Arrayed {
+				n++
+			}
+			if n > 1 {
+				sty = ts.Vector(ts.U32, n)
+			}
+		}
 		if level != nil {
-			size = fc.b.Inst(ir.OpTexQuerySize, 0, nil, nil, h, level)
+			size = fc.b.Inst(ir.OpTexQuerySize, 0, sty, nil, h, level)
 		} else {
-			size = fc.b.Inst(ir.OpTexQuerySize, 0, nil, nil, h)
+			size = fc.b.Inst(ir.OpTexQuerySize, 0, sty, nil, h)
 		}
 		comps := fc.scalars(size)
 		for i, a := range args {
