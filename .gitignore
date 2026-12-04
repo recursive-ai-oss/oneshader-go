@@ -10,3 +10,5 @@
 !/preprocess/
 !/syntax/
 !/testdata/
+!/ir/
+!/spirv/

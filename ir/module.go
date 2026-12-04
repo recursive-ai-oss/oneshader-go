@@ -1,0 +1,361 @@
+package ir
+
+import "fmt"
+
+// Pos is a source position carried for diagnostics; the zero Pos means unknown.
+type Pos struct {
+	File      string
+	Line, Col int
+}
+
+func (p Pos) String() string {
+	if p.Line == 0 {
+		return ""
+	}
+	if p.File == "" {
+		return fmt.Sprintf("%d:%d", p.Line, p.Col)
+	}
+	return fmt.Sprintf("%s:%d:%d", p.File, p.Line, p.Col)
+}
+
+// Value is an operand: a *Const, *SpecConst, *Param, *Global or *Inst.
+type Value interface {
+	// Type returns the value's type. A global's type is a pointer to its pointee.
+	Type() *Type
+	isValue()
+}
+
+// ConstKind says how a Const is represented.
+type ConstKind uint8
+
+// Constant kinds.
+const (
+	ConstScalar    ConstKind = iota // Bits
+	ConstComposite                  // Elems (vector, matrix rows, array elements, struct fields)
+	ConstNull                       // all zero of Ty
+	ConstUndef                      // unspecified value of Ty
+)
+
+// Const is a constant. Scalars hold their exact bits (bool 0 or 1; integers zero-extended from their
+// width; floats as IEEE bits of their width), so folding keeps results in the operand's own precision.
+type Const struct {
+	Ty    *Type
+	Kind  ConstKind
+	Bits  uint64
+	Elems []*Const
+}
+
+// Type returns the constant's type.
+func (c *Const) Type() *Type { return c.Ty }
+func (*Const) isValue()      {}
+
+// SpecConst is a scalar whose value the host may replace when it creates a pipeline. It is deliberately
+// not a Const: no pass folds it, so code depending on it survives. Default is its value when the host
+// sets nothing.
+type SpecConst struct {
+	ID      uint32
+	Name    string
+	Ty      *Type
+	Default uint64 // bits as in Const
+}
+
+// Type returns the specialization constant's scalar type.
+func (s *SpecConst) Type() *Type { return s.Ty }
+func (*SpecConst) isValue()      {}
+
+// Param is a function parameter.
+type Param struct {
+	Name  string
+	Ty    *Type
+	Index int
+}
+
+// Type returns the parameter's type. A parameter may be a pointer in the function address space.
+func (p *Param) Type() *Type { return p.Ty }
+func (*Param) isValue()      {}
+
+// Global is a module-scope variable. Its value is a pointer into Space to a Pointee.
+//
+// Resources: UniformConstant holds images and samplers (or arrays of them); Uniform holds constant
+// buffers and Storage holds structured and byte-address buffers, both as a struct (Verify requires a
+// struct under any descriptor array), with Set and Binding. PushConstant holds one struct. Input and
+// Output hold stage variables with a Location or a BuiltIn.
+type Global struct {
+	Name    string
+	Space   Space
+	Pointee *Type
+	Ptr     *Type
+
+	Set, Binding int // -1 when absent
+	Location     int // -1 when absent
+	Component    int
+	BuiltIn      BuiltIn
+
+	Flat, NoPerspective, Centroid, Sample, Invariant bool
+	NonWritable, NonReadable                         bool
+	Init                                             *Const // Private and Output only
+	ImageFormat                                      string // overrides the image type's format, "" = none
+}
+
+// Type returns the global's pointer type.
+func (g *Global) Type() *Type { return g.Ptr }
+func (*Global) isValue()      {}
+
+// Inst is one instruction; a terminator is the last instruction of its block. The fields an opcode
+// uses are listed with the opcode.
+type Inst struct {
+	Op      Op
+	Kind    uint8 // sub-opcode: Intrinsic, Deriv, AtomicKind or WaveKind
+	Ty      *Type // result type, Void when the instruction defines no value
+	Args    []Value
+	Imm     []int64
+	Targets []*Block
+	Callee  *Func
+	Name    string // a hint, printed in a comment
+	Pos     Pos
+	Precise bool // forbid reassociation, fusing and algebraic rewrites
+	// NonUniform marks an index, handle or access chain as non-uniform across the subgroup.
+	NonUniform bool
+	Block      *Block
+}
+
+// Type returns the result type (Void for none).
+func (i *Inst) Type() *Type { return i.Ty }
+func (*Inst) isValue()      {}
+
+// HasValue reports whether the instruction defines a value.
+func (i *Inst) HasValue() bool {
+	if !i.Op.hasResult() {
+		return false
+	}
+	return !(i.Op == OpCall && i.Ty != nil && i.Ty.Kind == KVoid)
+}
+
+// Structure is the construct a block heads.
+type Structure uint8
+
+// Block structures.
+const (
+	StructNone      Structure = iota
+	StructSelection           // ends in CondBr or Switch; Merge is where the arms rejoin
+	StructLoop                // ends in Br; Merge is the exit, Continue the block that branches back
+)
+
+// Hint is a loop or selection control hint.
+type Hint uint8
+
+// Control hints.
+const (
+	HintNone Hint = iota
+	HintUnroll
+	HintDontUnroll
+	HintFlatten
+	HintDontFlatten
+	numHints
+)
+
+var hintNames = [...]string{"none", "unroll", "dontunroll", "flatten", "dontflatten"}
+
+func (h Hint) String() string {
+	if int(h) < len(hintNames) {
+		return hintNames[h]
+	}
+	return "hint?"
+}
+
+// Block is a basic block.
+type Block struct {
+	Name      string
+	Insts     []*Inst
+	Structure Structure
+	Merge     *Block
+	Continue  *Block
+	Hint      Hint
+	Func      *Func
+}
+
+// Terminator returns the last instruction when it is a terminator, else nil.
+func (b *Block) Terminator() *Inst {
+	if n := len(b.Insts); n > 0 && b.Insts[n-1].Op.IsTerminator() {
+		return b.Insts[n-1]
+	}
+	return nil
+}
+
+// Successors returns the blocks the terminator branches to, in order.
+func (b *Block) Successors() []*Block {
+	if t := b.Terminator(); t != nil {
+		return t.Targets
+	}
+	return nil
+}
+
+// Func is a function; Blocks[0] is the entry block.
+type Func struct {
+	Name   string
+	Params []*Param
+	Ret    *Type
+	Blocks []*Block
+	Pos    Pos
+	Mod    *Module
+}
+
+// Stage is a pipeline stage.
+type Stage uint8
+
+// Stages.
+const (
+	StageVertex Stage = iota
+	StageFragment
+	StageCompute
+	numStages
+)
+
+var stageNames = [...]string{"vertex", "fragment", "compute"}
+
+func (s Stage) String() string {
+	if int(s) < len(stageNames) {
+		return stageNames[s]
+	}
+	return "stage?"
+}
+
+// DepthMode is a fragment shader's promise about the depth it writes.
+type DepthMode uint8
+
+// Depth modes.
+const (
+	DepthAny DepthMode = iota
+	DepthGreater
+	DepthLess
+	DepthUnchanged
+	numDepthModes
+)
+
+var depthNames = [...]string{"any", "greater", "less", "unchanged"}
+
+func (d DepthMode) String() string {
+	if int(d) < len(depthNames) {
+		return depthNames[d]
+	}
+	return "depth?"
+}
+
+// EntryPoint names a parameterless void function as a pipeline entry. The variables it uses are
+// found by scanning the function and what it calls.
+type EntryPoint struct {
+	Name               string
+	Stage              Stage
+	Func               *Func
+	WorkgroupSize      [3]int // compute
+	EarlyFragmentTests bool
+	Depth              DepthMode
+	FullSubgroups      bool
+}
+
+// Module is a compilation unit.
+type Module struct {
+	Types   *Types
+	Globals []*Global
+	Funcs   []*Func
+	Entries []*EntryPoint
+	Specs   []*SpecConst
+}
+
+// NewModule returns an empty module with its own type table.
+func NewModule() *Module { return &Module{Types: NewTypes()} }
+
+// AddGlobal appends a global variable of the pointee type; the caller sets the decorations on the
+// returned value. Set, Binding and Location start at -1.
+func (m *Module) AddGlobal(name string, space Space, pointee *Type) *Global {
+	g := &Global{Name: name, Space: space, Pointee: pointee, Ptr: m.Types.Pointer(space, pointee), Set: -1, Binding: -1, Location: -1}
+	m.Globals = append(m.Globals, g)
+	return g
+}
+
+// AddFunc appends a function.
+func (m *Module) AddFunc(name string, ret *Type, params ...*Param) *Func {
+	f := &Func{Name: name, Ret: ret, Params: params, Mod: m}
+	for i, p := range params {
+		p.Index = i
+	}
+	m.Funcs = append(m.Funcs, f)
+	return f
+}
+
+// AddEntry registers an entry point.
+func (m *Module) AddEntry(name string, stage Stage, f *Func) *EntryPoint {
+	e := &EntryPoint{Name: name, Stage: stage, Func: f, WorkgroupSize: [3]int{1, 1, 1}}
+	m.Entries = append(m.Entries, e)
+	return e
+}
+
+// AddSpec appends a specialization constant of a bool, integer or float scalar type.
+func (m *Module) AddSpec(id uint32, name string, t *Type, def uint64) *SpecConst {
+	s := &SpecConst{ID: id, Name: name, Ty: t, Default: def}
+	m.Specs = append(m.Specs, s)
+	return s
+}
+
+// NewBlock appends an empty block to f.
+func (f *Func) NewBlock(name string) *Block {
+	b := &Block{Name: name, Func: f}
+	f.Blocks = append(f.Blocks, b)
+	return b
+}
+
+// Entry returns the entry block or nil.
+func (f *Func) Entry() *Block {
+	if len(f.Blocks) == 0 {
+		return nil
+	}
+	return f.Blocks[0]
+}
+
+// ScalarConst returns a scalar constant with the given bits (masked to the type's width).
+func (m *Module) ScalarConst(t *Type, bits uint64) *Const {
+	return &Const{Ty: t, Kind: ConstScalar, Bits: maskBits(t, bits)}
+}
+
+func maskBits(t *Type, bits uint64) uint64 {
+	switch t.Kind {
+	case KBool:
+		if bits != 0 {
+			return 1
+		}
+		return 0
+	case KInt, KFloat:
+		if t.Width < 64 {
+			return bits & (1<<uint(t.Width) - 1)
+		}
+	}
+	return bits
+}
+
+// Int returns an i32 constant.
+func (m *Module) Int(v int32) *Const { return m.ScalarConst(m.Types.I32, uint64(uint32(v))) }
+
+// Uint returns a u32 constant.
+func (m *Module) Uint(v uint32) *Const { return m.ScalarConst(m.Types.U32, uint64(v)) }
+
+// Float returns an f32 constant.
+func (m *Module) Float(v float32) *Const { return m.ScalarConst(m.Types.F32, uint64(f32bits(v))) }
+
+// Bool returns a bool constant.
+func (m *Module) Bool(v bool) *Const {
+	if v {
+		return m.ScalarConst(m.Types.Bool, 1)
+	}
+	return m.ScalarConst(m.Types.Bool, 0)
+}
+
+// Null returns the all-zero constant of t.
+func (m *Module) Null(t *Type) *Const { return &Const{Ty: t, Kind: ConstNull} }
+
+// Undef returns an unspecified constant of t.
+func (m *Module) Undef(t *Type) *Const { return &Const{Ty: t, Kind: ConstUndef} }
+
+// Composite returns a constant vector, matrix (rows), array or struct from its elements.
+func (m *Module) Composite(t *Type, elems ...*Const) *Const {
+	return &Const{Ty: t, Kind: ConstComposite, Elems: elems}
+}
