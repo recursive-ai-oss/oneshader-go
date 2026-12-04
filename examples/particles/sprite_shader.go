@@ -77,7 +77,7 @@ var SpriteBindings = []shader.Resource{
 	{Name: "AtlasSampler", Kind: shader.Sampler, Set: 0, Binding: 2, Count: 1, Stages: shader.StagesPixel},
 }
 
-// SpriteReflectionJSON is the shader's reflection as the JSON document Reflection.JSON writes; read it with oneshader.ParseReflection.
+// SpriteReflectionJSON is the shader's reflection as the JSON document Reflection.MarshalJSON writes; read it with json.Unmarshal into a oneshader.Reflection.
 var SpriteReflectionJSON = genSpriteBlob0
 
 // SpriteVSMain is the vertex entry point VSMain with its compiled code and interface.

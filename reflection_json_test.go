@@ -23,18 +23,18 @@ func TestReflectionJSONRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc := res.Reflection.JSON()
-	back, err := ParseReflection(doc)
+	doc := reflectionJSON(res.Reflection)
+	back, err := parseReflectionJSON(doc)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if again := back.JSON(); !bytes.Equal(again, doc) {
+	if again := reflectionJSON(back); !bytes.Equal(again, doc) {
 		t.Fatalf("parsing and writing again changes the document:\n%s\n%s", doc, again)
 	}
 	if len(back.Resources) != len(res.Reflection.Resources) || back.EntryPoints[0].WorkgroupSize != [3]uint32{8, 2, 1} {
 		t.Errorf("parsed reflection differs: %+v", back.EntryPoints)
 	}
-	if !bytes.Equal(res.Reflection.JSON(), doc) {
+	if !bytes.Equal(reflectionJSON(res.Reflection), doc) {
 		t.Error("the document is not deterministic")
 	}
 }
@@ -47,7 +47,7 @@ func TestParseReflectionRejects(t *testing.T) {
 		"stage":       `{"schemaVersion": 1, "entryPoints": [{"name": "x", "stage": "Geometry"}]}`,
 		"deep layout": `{"schemaVersion": 1, "resources": [{"name": "r", "kind": "ConstantBuffer", "layout": ` + strings.Repeat(`{"kind": "Array", "element": `, 70) + `{"kind": "Scalar"}` + strings.Repeat("}", 70) + `}]}`,
 	} {
-		if _, err := ParseReflection([]byte(doc)); !errors.Is(err, ErrReflectionFormat) {
+		if _, err := parseReflectionJSON([]byte(doc)); !errors.Is(err, ErrReflectionFormat) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}

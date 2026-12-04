@@ -89,6 +89,10 @@ func scanFeatures(e *ir.EntryPoint, uses map[ir.Value]bool, heapKinds int) (Devi
 					}
 				case ir.OpWave:
 					s.subgroup |= waveClass(ir.WaveKind(in.Kind))
+				case ir.OpIntrinsic:
+					if k := ir.Intrinsic(in.Kind); k == ir.IntrDot4AddI8Packed || k == ir.IntrDot4AddU8Packed {
+						s.features |= FeatureIntegerDotProduct
+					}
 				case ir.OpCoopLoad, ir.OpCoopStore, ir.OpCoopMulAdd, ir.OpCoopLength:
 					s.features |= FeatureCooperativeMatrix | FeatureVulkanMemoryModel | FeatureFullSubgroups
 				}

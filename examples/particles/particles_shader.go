@@ -108,7 +108,7 @@ var ParticlesBindings = []shader.Resource{
 	{Name: "Particles", Kind: shader.StorageBuffer, Set: 0, Binding: 1, Count: 1, Stages: shader.StagesCompute},
 }
 
-// ParticlesReflectionJSON is the shader's reflection as the JSON document Reflection.JSON writes; read it with oneshader.ParseReflection.
+// ParticlesReflectionJSON is the shader's reflection as the JSON document Reflection.MarshalJSON writes; read it with json.Unmarshal into a oneshader.Reflection.
 var ParticlesReflectionJSON = genParticlesBlob0
 
 // ParticlesPushConstantsBlock says how the push-constant block Params is delivered on each target.

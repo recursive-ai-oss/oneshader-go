@@ -178,12 +178,6 @@ func jsonVars(vs []StageVariable) []any {
 	return out
 }
 
-// JSON renders the reflection as the schema-version-1 document that `oneshader --reflect` writes and ParseReflection reads:
-// camelCase keys, enums by name, a fixed key order, two-space indentation and "\n" line ends, so the same compile gives the
-// same bytes. Hosts that need more than the schema lists (an image format, descriptor heaps, required features) find
-// them under additional keys; readers ignore keys they do not know.
-func (r *Reflection) JSON() []byte { return reflectionJSON(r) }
-
 func reflectionJSON(r *Reflection) []byte {
 	root := jsonObj{{"schemaVersion", 1}, {"source", r.SourceName}}
 	var ts []string

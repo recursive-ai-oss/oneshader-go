@@ -301,7 +301,7 @@ func (c *computer) place(m *Layout, offset int) int {
 	e := v.Elem.StorageBytes(c.opts.Enable16BitTypes)
 	off := up(offset, e)
 	if m.Size > 16 {
-		return up(offset, 16)
+		return up(offset, m.Align)
 	}
 	if off%16+m.Size > 16 {
 		off = up(off, 16)

@@ -469,7 +469,7 @@ func (g *generator) emitUnit(u unit, _ int, _ bool) error {
 	if err != nil {
 		return fileErr(r.SourceName, err)
 	}
-	g.w("// %s is the shader's reflection as the JSON document Reflection.JSON writes; read it with oneshader.ParseReflection.\nvar %s = %s\n\n", rn, rn, g.embedData(g.stem+"_reflection.json", r.JSON()))
+	g.w("// %s is the shader's reflection as the JSON document Reflection.MarshalJSON writes; read it with json.Unmarshal into a oneshader.Reflection.\nvar %s = %s\n\n", rn, rn, g.embedData(g.stem+"_reflection.json", reflectionDoc(r)))
 	// Push constants.
 	for i := range r.PushConstants {
 		p := &r.PushConstants[i]
