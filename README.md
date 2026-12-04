@@ -57,6 +57,8 @@ The `oneshader` command, run from `//go:generate`, compiles `*.hlsl` files at bu
 
 `oneshader gen -h` lists the flags: `-pkg`, `-targets`, `-entries`, `-D`, `-I`, `-16bit`, `-optimize`, `-layout-checks compile|test|none` (`test` keeps `unsafe` out of the generated package), `-debug`, `-axes` and `-variant` for shader variants, `-o`. A file argument may be a pattern such as `shaders/**/*.hlsl`. `examples/particles` shows the generated package.
 
+Layout checks: by default (`-layout-checks compile`) `gen` writes `<name>_shader_layout.go`, a file of constant assertions on `unsafe.Sizeof` and `unsafe.Offsetof` for every generated struct and field. They use no pointers and cost nothing at run time; a Go type whose size or field offsets differ from the shader's buffer layout fails `go build`. That file is why the generated package imports `unsafe`. With `-layout-checks test`, `gen` writes `<name>_shader_test.go` instead, a test that checks the same sizes and offsets through `reflect`, so the package imports no `unsafe` and a mismatch is caught by `go test`; `-layout-checks none` writes no checks.
+
 Without `gen`, the command is a DXC-compatible compiler: `oneshader -T cs_6_6 -E CSMain -spirv -Fo out.spv file.hlsl`, with `--target spirv|msl|wgsl|dxil|ir` and `--reflect file.json`.
 
 ## Targets
