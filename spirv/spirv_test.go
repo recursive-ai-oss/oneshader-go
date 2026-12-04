@@ -37,17 +37,6 @@ func validate(t *testing.T, bin []byte, version spirv.Version) {
 	}
 }
 
-func disassemble(t *testing.T, bin []byte) string {
-	dis := tool("SPIRV_DIS")
-	if dis == "" {
-		return ""
-	}
-	cmd := exec.Command(dis, "-")
-	cmd.Stdin = bytes.NewReader(bin)
-	out, _ := cmd.CombinedOutput()
-	return string(out)
-}
-
 func goldenPath() string { return "testdata/golden.txt" }
 
 func readGolden(t *testing.T) map[string]string {

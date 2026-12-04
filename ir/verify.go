@@ -115,15 +115,13 @@ func (v *verifier) report(msg string, args ...any) {
 	e := Error{Block: -1, Inst: -1, Msg: fmt.Sprintf(msg, args...)}
 	if v.fn != nil {
 		e.Func, e.Block, e.Inst = v.fn.Name, v.blk, v.ins
+		if v.blk >= 0 && v.blk < len(v.fn.Blocks) && v.fn.Blocks[v.blk] != nil && v.ins >= 0 && v.ins < len(v.fn.Blocks[v.blk].Insts) {
+			if in := v.fn.Blocks[v.blk].Insts[v.ins]; in != nil {
+				e.Pos = in.Pos
+			}
+		}
 	}
 	v.errs = append(v.errs, e)
-}
-
-func (v *verifier) reportAt(pos Pos, msg string, args ...any) {
-	v.report(msg, args...)
-	if len(v.errs) > 0 && !v.over {
-		v.errs[len(v.errs)-1].Pos = pos
-	}
 }
 
 // Verify checks m with default Limits. It returns nil or a *VerifyError, and never panics.

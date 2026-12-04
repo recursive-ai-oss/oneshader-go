@@ -70,15 +70,6 @@ func isNumericElem(t *Type) bool {
 	return s.Kind == KInt || s.Kind == KFloat
 }
 
-func sameTypes(args []Value) bool {
-	for _, a := range args[1:] {
-		if a.Type() != args[0].Type() {
-			return false
-		}
-	}
-	return true
-}
-
 func scalarOrVector(t *Type) bool { return t.Kind == KVector || t.IsScalar() }
 
 // Infer returns the result type an instruction must have, from its opcode, operands and immediates.
@@ -568,21 +559,8 @@ func (m *Module) inferIntrinsic(in *Inst) (*Type, error) {
 	if k >= numIntrinsics {
 		return nil, fmt.Errorf("unknown intrinsic %d", in.Kind)
 	}
-	arity := map[Intrinsic]int{}
-	for _, k1 := range []Intrinsic{IntrAbs, IntrSign, IntrFloor, IntrCeil, IntrRound, IntrTrunc, IntrFract, IntrSqrt, IntrRsqrt, IntrExp, IntrExp2,
-		IntrLog, IntrLog2, IntrSin, IntrCos, IntrTan, IntrAsin, IntrAcos, IntrAtan, IntrSinh, IntrCosh, IntrTanh, IntrLength, IntrNormalize,
-		IntrDeterminant, IntrInverse, IntrRadians, IntrDegrees, IntrIsNan, IntrIsInf, IntrCountBits, IntrReverseBits, IntrFirstBitLow,
-		IntrFirstBitHigh, IntrPackHalf2x16, IntrUnpackHalf2x16} {
-		arity[k1] = 1
-	}
-	for _, k2 := range []Intrinsic{IntrPow, IntrAtan2, IntrMin, IntrMax, IntrStep, IntrDistance, IntrCross, IntrReflect} {
-		arity[k2] = 2
-	}
-	for _, k3 := range []Intrinsic{IntrClamp, IntrLerp, IntrSmoothstep, IntrFma, IntrFaceForward, IntrRefract} {
-		arity[k3] = 3
-	}
-	if len(a) != arity[k] {
-		return nil, fmt.Errorf("%s takes %d operands, has %d", k, arity[k], len(a))
+	if len(a) != int(intrArity[k]) {
+		return nil, fmt.Errorf("%s takes %d operands, has %d", k, intrArity[k], len(a))
 	}
 	for i, v := range a {
 		if v == nil || v.Type() == nil {
@@ -1017,3 +995,20 @@ func nilValue(v Value) bool {
 	}
 	return false
 }
+
+// intrArity is the operand count of each intrinsic.
+var intrArity = func() (t [numIntrinsics]uint8) {
+	for _, k := range []Intrinsic{IntrAbs, IntrSign, IntrFloor, IntrCeil, IntrRound, IntrTrunc, IntrFract, IntrSqrt, IntrRsqrt, IntrExp, IntrExp2,
+		IntrLog, IntrLog2, IntrSin, IntrCos, IntrTan, IntrAsin, IntrAcos, IntrAtan, IntrSinh, IntrCosh, IntrTanh, IntrLength, IntrNormalize,
+		IntrDeterminant, IntrInverse, IntrRadians, IntrDegrees, IntrIsNan, IntrIsInf, IntrCountBits, IntrReverseBits, IntrFirstBitLow,
+		IntrFirstBitHigh, IntrPackHalf2x16, IntrUnpackHalf2x16} {
+		t[k] = 1
+	}
+	for _, k := range []Intrinsic{IntrPow, IntrAtan2, IntrMin, IntrMax, IntrStep, IntrDistance, IntrCross, IntrReflect} {
+		t[k] = 2
+	}
+	for _, k := range []Intrinsic{IntrClamp, IntrLerp, IntrSmoothstep, IntrFma, IntrFaceForward, IntrRefract} {
+		t[k] = 3
+	}
+	return t
+}()

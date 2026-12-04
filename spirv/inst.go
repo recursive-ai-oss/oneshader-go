@@ -32,13 +32,6 @@ func (e *emitter) memOps(sp ir.Space) []uint32 {
 	return nil
 }
 
-func b2u(b bool) uint32 {
-	if b {
-		return 1
-	}
-	return 0
-}
-
 func (e *emitter) inst(in *ir.Inst) {
 	fs := e.fs
 	a := in.Args
@@ -281,10 +274,6 @@ func (e *emitter) noContraction(in *ir.Inst, id uint32) {
 }
 
 func compareOp(o ir.Op, k byte) op {
-	type key struct {
-		o ir.Op
-		k byte
-	}
 	switch k {
 	case 'b':
 		if o == ir.OpEq {

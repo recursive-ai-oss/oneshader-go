@@ -319,3 +319,19 @@ func TestParseErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestErrorsCarrySourcePositions(t *testing.T) {
+	m := ir.NewModule()
+	f := m.AddFunc("f", m.Types.Void)
+	b := ir.NewBuilder(m)
+	b.SetFunc(f)
+	b.SetBlock(f.NewBlock("entry"))
+	b.Pos = ir.Pos{File: "k.hlsl", Line: 7, Col: 3}
+	b.Bin(ir.OpAdd, m.Int(1), m.Float(1))
+	b.Ret(nil)
+	var ve *ir.VerifyError
+	err := ir.Verify(m)
+	if !errors.As(err, &ve) || len(ve.Errors) != 1 || !strings.HasPrefix(ve.Errors[0].Error(), "k.hlsl:7:3: @f bb0 #0: ") {
+		t.Fatalf("got %v", err)
+	}
+}

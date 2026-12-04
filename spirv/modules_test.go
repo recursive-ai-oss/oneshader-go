@@ -69,10 +69,9 @@ func (x *tb) builtin(name string, sp ir.Space, t *ir.Type, bi ir.BuiltIn) *ir.Gl
 	return g
 }
 
-func (x *tb) i(v int32) *ir.Const       { return x.m.Int(v) }
-func (x *tb) u(v uint32) *ir.Const      { return x.m.Uint(v) }
-func (x *tb) f(v float32) *ir.Const     { return x.m.Float(v) }
-func (x *tb) f16(bits uint64) *ir.Const { return x.m.ScalarConst(x.ts.F16, bits) }
+func (x *tb) i(v int32) *ir.Const   { return x.m.Int(v) }
+func (x *tb) u(v uint32) *ir.Const  { return x.m.Uint(v) }
+func (x *tb) f(v float32) *ir.Const { return x.m.Float(v) }
 
 type modCase struct {
 	name  string
