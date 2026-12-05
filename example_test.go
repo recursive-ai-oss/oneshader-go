@@ -43,3 +43,34 @@ func ExampleWithLimits() {
 	fmt.Println(errors.Is(err, oneshader.ErrLimit))
 	// Output: true
 }
+
+// ExampleCompile_targets is the README's "Compile a shader" snippet.
+func ExampleCompile_targets() {
+	src := []byte(`[shader("vertex")] float4 VSMain(float4 p : POSITION) : SV_Position { return p; }`)
+	res, err := oneshader.Compile(src,
+		oneshader.WithName("sprite.hlsl"),
+		oneshader.WithTargets(oneshader.TargetSPIRV, oneshader.TargetMSL))
+	if err != nil {
+		var derr *oneshader.DiagnosticsError
+		if errors.As(err, &derr) {
+			for _, d := range derr.Diagnostics {
+				fmt.Println(d) // sprite.hlsl(12,5): error OSH0301: ... what to do about it
+			}
+		}
+		return
+	}
+	for _, d := range res.Diagnostics { // a successful compile can still carry warnings
+		if d.Severity == oneshader.SeverityWarning {
+			fmt.Println(d)
+		}
+	}
+	for _, b := range res.Blobs { // one per entry point and target, in source order
+		fmt.Println(b.Entry, b.Stage, b.Target, len(b.Data) > 0)
+	}
+	refl := res.Reflection // resources, push constants, stage variables, byte layouts
+	fmt.Println(len(refl.EntryPoints), len(refl.Resources))
+	// Output:
+	// VSMain Vertex spirv true
+	// VSMain Vertex msl true
+	// 1 0
+}

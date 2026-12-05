@@ -2,7 +2,14 @@
 
 All notable changes to `recursiveai.org/go/oneshader`. Versions follow [Semantic Versioning](https://semver.org/).
 
-## [1.0.0] - Unreleased
+## [1.0.1] - Unreleased
+
+Documentation only; no API or behaviour change.
+
+- README: states that v1.0.0 is released; the compile example handles `*DiagnosticsError` with `errors.As` and is now a compiled `Example`; the benchmark corpus is counted as 105 entry points; new Validation section.
+- `cmd/oneshader` doc comment lists DXIL among the targets.
+
+## [1.0.0] - 2026-12-04
 
 First release.
 

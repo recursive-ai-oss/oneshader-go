@@ -2,7 +2,7 @@
 
 A pure-Go compiler for modern HLSL (Shader Model 6 style): vertex, pixel and compute shaders in; SPIR-V, Metal Shading Language, WGSL and DXIL out, each with reflection, and Go bindings generated from the shaders. Module `recursiveai.org/go/oneshader`. No cgo and no dependencies: every package builds with `CGO_ENABLED=0` on Go 1.24 or later.
 
-Status: 1.0.0, not yet tagged.
+Status: v1.0.0 is released. Add it with `go get recursiveai.org/go/oneshader@latest`.
 
 ## Install
 
@@ -14,23 +14,32 @@ go install recursiveai.org/go/oneshader/cmd/oneshader@latest
 ## Compile a shader
 
 ```go
+src := []byte(`[shader("vertex")] float4 VSMain(float4 p : POSITION) : SV_Position { return p; }`)
 res, err := oneshader.Compile(src,
 	oneshader.WithName("sprite.hlsl"),
 	oneshader.WithTargets(oneshader.TargetSPIRV, oneshader.TargetMSL))
 if err != nil {
-	return err // the input was unusable (nil context, a bad option); diagnostics are in res
-}
-if !res.Success() {
-	for _, d := range res.Errors() {
-		fmt.Println(d) // sprite.hlsl(12,5): error OSH0301: ... what to do about it
+	var derr *oneshader.DiagnosticsError
+	if errors.As(err, &derr) {
+		for _, d := range derr.Diagnostics {
+			fmt.Println(d) // sprite.hlsl(12,5): error OSH0301: ... what to do about it
+		}
 	}
-	return errors.New("compile failed")
+	return
+}
+for _, d := range res.Diagnostics { // a successful compile can still carry warnings
+	if d.Severity == oneshader.SeverityWarning {
+		fmt.Println(d)
+	}
 }
 for _, b := range res.Blobs { // one per entry point and target, in source order
-	use(b.Entry, b.Stage, b.Target, b.Data)
+	fmt.Println(b.Entry, b.Stage, b.Target, len(b.Data) > 0)
 }
 refl := res.Reflection // resources, push constants, stage variables, byte layouts
+fmt.Println(len(refl.EntryPoints), len(refl.Resources))
 ```
+
+Compile errors come back as `err`, a `*DiagnosticsError` holding the error diagnostics; warnings stay in `res.Diagnostics`.
 
 Entry points are found by `[shader("vertex"|"pixel"|"compute")]`, or named with `WithEntryPoints`. `CompileFile` and `CompileFileContext` read a file and resolve `#include` from its folder; `WithIncludeFS`, `WithIncludeDirs` and `WithIncludeResolver` say where includes come from. A `Cache` keeps compiles for hot reload.
 
@@ -78,7 +87,7 @@ HLSL source is untrusted. `WithLimits` bounds include depth (default 64) and cou
 
 ## Performance
 
-Compile time against DXC 1.9.2609, the reference compiler, run as a native process, on a corpus of 106 entry points (105 compile; see below): 29 from a 2D renderer, 26 from a 3D PBR set, 24 compute kernels, 26 language-feature and type probes. Both tools compile one entry point to SPIR-V for Vulkan 1.2 at their default optimization, one process per entry point, with the blob written to disk. Every output passes `spirv-val --target-env vulkan1.2`.
+Compile time against DXC 1.9.2609, the reference compiler, run as a native process, on a corpus of 105 entry points: 29 from a 2D renderer, 26 from a 3D PBR set, 24 compute kernels, 26 language-feature and type probes. Both tools compile one entry point to SPIR-V for Vulkan 1.2 at their default optimization, one process per entry point, with the blob written to disk. Every output passes `spirv-val --target-env vulkan1.2`.
 
 | Group | Entry points | Process: DXC median | Process: ours median | Time vs DXC (geometric mean) | Fastest | Slowest | Slower than DXC | In process: median time | Allocations (median) |
 |---|--:|--:|--:|---|---|---|--:|--:|--:|
@@ -93,10 +102,14 @@ Compile time against DXC 1.9.2609, the reference compiler, run as a native proce
 Where we lose or do not compete:
 
 - **Output size.** The SPIR-V is 8.5% larger than DXC's in total (78,048 words against 71,946; larger on 97 of 105 rows), because names are kept by default; `WithKeepNames(false)` or `--no-names` drops them.
-- **One row was left out.** `types/byte_address_wide.hlsl` (a struct through `ByteAddressBuffer.Load<T>`) was refused when this run was taken. It compiles now, on every target but WGSL (no 64-bit integers there); the table does not include it.
+- **One row was left out.** The corpus has 106 entry points; the table counts 105. `types/byte_address_wide.hlsl` (a struct through `ByteAddressBuffer.Load<T>`) was refused when this run was taken. It compiles now, on every target but WGSL (no 64-bit integers there); the table does not include it.
 - Only SPIR-V is timed: MSL, WGSL and DXIL have no counterpart in DXC's SPIR-V path. DXIL against DXC's own `-T` output is not measured. There is no pure-Go shader compiler to compare with.
 
 Method and machine. One publishable run on 2026-12-04, Go 1.26.8 on Linux 7, an AMD Ryzen 9 7950X3D (16 cores, 32 threads, frequency scaling on) with the machine to itself: the whole machine was reserved for the run and nothing else was started on it. Load average (1 minute) was 1.46 before the run, between 1.39 and 1.86 over the 10 samples taken every 5 seconds during it, and 1.81 afterwards; the 15-minute average was still falling from 7.4 as the machine had just been drained. The corpus is `bench/corpus` (our shaders, `MIT OR Apache-2.0`); the rows are `bench/entries.tsv`, the stage and entry point of each shader the corpus' execution cases compile. One run: treat the numbers as local measurements. To reproduce: `bench/node.sh` after putting `dxc`, its libraries and `spirv-val` under `.benchtools/` (see `bench/README.md`).
+
+## Validation
+
+Every SPIR-V module is checked with `spirv-val`, WGSL with naga, and MSL is compiled with Apple's `metal` compiler; DXIL is accepted by the DXC validator. Execution parity is checked on GPUs against the SPIR-V DXC produces for the same shaders. Behaviour is held equal to OneShader for C# by a shared conformance suite that both libraries run.
 
 ## Licence
 

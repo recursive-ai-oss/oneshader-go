@@ -1,4 +1,4 @@
-// Command oneshader compiles HLSL to SPIR-V, MSL and WGSL and writes Go bindings for it.
+// Command oneshader compiles HLSL to SPIR-V, MSL, WGSL and DXIL (and the IR text form) and writes Go bindings for it.
 //
 //	oneshader gen [flags] file.hlsl...   Go bindings, for //go:generate
 //	oneshader [compile] [options] file   a DXC-style command line
