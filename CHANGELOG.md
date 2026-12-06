@@ -2,7 +2,7 @@
 
 All notable changes to `recursiveai.org/go/oneshader`. Versions follow [Semantic Versioning](https://semver.org/).
 
-## [1.0.1] - 2026-12-05
+## [1.0.1] - 2026-12-06
 
 Documentation only; no API or behaviour change.
 
