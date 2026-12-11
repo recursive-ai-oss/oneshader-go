@@ -1,5 +1,7 @@
-// Package oneshader compiles modern HLSL (Shader Model 6 style) to SPIR-V, Metal Shading Language, WGSL
-// and DXIL, with reflection, and does it in pure Go.
+// Package oneshader is a shader compiler for Go, written in Go. Modern HLSL (Shader Model 6 style) goes in; SPIR-V,
+// Metal Shading Language, WGSL and DXIL come out, each with reflection, and the oneshader command generates Go
+// structs laid out to match the shaders. It needs no DXC and no cgo, and compiles about 2.9 times faster than DXC
+// on the benchmark corpus in the repository's docs.
 //
 // The happy path is Compile (CompileFile and CompileFS for files, and a CompileContext twin of each for
 // cancellation), configured with options. WithTargets picks the outputs; each entry point gives one Blob
