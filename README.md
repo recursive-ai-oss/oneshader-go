@@ -23,6 +23,8 @@ go get recursiveai.org/go/oneshader
 go install recursiveai.org/go/oneshader/cmd/oneshader@latest
 ```
 
+Go 1.24 or newer.
+
 ## Why oneshader
 
 - **Pure Go.** Compile at build time or at run time with `CGO_ENABLED=0`; there is no native compiler to ship.
