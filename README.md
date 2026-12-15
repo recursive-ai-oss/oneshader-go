@@ -1,5 +1,7 @@
 # oneshader
 
+[Website](https://recursiveai.org/oneshader/) · [Docs](https://recursiveai.org/oneshader/go/docs/) · [Cookbook](https://recursiveai.org/oneshader/go/cookbook/)
+
 **A shader compiler for Go, written in Go.** Modern HLSL in; SPIR-V, Metal Shading Language, WGSL and DXIL out, each with
 reflection, and Go structs generated to match your shaders' byte layout. No DXC, no cgo, no dependencies, and about 2.9x
 faster than DXC across 105 entry points, with none slower.
